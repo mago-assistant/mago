@@ -10,8 +10,6 @@ use MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules\InvalidRuleCon
 use MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules\PromoAttribute;
 use MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules\RuleCondition;
 use MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules\RuleConditions;
-use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
-use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePromoAttributes;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -40,8 +38,7 @@ final class RuleConditionsTest extends TestCase
                 new PromoAttribute(147, 'news_from_date', 'New from', 'date', true),
                 new PromoAttribute(83, 'manufacturer', 'Manufacturer', 'select', false, ['5' => 'Acme']),
                 new PromoAttribute(74, 'sku', 'SKU', 'text', true)
-            ),
-            new SecureAdminUrl(new FakeBackendUrl())
+            )
         );
     }
 
@@ -142,6 +139,32 @@ final class RuleConditionsTest extends TestCase
         $this->ruleConditions->build(['conditions' => '[{attribute: color, values: [Red]}]']);
     }
 
+    /**
+     * The edit link would carry the admin secret key, and a refusal reaches the model unfiltered
+     */
+    #[Test]
+    public function thePromoFlagRefusalCarriesNoAdminUrl(): void
+    {
+        try {
+            $this->build([['attribute' => 'manufacturer', 'values' => ['Acme']]]);
+        } catch (InvalidRuleConditionException $e) {
+            $message = $e->getMessage();
+        }
+
+        self::assertStringNotContainsString('http', $message ?? 'not refused');
+    }
+
+    #[Test]
+    public function aConditionListThatDecodesToNothingIsNotGiven(): void
+    {
+        $hasConditions = array_map(
+            fn (string $conditions): bool => $this->ruleConditions->hasConditions(['conditions' => $conditions]),
+            ['[ ]', "[\n]", '{}', '[]', '']
+        );
+
+        self::assertSame([false, false, false, false, false], $hasConditions);
+    }
+
     #[Test]
     public function categoryIdsBecomeTheRequiredCategoryCondition(): void
     {
@@ -168,8 +191,7 @@ final class RuleConditionsTest extends TestCase
     {
         $this->assertRefused(
             [['attribute' => 'manufacturer', 'values' => ['Acme']]],
-            '"Use for Promo Rule Conditions" is set to Yes on its Storefront Properties tab: '
-                . 'https://shop.test/admin/catalog/product_attribute/edit/'
+            '"Use for Promo Rule Conditions" is set to Yes under Stores > Attributes > Product > Manufacturer'
         );
     }
 

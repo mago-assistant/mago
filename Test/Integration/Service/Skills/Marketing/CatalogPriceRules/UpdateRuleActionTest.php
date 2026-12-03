@@ -104,6 +104,34 @@ final class UpdateRuleActionTest extends TestCase
     }
 
     /**
+     * An empty list changes nothing; only clear_conditions removes them (PR #369 review)
+     */
+    #[Test]
+    public function onlyClearConditionsRemovesTheConditions(): void
+    {
+        $objectManager = MagentoObjectManager::get();
+        $created = $objectManager->get(CreateRuleAction::class)->execute([
+            'name' => 'Issue 329 clear conditions',
+            'discount_type' => 'percent',
+            'discount_amount' => 10,
+            'website_ids' => $this->websiteIds(),
+            'customer_group_ids' => [0],
+            'conditions' => [['attribute' => 'sku', 'operator' => 'is_not', 'values' => ['first-329']]],
+        ], self::ADMIN_USER_ID);
+        $update = $objectManager->get(UpdateRuleAction::class);
+        $get = $objectManager->get(GetRuleAction::class);
+
+        $update->execute(['rule_id' => $created['rule_id'], 'discount_amount' => 12, 'conditions' => '[ ]'], self::ADMIN_USER_ID);
+        $afterEmptyList = $get->execute(['rule_id' => $created['rule_id']], self::ADMIN_USER_ID)['rule'];
+        $update->execute(['rule_id' => $created['rule_id'], 'clear_conditions' => true], self::ADMIN_USER_ID);
+        $afterClear = $get->execute(['rule_id' => $created['rule_id']], self::ADMIN_USER_ID)['rule'];
+
+        self::assertSame(12.0, $afterEmptyList['discount_amount']);
+        self::assertStringContainsString('first-329', $afterEmptyList['conditions_readable']);
+        self::assertStringNotContainsString('first-329', $afterClear['conditions_readable']);
+    }
+
+    /**
      * @return int[]
      */
     private function websiteIds(): array

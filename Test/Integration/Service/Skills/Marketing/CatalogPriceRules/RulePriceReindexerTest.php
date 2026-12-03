@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Test\Integration\Service\Skills\Marketing\CatalogPr
 
 use Magento\Catalog\Model\ResourceModel\Product\CollectionFactory as ProductCollectionFactory;
 use Magento\CatalogRule\Api\CatalogRuleRepositoryInterface;
+use Magento\CatalogRule\Model\Indexer\Rule\RuleProductProcessor;
 use Magento\CatalogRule\Model\Rule;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Store\Model\StoreManagerInterface;
@@ -30,6 +31,17 @@ final class RulePriceReindexerTest extends TestCase
     private const GUEST_GROUP_ID = 0;
 
     private ?int $ruleId = null;
+
+    /**
+     * On "Update on Save" the save itself already reindexes, so what is asserted here cannot be told
+     * apart from what Magento does
+     */
+    protected function setUp(): void
+    {
+        if (!MagentoObjectManager::get()->get(RuleProductProcessor::class)->isIndexerScheduled()) {
+            self::markTestSkipped('Needs the catalog rule indexer on "Update by Schedule".');
+        }
+    }
 
     protected function tearDown(): void
     {
@@ -67,11 +79,74 @@ final class RulePriceReindexerTest extends TestCase
     }
 
     /**
+     * A rule without conditions reaches the whole catalog; above the limit it is counted in SQL and
+     * left to cron instead of recalculated inside the admin request
+     */
+    #[Test]
+    public function itLeavesARuleReachingMoreThanTheLimitAlone(): void
+    {
+        [$productId, , $price] = $this->simpleProduct();
+        $created = MagentoObjectManager::get()->get(CreateRuleAction::class)->execute([
+            'name' => 'Issue 329 whole catalog',
+            'discount_type' => 'percent',
+            'discount_amount' => 10,
+            'website_ids' => $this->websiteIds(),
+            'customer_group_ids' => [self::GUEST_GROUP_ID],
+        ], self::ADMIN_USER_ID);
+        $this->ruleId = $created['rule_id'] ?? null;
+        self::assertNotNull($this->ruleId, (string)($created['error'] ?? ''));
+        $limited = MagentoObjectManager::get()->create(RulePriceReindexer::class, ['maxProductsRightAway' => 1]);
+
+        $count = $limited->reindex($this->freshRule());
+
+        self::assertNull($count);
+        self::assertGreaterThan(1, $limited->countAffectedProducts($this->freshRule()));
+        self::assertEqualsWithDelta($price, $this->indexedFinalPrice($productId), 0.01);
+    }
+
+    /**
+     * A broad condition is bounded in SQL before any product is validated one by one
+     */
+    #[Test]
+    public function itLeavesABroadConditionalRuleAloneWithoutCheckingItsProducts(): void
+    {
+        [$productId, , $price] = $this->simpleProduct();
+        $created = MagentoObjectManager::get()->get(CreateRuleAction::class)->execute([
+            'name' => 'Issue 329 broad condition',
+            'discount_type' => 'percent',
+            'discount_amount' => 10,
+            'website_ids' => $this->websiteIds(),
+            'customer_group_ids' => [self::GUEST_GROUP_ID],
+            'conditions' => [['attribute' => 'sku', 'operator' => 'is_not', 'values' => ['no-such-sku-329']]],
+        ], self::ADMIN_USER_ID);
+        $this->ruleId = $created['rule_id'] ?? null;
+        self::assertNotNull($this->ruleId, (string)($created['error'] ?? ''));
+        $limited = MagentoObjectManager::get()->create(RulePriceReindexer::class, ['maxProductsRightAway' => 1]);
+        $rule = $this->freshRule();
+
+        $count = $limited->reindex($rule);
+
+        self::assertNull($count);
+        self::assertNull((new \ReflectionProperty(Rule::class, '_productIds'))->getValue($rule));
+        self::assertEqualsWithDelta($price, $this->indexedFinalPrice($productId), 0.01);
+    }
+
+    /**
+     * A product no existing catalog rule touches, so its indexed price is its own
+     *
      * @return array{0: int, 1: string, 2: float}
      */
     private function simpleProduct(): array
     {
+        $resource = MagentoObjectManager::get()->get(ResourceConnection::class);
+        $ruledProductIds = $resource->getConnection()->fetchCol(
+            $resource->getConnection()->select()->distinct()
+                ->from($resource->getTableName('catalogrule_product'), ['product_id'])
+        );
         $collection = MagentoObjectManager::get()->get(ProductCollectionFactory::class)->create();
+        if ($ruledProductIds !== []) {
+            $collection->addFieldToFilter('entity_id', ['nin' => $ruledProductIds]);
+        }
         $collection->addAttributeToFilter('type_id', 'simple')
             ->addAttributeToFilter('price', ['gt' => 0])
             ->addAttributeToSelect('price')

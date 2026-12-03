@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules;
 use Magento\CatalogRule\Api\CatalogRuleRepositoryInterface;
 use Magento\CatalogRule\Model\Indexer\Product\ProductRuleProcessor;
 use Magento\CatalogRule\Model\Indexer\Rule\RuleProductProcessor;
+use Magento\CatalogRule\Model\ResourceModel\Product\ConditionsToCollectionApplier;
 use Magento\CatalogRule\Model\ResourceModel\Rule\Collection;
 use Magento\CatalogRule\Model\Rule;
 use Magento\CatalogRule\Model\Rule\Job;
@@ -60,5 +61,10 @@ class CatalogRuleServices
     public function getProductRuleProcessor(): ProductRuleProcessor
     {
         return $this->objectManager->get(ProductRuleProcessor::class);
+    }
+
+    public function getConditionsToCollectionApplier(): ConditionsToCollectionApplier
+    {
+        return $this->objectManager->get(ConditionsToCollectionApplier::class);
     }
 }

@@ -20,7 +20,6 @@ use MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules\RuleConditionR
 use MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules\RuleConditions;
 use MagoAssistant\Mago\Service\Skills\Marketing\DiscountRuleCautions;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
-use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCatalogRuleServices;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
@@ -87,8 +86,7 @@ class CreateRuleActionTest extends TestCase
                     new PromoAttribute(140, 'resolution', 'Resolution', 'select', true, ['3' => '8MP']),
                     new PromoAttribute(141, 'camera_type', 'Camera type', 'select', true, ['7' => 'Turret']),
                     new PromoAttribute(83, 'manufacturer', 'Manufacturer', 'select', false, ['5' => 'Acme'])
-                ),
-                new SecureAdminUrl(new FakeBackendUrl())
+                )
             ),
             $this->matchingProducts,
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic())

@@ -208,11 +208,59 @@ final class UpdateRuleActionTest extends TestCase
     }
 
     #[Test]
-    public function emptyConditionsAreCalledOutAsReachingEveryProduct(): void
+    public function clearingTheConditionsIsCalledOutAsReachingEveryProduct(): void
     {
-        $cautions = $this->action()->getCautions(['rule_id' => self::RULE_ID, 'conditions' => []], self::ADMIN_USER_ID);
+        $cautions = $this->action()->getCautions(
+            ['rule_id' => self::RULE_ID, 'clear_conditions' => true],
+            self::ADMIN_USER_ID
+        );
 
         self::assertContains('Removes every condition: the rule reaches every product.', $cautions);
+    }
+
+    /**
+     * Models fill optional array parameters with []; that must not wipe the rule's conditions
+     */
+    #[Test]
+    public function emptyConditionListsChangeNothing(): void
+    {
+        $refusal = $this->action()->findRefusal(['rule_id' => self::RULE_ID, 'conditions' => [], 'category_ids' => []]);
+
+        self::assertStringStartsWith('Nothing to change', $refusal['error'] ?? '');
+    }
+
+    #[Test]
+    public function emptyConditionListsNextToAnotherChangeLeaveTheConditionsOffTheCard(): void
+    {
+        $cautions = $this->action()->getCautions(
+            ['rule_id' => self::RULE_ID, 'discount_amount' => 15, 'conditions' => [], 'category_ids' => []],
+            self::ADMIN_USER_ID
+        );
+
+        self::assertSame(
+            ['Changes catalog price rule "Winter sale" (ID 3).', 'Discount: 10% off -> 15% off.'],
+            $cautions
+        );
+    }
+
+    #[Test]
+    public function clearingAndReplacingTheConditionsAtOnceIsRefused(): void
+    {
+        $refusal = $this->action()->findRefusal([
+            'rule_id' => self::RULE_ID,
+            'clear_conditions' => true,
+            'conditions' => [['attribute' => 'color', 'values' => ['Red']]],
+        ]);
+
+        self::assertStringContainsString('not both', $refusal['error'] ?? '');
+    }
+
+    #[Test]
+    public function anEmptyNameIsRefused(): void
+    {
+        $refusal = $this->action()->findRefusal(['rule_id' => self::RULE_ID, 'name' => '  ']);
+
+        self::assertStringStartsWith('name cannot be empty', $refusal['error'] ?? '');
     }
 
     #[Test]
@@ -271,8 +319,7 @@ final class UpdateRuleActionTest extends TestCase
             new DiscountRuleCautions(new FakeInternalApiClient()),
             new RuleConditionReview(
                 new RuleConditions(
-                    new FakePromoAttributes(new PromoAttribute(93, 'color', 'Color', 'select', true, ['49' => 'Red'])),
-                    $secureAdminUrl
+                    new FakePromoAttributes(new PromoAttribute(93, 'color', 'Color', 'select', true, ['49' => 'Red']))
                 ),
                 $this->matchingProducts,
                 $errorReporter

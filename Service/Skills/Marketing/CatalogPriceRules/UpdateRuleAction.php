@@ -37,7 +37,8 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
     ];
     private const CHANGEABLE = [
         'name', 'discount_type', 'discount_amount', 'from_date', 'to_date', 'website_ids',
-        'customer_group_ids', 'category_ids', 'conditions', 'priority', 'stop_further_rules', 'is_active',
+        'customer_group_ids', 'category_ids', 'conditions', 'clear_conditions', 'priority', 'stop_further_rules',
+        'is_active',
     ];
 
     public function __construct(
@@ -72,6 +73,11 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
                 'type' => 'boolean',
                 'description' => 'Switch the rule on (true) or off (false)',
             ],
+            'clear_conditions' => [
+                'type' => 'boolean',
+                'description' => 'update_rule only: true removes every condition, so the rule reaches every '
+                    . 'product. Never together with conditions or category_ids.',
+            ],
         ];
     }
 
@@ -100,7 +106,9 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
     {
         return 'update_rule: pass rule_id and only the fields to change. An empty from_date or to_date '
             . 'removes that date. conditions (with conditions_match) and category_ids replace the rule\'s '
-            . 'whole condition set, so call get_rule first and pass every condition that should remain.';
+            . 'whole condition set, so call get_rule first and pass every condition that should remain. '
+            . 'Only clear_conditions: true removes all conditions; empty lists change nothing. '
+            . 'Find a rule the user names with list_rules; ask when more than one could be meant.';
     }
 
     public function getCautions(array $params, int $adminUserId): array
@@ -203,7 +211,8 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
      */
     private function snapshot(array $params, Rule $rule): array
     {
-        $conditions = $this->conditionReview->hasConditions($params) ? $rule->getConditions()->asArray() : null;
+        $isChangingConditions = $this->conditionReview->hasConditions($params) || $this->isClearingConditions($params);
+        $conditions = $isChangingConditions ? $rule->getConditions()->asArray() : null;
 
         return ['data' => $rule->getData(), 'conditions' => $conditions];
     }
@@ -232,6 +241,12 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
             $this->isGiven($params, 'conditions_match') && !$this->conditionReview->hasConditions($params) => [
                 'error' => 'conditions_match only changes together with conditions: call get_rule and pass the '
                     . 'conditions that should remain.',
+            ],
+            $this->isClearingConditions($params) && $this->conditionReview->hasConditions($params) => [
+                'error' => 'Pass either clear_conditions or new conditions/category_ids, not both.',
+            ],
+            $this->isGiven($params, 'name') && trim((string)$params['name']) === '' => [
+                'error' => 'name cannot be empty; leave it out to keep the current name.',
             ],
             $this->givenFields($params) === [] => [
                 'error' => 'Nothing to change: pass at least one of ' . implode(', ', self::CHANGEABLE) . '.',
@@ -277,6 +292,9 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
         if ($this->conditionReview->hasConditions($params)) {
             $rule->getConditions()->setConditions([])->loadArray($this->conditionReview->build($params)->toMagentoArray());
         }
+        if ($this->isClearingConditions($params)) {
+            $rule->getConditions()->setConditions([]);
+        }
     }
 
     private function simpleValue(string $param, mixed $value): mixed
@@ -284,7 +302,7 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
         return match ($param) {
             'priority' => (int)$value,
             'from_date', 'to_date' => trim((string)$value) === '' ? null : trim((string)$value),
-            default => (string)$value,
+            default => trim((string)$value),
         };
     }
 
@@ -373,15 +391,14 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
      */
     private function describeConditionChange(array $params, Rule $rule): array
     {
+        if ($this->isClearingConditions($params)) {
+            return ['Removes every condition: the rule reaches every product.'];
+        }
         if (!$this->conditionReview->hasConditions($params)) {
             return [];
         }
 
-        $lines = $this->conditionReview->describe($params, $this->websiteIdsFor($params, $rule));
-
-        return $lines === []
-            ? ['Removes every condition: the rule reaches every product.']
-            : ['Replaces the rule\'s conditions.', ...$lines];
+        return ['Replaces the rule\'s conditions.', ...$this->conditionReview->describe($params, $this->websiteIdsFor($params, $rule))];
     }
 
     /**
@@ -433,7 +450,22 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
      */
     private function givenFields(array $params): array
     {
-        return array_values(array_filter(self::CHANGEABLE, fn (string $field): bool => $this->isGiven($params, $field)));
+        return array_values(array_filter(
+            self::CHANGEABLE,
+            fn (string $field): bool => match ($field) {
+                'conditions', 'category_ids' => $this->conditionReview->hasConditions($params),
+                'clear_conditions' => $this->isClearingConditions($params),
+                default => $this->isGiven($params, $field),
+            }
+        ));
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     */
+    private function isClearingConditions(array $params): bool
+    {
+        return $this->isGiven($params, 'clear_conditions') && $this->toBool($params['clear_conditions']);
     }
 
     /**

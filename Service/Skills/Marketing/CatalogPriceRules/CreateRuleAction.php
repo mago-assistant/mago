@@ -111,8 +111,8 @@ class CreateRuleAction implements CautionedActionInterface, ValidatingActionInte
             return ['error' => 'Admin user context is required'];
         }
 
-        $name = $params['name'] ?? '';
-        if (empty($name)) {
+        $name = trim((string)($params['name'] ?? ''));
+        if ($name === '') {
             return ['error' => 'name parameter is required for create_rule'];
         }
 

@@ -12,6 +12,7 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules\ApplyRulesAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCatalogRule;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeCatalogRuleJob;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCatalogRuleRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCatalogRuleServices;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
@@ -29,10 +30,42 @@ final class ApplyRulesActionTest extends TestCase
     private const RULE_ID = 13;
 
     private FakeRulePriceReindexer $reindexer;
+    private FakeCatalogRuleJob $job;
 
     protected function setUp(): void
     {
         $this->reindexer = new FakeRulePriceReindexer(false, [4, 5, 6]);
+        $this->job = new FakeCatalogRuleJob();
+    }
+
+    /**
+     * Recalculating a whole large catalog inside the admin request would time out
+     */
+    #[Test]
+    public function aRuleReachingTooManyProductsIsLeftToCron(): void
+    {
+        $this->reindexer = new FakeRulePriceReindexer(false, [4, 5, 6], 2);
+
+        $result = $this->actionWithActiveRules(1)->execute(['rule_id' => self::RULE_ID], self::ADMIN_USER_ID);
+
+        self::assertTrue($result['is_left_to_cron']);
+        self::assertSame(1, $this->job->applyAllCount());
+        self::assertSame([], $this->reindexer->reindexedRuleIds());
+    }
+
+    #[Test]
+    public function theCardSaysWhenARuleIsLeftToCron(): void
+    {
+        $this->reindexer = new FakeRulePriceReindexer(false, [4, 5, 6], 2);
+
+        $cautions = $this->actionWithActiveRules(1)->getCautions(['rule_id' => self::RULE_ID], self::ADMIN_USER_ID);
+
+        self::assertSame(
+            ['Catalog price rule "10% off Red products" (ID 13) reaches up to 3 products, more than can be '
+                . 'recalculated right away: marks every rule for a full reindex instead, which cron runs on its '
+                . 'next run.'],
+            $cautions
+        );
     }
 
     #[Test]
@@ -94,7 +127,7 @@ final class ApplyRulesActionTest extends TestCase
         );
 
         return new ApplyRulesAction(
-            new FakeCatalogRuleServices($repository, null, $count),
+            new FakeCatalogRuleServices($repository, null, $count, $this->job),
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
             $this->reindexer
         );

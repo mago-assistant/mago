@@ -14,7 +14,8 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 /**
- * With a rule_id, recalculates the prices of the products that rule reaches, right away. Without
+ * With a rule_id, recalculates the prices of the products that rule reaches, right away; a rule
+ * that reaches more products than one request can recalculate is left to cron instead. Without
  * one it does what the admin's "Apply Rules" button does: mark every rule for a full reindex,
  * which cron runs, so prices change on its next run rather than now.
  */
@@ -67,6 +68,7 @@ class ApplyRulesAction implements CautionedActionInterface, ValidatingActionInte
             'rule_id' => [PiiClass::PUBLIC],
             'name' => [PiiClass::PUBLIC],
             'product_count' => [PiiClass::PUBLIC],
+            'is_left_to_cron' => [PiiClass::PUBLIC],
         ];
     }
 
@@ -88,12 +90,20 @@ class ApplyRulesAction implements CautionedActionInterface, ValidatingActionInte
         } catch (NoSuchEntityException) {
             return [];
         }
-        $count = count($this->reindexer->findAffectedProductIds($rule));
+        $count = $this->reindexer->countAffectedProducts($rule);
+        $products = $count . ' ' . ($count === 1 ? 'product' : 'products');
+        $ruleName = 'catalog price rule "' . $rule->getData('name') . '" (ID ' . (int)$rule->getId() . ')';
+
+        if (!$this->reindexer->canReindexRightAway($rule)) {
+            return [
+                ucfirst($ruleName) . ' reaches up to ' . $products . ', more than can be recalculated right '
+                    . 'away: marks every rule for a full reindex instead, which cron runs on its next run.',
+            ];
+        }
 
         return [
-            'Recalculates now the price of the ' . $count . ' ' . ($count === 1 ? 'product' : 'products')
-                . ' catalog price rule "' . $rule->getData('name') . '" (ID ' . (int)$rule->getId()
-                . ') reaches or reached, and refreshes their cached pages.',
+            'Recalculates now the price of the ' . $products . ' ' . $ruleName
+                . ' reaches or reached, and refreshes their cached pages.',
         ];
     }
 
@@ -126,7 +136,7 @@ class ApplyRulesAction implements CautionedActionInterface, ValidatingActionInte
         try {
             return $this->hasRuleId($params) ? $this->applyRule($this->loadRule($params)) : $this->applyAll();
         } catch (\Exception $e) {
-            $error = $this->errorReporter->reportToolFailure('catalog_price_rules apply_rules', $e);
+            $error = $this->errorReporter->reportToolFailure('catalog_price_rules ' . $this->getName(), $e);
             return ['error' => 'Failed to apply catalog price rules: ' . $error];
         }
     }
@@ -137,6 +147,20 @@ class ApplyRulesAction implements CautionedActionInterface, ValidatingActionInte
     private function applyRule(Rule $rule): array
     {
         $count = $this->reindexer->reindex($rule);
+        if ($count === null) {
+            $this->catalogRules->getJob()->applyAll();
+
+            return [
+                'success' => true,
+                'rule_id' => (int)$rule->getId(),
+                'name' => (string)$rule->getData('name'),
+                'is_left_to_cron' => true,
+                'message' => 'Catalog price rule "' . $rule->getData('name') . '" reaches more than '
+                    . $this->reindexer->getMaxProductsRightAway() . ' products, too many to recalculate right '
+                    . 'away. Every rule is marked for a full reindex instead; prices change when cron next runs '
+                    . 'the catalog rule indexer.',
+            ];
+        }
 
         return [
             'success' => true,

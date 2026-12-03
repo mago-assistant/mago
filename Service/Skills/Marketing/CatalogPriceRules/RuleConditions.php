@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules;
 
 use MagoAssistant\Mago\Service\Skills\Marketing\RuleIds;
-use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
 /**
  * Turns the conditions, conditions_match and category_ids a model passes to create_rule or
@@ -32,17 +31,20 @@ class RuleConditions
     private const SHOWN_OPTIONS = 25;
 
     public function __construct(
-        private readonly PromoAttributes $promoAttributes,
-        private readonly SecureAdminUrl $secureAdminUrl
+        private readonly PromoAttributes $promoAttributes
     ) {
     }
 
     /**
+     * Whether the call names conditions or categories. An empty list counts as not given: models
+     * fill optional array parameters with [], and in update_rule that would wipe every condition.
+     *
      * @param array<string, mixed> $params
      */
     public function hasConditions(array $params): bool
     {
-        return ($params['conditions'] ?? null) !== null || ($params['category_ids'] ?? null) !== null;
+        return $this->isConditionListGiven($params['conditions'] ?? null)
+            || (RuleIds::fromInput($params['category_ids'] ?? null) ?? []) !== [];
     }
 
     /**
@@ -59,6 +61,17 @@ class RuleConditions
             array_map($this->resolve(...), $conditions),
             $categoryIds === [] ? null : $this->categoryCondition(self::OPERATOR_IS, array_map('strval', $categoryIds))
         );
+    }
+
+    /**
+     * Decided on the decoded list, so "[ ]" or "{}" is as empty as []; a string that does not decode
+     * counts as given, for build() to refuse
+     */
+    private function isConditionListGiven(mixed $conditions): bool
+    {
+        $list = is_string($conditions) && trim($conditions) !== '' ? json_decode($conditions, true) ?? $conditions : $conditions;
+
+        return !in_array(is_string($list) ? trim($list) : $list, [null, '', []], true);
     }
 
     /**
@@ -232,12 +245,9 @@ class RuleConditions
         if (!$attribute->isUsedForPromoRules) {
             throw new InvalidRuleConditionException(
                 'The attribute "' . $attribute->label . '" (' . $attribute->code . ') cannot be used in price '
-                    . 'rule conditions until "Use for Promo Rule Conditions" is set to Yes on its Storefront '
-                    . 'Properties tab: ' . $this->secureAdminUrl->getUrl(
-                        'catalog/product_attribute/edit',
-                        ['attribute_id' => $attribute->id]
-                    )
-                    . ' Tell the administrator; do not change the attribute yourself.'
+                    . 'rule conditions until "Use for Promo Rule Conditions" is set to Yes under Stores > '
+                    . 'Attributes > Product > ' . $attribute->label . ', Storefront Properties tab. Tell the '
+                    . 'administrator; do not change the attribute yourself.'
             );
         }
         if (!in_array($attribute->input, self::SUPPORTED_INPUTS, true)) {
