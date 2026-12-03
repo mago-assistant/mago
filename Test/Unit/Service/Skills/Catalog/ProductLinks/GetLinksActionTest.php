@@ -25,7 +25,7 @@ final class GetLinksActionTest extends TestCase
         $result = $this->action()->execute(['sku' => 'cam-1'], 1);
 
         self::assertSame('CAM-1', $result['sku']);
-        self::assertSame('https://shop.test/admin/catalog/product/edit/', $result['admin_url']);
+        self::assertSame('https://shop.test/admin/catalog/product/edit/id/1/', $result['admin_url']);
         self::assertSame(
             [['link_type' => 'related', 'count' => 2], ['link_type' => 'upsell', 'count' => 0], ['link_type' => 'crosssell', 'count' => 1]],
             $result['totals']
