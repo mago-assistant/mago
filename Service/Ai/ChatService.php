@@ -452,7 +452,8 @@ class ChatService implements ChatServiceInterface
      * values they are approving, not opaque tokens; the persisted tool_calls stay tokenised and are
      * re-checked on the confirm round-trip. describeRisk() reads the same copy, because looking an
      * impact up by mago://order_1 finds nothing and the card then loses its list for precisely the
-     * irreversible actions it exists to spell out.
+     * irreversible actions it exists to spell out; the lines it returns echo those rehydrated
+     * values, so they are concealed back to tokens before they are folded onto the stored call.
      *
      * @param array<int, array<string, mixed>> $toolCalls
      * @param int|null $adminUserId
@@ -485,12 +486,35 @@ class ChatService implements ChatServiceInterface
             $confirmTools[] = $details;
             // The stored row keeps its tokens, in the calls as in the input next to them. Set, not
             // merged: the calls on the row are the tool's, whatever the call came in with.
-            $stored = $tc + $details;
+            $stored = $tc + $this->withConcealedImpacts($details);
             unset($stored['calls']);
             $describedCalls[] = $stored + $this->describeCalls($t, $this->inputForAction($t, $tc['input'] ?? []));
         }
 
         return [$confirmTools, $describedCalls];
+    }
+
+    /**
+     * The details as they may be persisted: the impact and caution lines were built from rehydrated
+     * values the admin must see on the card, but the stored tool_calls stay tokenised (#97 decision
+     * 1), so any vaulted value in those lines is swapped back to its token first. Load and the panel
+     * put the values back when a reloaded conversation rebuilds the card.
+     *
+     * @param array<string, mixed> $details
+     * @return array<string, mixed>
+     */
+    private function withConcealedImpacts(array $details): array
+    {
+        if (!isset($details['impacts'])) {
+            return $details;
+        }
+
+        $details['impacts'] = array_map(
+            fn (string $line): string => $this->privacyService->concealText($line),
+            $details['impacts']
+        );
+
+        return $details;
     }
 
     /**
@@ -1329,8 +1353,13 @@ class ChatService implements ChatServiceInterface
             'product_data.search' => 'Searching products...',
             'product_data.low_stock' => 'Checking low stock...',
             'product_data.get_by_sku' => 'Fetching product...',
+            'product_data.attribute_fill_rate' => 'Checking attribute fill rates...',
             'category_data.empty_categories' => 'Finding empty categories...',
             'category_data.uncategorized_products' => 'Finding products without a category...',
+            'product_links.get_links' => 'Reading product links...',
+            'product_links.add_links' => 'Adding product links...',
+            'product_links.remove_links' => 'Removing product links...',
+            'product_links.set_positions' => 'Reordering product links...',
             'stock_level' => 'Checking stock...',
             'stock_level_msi' => 'Checking stock per source...',
             'dead_stock.obsolete' => 'Finding obsolete inventory...',
