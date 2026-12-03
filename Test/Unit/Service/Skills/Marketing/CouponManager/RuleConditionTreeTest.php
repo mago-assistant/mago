@@ -257,6 +257,59 @@ final class RuleConditionTreeTest extends TestCase
         self::assertNull((new RuleConditionReader())->readConditions($condition));
     }
 
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function codesThatAreNotProductAttributes(): array
+    {
+        return [
+            'price in cart' => ['quote_item_price'],
+            'row total in cart' => ['quote_item_row_total'],
+            'quantity in cart' => ['parent::quote_item_qty'],
+            'attribute set' => ['attribute_set_id'],
+            'children only category' => ['children::category_ids'],
+        ];
+    }
+
+    /**
+     * Review on PR #370: read as product attributes, these failed on update with "does not exist".
+     */
+    #[Test]
+    #[DataProvider('codesThatAreNotProductAttributes')]
+    public function cartValuesAndScopedCodesAreUnreadable(string $code): void
+    {
+        $actions = [
+            'condition_type' => RuleConditionVocabulary::PRODUCT_COMBINE_CLASS,
+            'aggregator_type' => 'all',
+            'value' => '1',
+            'conditions' => [
+                ['condition_type' => self::PRODUCT, 'attribute_name' => $code, 'operator' => '==', 'value' => '4'],
+            ],
+        ];
+
+        self::assertNull((new RuleConditionReader())->readActions($actions));
+    }
+
+    #[Test]
+    public function notFoundWithMatchAnyIsUnreadableBecauseMagentoChecksOnlyTheFirstItem(): void
+    {
+        $conditions = [
+            'condition_type' => self::COMBINE,
+            'aggregator_type' => 'all',
+            'value' => '1',
+            'conditions' => [[
+                'condition_type' => RuleConditionVocabulary::PRODUCT_FOUND_CLASS,
+                'aggregator_type' => 'any',
+                'value' => '0',
+                'conditions' => [
+                    ['condition_type' => self::PRODUCT, 'attribute_name' => 'sku', 'operator' => '==', 'value' => 'A'],
+                ],
+            ]],
+        ];
+
+        self::assertNull((new RuleConditionReader())->readConditions($conditions));
+    }
+
     #[Test]
     public function aGroupInsideAGroupIsUnreadable(): void
     {

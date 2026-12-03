@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Marketing\CouponManager;
 
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionValidator;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleTargetCatalog;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -104,6 +105,53 @@ final class RuleConditionValidatorTest extends TestCase
     }
 
     #[Test]
+    public function aCartLineValueIsNotTakenAsAProductAttribute(): void
+    {
+        $error = $this->validator()->findActionsError(['rules' => [
+            ['attribute' => 'quote_item_price', 'operator' => 'is', 'value' => '10'],
+        ]]);
+
+        self::assertStringContainsString('Cart line values', (string)$error);
+    }
+
+    /**
+     * Review on PR #370: a role without catalog access heard "does not exist".
+     */
+    #[Test]
+    public function aCategoryLookupThatIsNotAllowedSaysWhy(): void
+    {
+        $apiClient = RuleTargetFixture::store()->withResponse(FakeInternalApiClient::GET, 'categories/list', [
+            'error' => 'The consumer isn\'t authorized to access Magento_Catalog::categories.',
+        ]);
+
+        $error = (new RuleConditionValidator(new RuleTargetCatalog($apiClient)))->findTargetError(
+            null,
+            ['rules' => [['attribute' => 'category_ids', 'operator' => 'in', 'value' => ['16']]]],
+            self::ADMIN_USER_ID
+        );
+
+        self::assertSame(
+            'Could not read categories: The consumer isn\'t authorized to access Magento_Catalog::categories.',
+            $error
+        );
+    }
+
+    /**
+     * Review on PR #370: Magento's Product\Found decides "not found" + "any" on the first cart item.
+     */
+    #[Test]
+    public function notFoundWithMatchAnyIsRefused(): void
+    {
+        $error = $this->validator()->findConditionsError(['rules' => [
+            ['field' => 'product_in_cart', 'presence' => 'not_found', 'match' => 'any', 'rules' => [
+                ['attribute' => 'sku', 'operator' => 'is', 'value' => 'A'],
+            ]],
+        ]]);
+
+        self::assertStringStartsWith('product_in_cart with presence "not_found" needs match "all"', (string)$error);
+    }
+
+    #[Test]
     public function productInCartTakesPresenceNotIs(): void
     {
         $error = $this->validator()->findConditionsError(['rules' => [
@@ -142,7 +190,7 @@ final class RuleConditionValidatorTest extends TestCase
             'rules' => [
                 ['field' => 'subtotal_after_discount', 'operator' => '<=', 'value' => '99.95'],
                 ['field' => 'shipping_country', 'operator' => 'in', 'value' => 'NL,BE'],
-                ['field' => 'product_in_cart', 'presence' => 'not_found', 'match' => 'any', 'rules' => [
+                ['field' => 'product_in_cart', 'presence' => 'not_found', 'match' => 'all', 'rules' => [
                     ['attribute' => 'sku', 'operator' => 'in', 'value' => ['MS04']],
                 ]],
             ],
@@ -157,7 +205,7 @@ final class RuleConditionValidatorTest extends TestCase
         return [
             'unknown attribute' => [
                 ['attribute' => 'unknown', 'operator' => 'is', 'value' => '1'],
-                'No product attribute "unknown" exists',
+                'Could not read product attribute unknown: The attribute with a "unknown" attributeCode doesn\'t exist.',
             ],
             'list operator on a dropdown' => [
                 ['attribute' => 'brand', 'operator' => 'in', 'value' => [RuleTargetFixture::HIKVISION]],
@@ -210,7 +258,7 @@ final class RuleConditionValidatorTest extends TestCase
             self::ADMIN_USER_ID
         );
 
-        self::assertSame('No category with id 404 exists, or this admin role cannot read categories. Look categories up with find_rule_targets.', $error);
+        self::assertSame('No category with id 404 exists. Look categories up with find_rule_targets.', $error);
     }
 
     #[Test]

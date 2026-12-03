@@ -17,7 +17,6 @@ use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionVocab
  */
 class RuleConditionValidator
 {
-    private const ATTRIBUTE_CODE_PATTERN = '/^[a-z][a-z0-9_]*$/';
     private const COUNTRY_CODE_PATTERN = '/^[A-Za-z]{2}$/';
     private const SINGLE_VALUE_INPUTS = ['select', 'boolean'];
     private const LIST_VALUE_INPUTS = ['multiselect'];
@@ -160,6 +159,10 @@ class RuleConditionValidator
         if (array_key_exists(Vocabulary::IS, $rule)) {
             return 'product_in_cart takes "presence" ("found" or "not_found"), not "is"';
         }
+        if ($presence === Vocabulary::PRESENCE_NOT_FOUND && ($rule['match'] ?? '') === Vocabulary::MATCH_ANY) {
+            return 'product_in_cart with presence "not_found" needs match "all" (no cart item may match any of the '
+                . 'rules); with "any" Magento only checks the first item in the cart';
+        }
 
         return $this->treeError('product_in_cart', $rule, $this->productRuleOrGroupError(...));
     }
@@ -190,8 +193,10 @@ class RuleConditionValidator
         }
         $attribute = (string)($rule['attribute'] ?? '');
         $operator = (string)($rule['operator'] ?? '');
-        if (preg_match(self::ATTRIBUTE_CODE_PATTERN, $attribute) !== 1) {
-            return 'Every product rule needs an attribute code, such as sku, category_ids or a promo attribute';
+        if (!Vocabulary::isProductAttributeCode($attribute)) {
+            return 'Every product rule needs a product attribute code, such as sku, category_ids or a promo '
+                . 'attribute. Cart line values (price, quantity or row total in cart), the attribute set and '
+                . 'parent or children only conditions have to be set in the admin.';
         }
         if (!isset(Vocabulary::PRODUCT_OPERATORS[$operator])) {
             return $attribute . ' needs an operator out of ' . implode(', ', array_keys(Vocabulary::PRODUCT_OPERATORS));
@@ -243,12 +248,15 @@ class RuleConditionValidator
         if ($categoryIds === []) {
             return null;
         }
-        $missing = array_diff($categoryIds, array_keys($this->catalog->categoryPaths($categoryIds, $adminUserId)));
+        try {
+            $missing = array_diff($categoryIds, array_keys($this->catalog->categoryPaths($categoryIds, $adminUserId)));
+        } catch (RuleTargetLookupException $exception) {
+            return $exception->getMessage();
+        }
 
         return $missing === []
             ? null
-            : 'No category with id ' . implode(', ', $missing) . ' exists, or this admin role cannot read '
-                . 'categories. Look categories up with find_rule_targets.';
+            : 'No category with id ' . implode(', ', $missing) . ' exists. Look categories up with find_rule_targets.';
     }
 
     /**
@@ -260,10 +268,10 @@ class RuleConditionValidator
         if (in_array($code, [Vocabulary::ATTRIBUTE_SKU, Vocabulary::ATTRIBUTE_CATEGORY_IDS], true)) {
             return null;
         }
-        $attribute = $this->catalog->attribute($code, $adminUserId);
-        if ($attribute === null) {
-            return 'No product attribute "' . $code . '" exists, or this admin role cannot read product '
-                . 'attributes. Look attributes up with find_rule_targets.';
+        try {
+            $attribute = $this->catalog->attribute($code, $adminUserId);
+        } catch (RuleTargetLookupException $exception) {
+            return $exception->getMessage();
         }
         if (!$attribute['is_promo']) {
             return 'Attribute "' . $attribute['label'] . '" (' . $code . ') is not used for promo rules, so a cart '

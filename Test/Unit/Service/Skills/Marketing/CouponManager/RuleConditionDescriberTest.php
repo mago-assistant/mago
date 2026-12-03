@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Marketing\CouponManager;
 
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionDescriber;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleTargetCatalog;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -105,6 +106,26 @@ final class RuleConditionDescriberTest extends TestCase
                 ]],
                 'Applies when the cart has no item where ' . self::MEN_TEES_WORDS . '.',
             ],
+            'product found without rules, as sample rule 4 stores it' => [
+                ['match' => 'all', 'rules' => [['field' => 'product_in_cart', 'presence' => 'found', 'match' => 'all', 'rules' => []]]],
+                'Applies when the cart has any item.',
+            ],
+            'product not found without rules holds for any cart with items too' => [
+                ['match' => 'all', 'rules' => [['field' => 'product_in_cart', 'presence' => 'not_found', 'match' => 'all', 'rules' => []]]],
+                'Applies when the cart has any item.',
+            ],
+            'not found with two rules: no item may match either (Product\\Found::validate)' => [
+                ['match' => 'all', 'rules' => [
+                    ['field' => 'product_in_cart', 'presence' => 'not_found', 'match' => 'all', 'rules' => [self::MEN_TEES, self::HIKVISION]],
+                ]],
+                'Applies when the cart has no item where ' . self::MEN_TEES_WORDS . ' OR ' . self::HIKVISION_WORDS . '.',
+            ],
+            'found with two rules: one item has to match both' => [
+                ['match' => 'all', 'rules' => [
+                    ['field' => 'product_in_cart', 'presence' => 'found', 'match' => 'all', 'rules' => [self::MEN_TEES, self::HIKVISION]],
+                ]],
+                'Applies when the cart has an item where ' . self::MEN_TEES_WORDS . ' AND ' . self::HIKVISION_WORDS . '.',
+            ],
             'shipping country' => [
                 ['match' => 'all', 'rules' => [['field' => 'shipping_country', 'operator' => 'not_in', 'value' => ['NL', 'BE']]]],
                 'Applies when the shipping country is not one of Netherlands (NL), Belgium (BE).',
@@ -117,6 +138,25 @@ final class RuleConditionDescriberTest extends TestCase
     public function conditionsAreSaidTheWayMagentoAppliesThem(array $conditions, string $expected): void
     {
         self::assertSame($expected, $this->describer()->describeConditions($conditions, self::ADMIN_USER_ID));
+    }
+
+    /**
+     * Review on PR #370: a role without catalog access still gets a card, with ids instead of names.
+     */
+    #[Test]
+    public function theCardFallsBackToIdsWhenTheCatalogCannotBeRead(): void
+    {
+        $apiClient = RuleTargetFixture::store()
+            ->withResponse(FakeInternalApiClient::GET, 'categories/list', ['error' => 'Not authorized.'])
+            ->withResponse(FakeInternalApiClient::GET, 'products/attributes/brand', ['error' => 'Not authorized.']);
+        $describer = new RuleConditionDescriber(new RuleTargetCatalog($apiClient));
+        $actions = ['match' => 'all', 'rules' => [self::MEN_TEES, self::HIKVISION]];
+
+        $line = $describer->describeActions($actions, self::ADMIN_USER_ID);
+        $shared = $describer->describeSharedCategoryNames(null, $actions, self::ADMIN_USER_ID);
+
+        self::assertSame('Discounts only items where category is category 16 AND brand is 5437.', $line);
+        self::assertSame([], $shared);
     }
 
     private function describer(): RuleConditionDescriber

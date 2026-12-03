@@ -187,6 +187,31 @@ final class UpdateRuleActionTest extends TestCase
         ], $cautions);
     }
 
+    /**
+     * Review on PR #370: these were only refused after the admin allowed the card.
+     */
+    #[Test]
+    public function theCardSaysAPercentageOverOneHundredWillBeRefused(): void
+    {
+        $cautions = $this->action()->getCautions(['rule_id' => self::RULE_ID, 'discount_amount' => 150], self::ADMIN_USER_ID);
+
+        self::assertSame([
+            'Changes cart price rule 12 "Open box deals":',
+            'Mago will refuse this change: discount_amount must be between 0 and 100 for a percentage discount',
+        ], $cautions);
+    }
+
+    #[Test]
+    public function theCardSaysAnAttributeNotUsedForPromoRulesWillBeRefused(): void
+    {
+        $cautions = $this->action()->getCautions([
+            'rule_id' => self::RULE_ID,
+            'actions' => ['rules' => [['attribute' => 'description', 'operator' => 'is', 'value' => 'x']]],
+        ], self::ADMIN_USER_ID);
+
+        self::assertStringStartsWith('Mago will refuse this change: Attribute "Description"', $cautions[1]);
+    }
+
     #[Test]
     public function aRuleWithOddDiscountSettingsFromTheAdminCanStillBeRenamed(): void
     {

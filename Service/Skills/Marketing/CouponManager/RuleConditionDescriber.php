@@ -85,10 +85,10 @@ class RuleConditionDescriber
      */
     public function describeSharedCategoryNames(?array $conditions, ?array $actions, int $adminUserId): array
     {
-        $chosen = $this->catalog->categoryPaths(
+        $chosen = $this->readableCategoryPaths(
             Vocabulary::categoryIdsIn(Vocabulary::productRulesIn($conditions, $actions)),
             $adminUserId
-        );
+        ) ?? [];
 
         return array_values(array_filter(array_map(
             fn (int $id, string $path): ?string => $this->sharedNameLine($id, $path, $adminUserId),
@@ -100,7 +100,11 @@ class RuleConditionDescriber
     private function sharedNameLine(int $categoryId, string $path, int $adminUserId): ?string
     {
         $name = (string)array_slice(explode(RuleTargetCatalog::PATH_SEPARATOR, $path), -1)[0];
-        $others = array_diff_key($this->catalog->categoriesNamed($name, $adminUserId), [$categoryId => true]);
+        try {
+            $others = array_diff_key($this->catalog->categoriesNamed($name, $adminUserId), [$categoryId => true]);
+        } catch (RuleTargetLookupException) {
+            return null;
+        }
         if ($others === []) {
             return null;
         }
@@ -158,14 +162,23 @@ class RuleConditionDescriber
     }
 
     /**
+     * Follows Magento's Product\Found::validate. "Not found" checks every item against the negated
+     * rules, so the cart may hold no item matching ANY of them, whatever the match. Without rules
+     * both presences hold for any cart with items.
+     *
      * @param array<string, mixed> $rule
      */
     private function productInCartClause(array $rule, int $adminUserId): string
     {
-        $isAbsent = ($rule['presence'] ?? '') === Vocabulary::PRESENCE_NOT_FOUND;
+        if (Vocabulary::rulesOf($rule) === []) {
+            return 'the cart has any item';
+        }
+        if (($rule['presence'] ?? '') !== Vocabulary::PRESENCE_NOT_FOUND) {
+            return 'the cart has an item where ' . $this->productClauses($rule, $adminUserId);
+        }
 
-        return ($isAbsent ? 'the cart has no item where ' : 'the cart has an item where ')
-            . $this->productClauses($rule, $adminUserId);
+        return 'the cart has no item where '
+            . $this->productClauses([...$rule, 'match' => Vocabulary::MATCH_ANY], $adminUserId);
     }
 
     /**
@@ -216,11 +229,14 @@ class RuleConditionDescriber
      */
     private function attributeClause(string $code, string $operator, array $values, int $adminUserId): string
     {
-        $attribute = $this->catalog->attribute($code, $adminUserId);
-        $options = $attribute['options'] ?? [];
+        try {
+            $attribute = $this->catalog->attribute($code, $adminUserId);
+        } catch (RuleTargetLookupException) {
+            return $code . ' ' . $operator . ' ' . implode(', ', $values);
+        }
 
-        return ($attribute['label'] ?? $code) . ' ' . $operator . ' ' . implode(', ', array_map(
-            static fn (string $value): string => $options[$value] ?? $value,
+        return $attribute['label'] . ' ' . $operator . ' ' . implode(', ', array_map(
+            static fn (string $value): string => $attribute['options'][$value] ?? $value,
             $values
         ));
     }
@@ -230,14 +246,31 @@ class RuleConditionDescriber
      */
     private function categoryNames(array $categoryIds, int $adminUserId): string
     {
-        $paths = $this->catalog->categoryPaths(array_map('intval', $categoryIds), $adminUserId);
+        $paths = $this->readableCategoryPaths(array_map('intval', $categoryIds), $adminUserId);
 
         return implode(', ', array_map(
-            static fn (string $id): string => isset($paths[(int)$id])
-                ? $paths[(int)$id] . ' (' . $id . ')'
-                : 'category ' . $id . ' (not found)',
+            static fn (string $id): string => match (true) {
+                $paths === null => 'category ' . $id,
+                isset($paths[(int)$id]) => $paths[(int)$id] . ' (' . $id . ')',
+                default => 'category ' . $id . ' (not found)',
+            },
             $categoryIds
         ));
+    }
+
+    /**
+     * The card still shows ids when categories cannot be read; refusing the save is the validator's job
+     *
+     * @param int[] $categoryIds
+     * @return array<int, string>|null null when the categories could not be read
+     */
+    private function readableCategoryPaths(array $categoryIds, int $adminUserId): ?array
+    {
+        try {
+            return $this->catalog->categoryPaths($categoryIds, $adminUserId);
+        } catch (RuleTargetLookupException) {
+            return null;
+        }
     }
 
     private function operatorWord(string $operator, int $valueCount): string

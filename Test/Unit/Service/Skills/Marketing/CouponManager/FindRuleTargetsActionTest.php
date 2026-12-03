@@ -10,6 +10,7 @@ use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\FindRuleTargetsAct
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionDescriber;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleTargetCatalog;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -65,6 +66,60 @@ final class FindRuleTargetsActionTest extends TestCase
         $call = $this->apiClient->callsOf(FakeInternalApiClient::GET)[0];
         self::assertSame('products/attributes', $call['endpoint']);
         self::assertSame('is_used_for_promo_rules', $call['payload']['searchCriteria[filter_groups][0][filters][0][field]']);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: array<string, string>, 2: string}>
+     */
+    public static function lookupsARoleMayNotRun(): array
+    {
+        return [
+            'promo attributes' => ['products/attributes', ['target' => 'attribute', 'query' => 'brand'], 'product attributes'],
+            'categories' => ['categories/list', ['target' => 'category', 'query' => 'Tees'], 'categories'],
+            'attribute options' => [
+                'products/attributes/brand',
+                ['target' => 'attribute_option', 'attribute_code' => 'brand'],
+                'product attribute brand',
+            ],
+        ];
+    }
+
+    /**
+     * Review on PR #370: read as an empty result, a missing ACL resource made the model say the
+     * category or attribute does not exist.
+     */
+    #[Test]
+    #[DataProvider('lookupsARoleMayNotRun')]
+    public function aLookupTheRoleMayNotRunSaysWhy(string $endpoint, array $params, string $what): void
+    {
+        $this->apiClient->withResponse(FakeInternalApiClient::GET, $endpoint, ['error' => 'Not authorized.']);
+
+        self::assertSame(['error' => 'Could not read ' . $what . ': Not authorized.'], $this->find($params));
+    }
+
+    #[Test]
+    public function anAttributeCodeThatIsNotACodeNeverReachesTheRestPath(): void
+    {
+        $result = $this->find(['target' => 'attribute_option', 'attribute_code' => '../store']);
+
+        self::assertStringStartsWith('attribute_code for target "attribute_option" must be', $result['error'] ?? '');
+        self::assertSame([], $this->apiClient->calls());
+    }
+
+    /**
+     * Review on PR #370: a card with several categories asked REST for the same categories again.
+     */
+    #[Test]
+    public function categoriesAreReadOncePerRequest(): void
+    {
+        $catalog = new RuleTargetCatalog($this->apiClient);
+
+        $catalog->categoryPaths([16, 25], self::ADMIN_USER_ID);
+        $catalog->categoryPaths([16], self::ADMIN_USER_ID);
+        $catalog->categoriesNamed('Tees', self::ADMIN_USER_ID);
+        $catalog->categoriesNamed('Tees', self::ADMIN_USER_ID);
+
+        self::assertCount(3, $this->apiClient->callsOf(FakeInternalApiClient::GET));
     }
 
     #[Test]

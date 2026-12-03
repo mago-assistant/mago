@@ -29,6 +29,7 @@ class CreateRuleAction implements CautionedActionInterface, ValidatingActionInte
         self::TYPE_BUY_X_GET_Y => RuleDiscountValidator::BUY_X_GET_Y,
     ];
     private const FREE_SHIPPING_FOR_MATCHING_ITEMS = '1';
+    private const REFUSAL_PREFIX = 'Mago will refuse this rule: ';
 
     public function __construct(
         private readonly InternalApiClientInterface $apiClient,
@@ -145,11 +146,17 @@ class CreateRuleAction implements CautionedActionInterface, ValidatingActionInte
     /**
      * A new cart rule changes what every matching order pays, and by default it reaches every cart
      * on every website, guests included, at once and without a coupon: always worth a second look.
+     * What the conditions point at is checked here too, so a rule the save would refuse is said on
+     * the card rather than after the admin allowed it.
      */
     public function getCautions(array $params, int $adminUserId): array
     {
         $conditions = $this->tree($params, 'conditions');
         $actions = $this->tree($params, 'actions');
+        $targetError = $this->conditionValidator->findTargetError($conditions, $actions, $adminUserId);
+        if ($targetError !== null) {
+            return [self::REFUSAL_PREFIX . $targetError];
+        }
 
         return [
             $this->describeDiscount($params, $conditions),

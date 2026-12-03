@@ -41,6 +41,10 @@ class RuleConditionVocabulary
     public const ATTRIBUTE_CATEGORY_IDS = 'category_ids';
     public const ADDRESS_COUNTRY = 'country_id';
 
+    private const ATTRIBUTE_CODE_PATTERN = '/^[a-z][a-z0-9_]*$/';
+    private const CART_LINE_PREFIX = 'quote_item_';
+    private const ATTRIBUTE_SET = 'attribute_set_id';
+
     public const OPERATOR_IS = 'is';
     public const OPERATOR_IS_NOT = 'is_not';
     public const OPERATOR_IN = 'in';
@@ -100,7 +104,8 @@ class RuleConditionVocabulary
             . '"operator": ">="|">"|"<="|"<"|"=="|"!=", "value": number} (amounts in base currency); '
             . '{"field": "shipping_country", "operator": "in"|"not_in", "value": ["NL", "BE"]}; '
             . '{"field": "product_in_cart", "presence": "found"|"not_found", "match": "all"|"any", '
-            . '"rules": [product rules]}. ' . self::productRuleDescription()
+            . '"rules": [product rules]}; "not_found" means no cart item matches ANY of its rules and needs '
+            . 'match "all". ' . self::productRuleDescription()
         );
     }
 
@@ -194,6 +199,19 @@ class RuleConditionVocabulary
     public static function rulesOf(?array $tree): array
     {
         return array_values(array_filter((array)($tree['rules'] ?? []), 'is_array'));
+    }
+
+    /**
+     * A plain product attribute code. Magento's cart rule product condition also offers values of
+     * the cart line (quote_item_price, quote_item_qty, quote_item_row_total), the attribute set,
+     * and parent:: or children:: only variants; Mago cannot say those, so it neither reads nor
+     * writes them.
+     */
+    public static function isProductAttributeCode(string $code): bool
+    {
+        return preg_match(self::ATTRIBUTE_CODE_PATTERN, $code) === 1
+            && !str_starts_with($code, self::CART_LINE_PREFIX)
+            && $code !== self::ATTRIBUTE_SET;
     }
 
     public static function totalFieldForAttribute(string $attribute): ?string

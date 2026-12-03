@@ -138,6 +138,20 @@ final class CreateRuleWithConditionsTest extends TestCase
     }
 
     #[Test]
+    public function theCardSaysARuleWithAMissingCategoryWillBeRefused(): void
+    {
+        $cautions = $this->cautions(['actions' => [
+            'match' => 'all',
+            'rules' => [['attribute' => 'category_ids', 'operator' => 'in', 'value' => [999]]],
+        ]]);
+
+        self::assertSame(
+            ['Mago will refuse this rule: No category with id 999 exists. Look categories up with find_rule_targets.'],
+            $cautions
+        );
+    }
+
+    #[Test]
     public function aCategoryThatDoesNotExistIsRefused(): void
     {
         $result = $this->create(['actions' => [
@@ -146,7 +160,7 @@ final class CreateRuleWithConditionsTest extends TestCase
         ]]);
 
         self::assertSame(
-            'No category with id 999 exists, or this admin role cannot read categories. Look categories up with find_rule_targets.',
+            'No category with id 999 exists. Look categories up with find_rule_targets.',
             $result['error'] ?? null
         );
     }

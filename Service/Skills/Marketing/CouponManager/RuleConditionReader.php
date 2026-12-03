@@ -181,6 +181,9 @@ class RuleConditionReader
     }
 
     /**
+     * "Not found" with match "any" is unreadable: Magento's Product\Found::validate then decides on
+     * the first cart item alone, which the vocabulary cannot say.
+     *
      * @param array<string, mixed> $node
      * @return array<string, mixed>|null
      */
@@ -188,7 +191,8 @@ class RuleConditionReader
     {
         $match = $node['aggregator_type'] ?? null;
         $rules = $this->children($node, $this->productRuleOrGroup(...));
-        if ($rules === null || !in_array($match, Vocabulary::MATCHES, true)) {
+        $isFirstItemOnly = $match === Vocabulary::MATCH_ANY && !$this->isTrue($node['value'] ?? null) && $rules !== [];
+        if ($rules === null || !in_array($match, Vocabulary::MATCHES, true) || $isFirstItemOnly) {
             return null;
         }
 
@@ -212,7 +216,7 @@ class RuleConditionReader
         $operator = Vocabulary::productOperatorForMagento((string)($node['operator'] ?? ''));
         $hasScope = (string)($node['extension_attributes']['attribute_scope'] ?? '') !== '';
         if (($node['condition_type'] ?? null) !== Vocabulary::PRODUCT_CLASS
-            || $attribute === ''
+            || !Vocabulary::isProductAttributeCode($attribute)
             || $operator === null
             || $hasScope
         ) {

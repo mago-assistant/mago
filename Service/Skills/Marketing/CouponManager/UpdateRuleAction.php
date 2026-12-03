@@ -25,6 +25,7 @@ use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInterface
 {
     private const SIMPLE_ACTION_UNKNOWN = '';
+    private const REFUSAL_PREFIX = 'Mago will refuse this change: ';
     private const DISCOUNT_FIELDS = ['discount_amount', 'discount_qty', 'discount_step'];
     private const FREE_SHIPPING_FOR_MATCHING_ITEMS = '1';
     private const NO_FREE_SHIPPING = '0';
@@ -134,7 +135,9 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
     }
 
     /**
-     * What the rule looks like now and after the change, one line per changed part.
+     * What the rule looks like now and after the change, one line per changed part. A change the save
+     * would refuse is said here instead: findRefusal() gets no admin user, so it cannot read the rule
+     * or the catalog, but the card can, before the admin allows it.
      */
     public function getCautions(array $params, int $adminUserId): array
     {
@@ -144,29 +147,52 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
                 . $rule['error']];
         }
 
+        $header = 'Changes cart price rule ' . (int)($rule['rule_id'] ?? 0) . ' "' . ($rule['name'] ?? '') . '":';
+        $conditions = $this->tree($params, 'conditions');
+        $actions = $this->tree($params, 'actions');
+        $refusal = $this->findSaveError($params, $rule, $conditions, $actions, $adminUserId);
+        if ($refusal !== null) {
+            return [$header, self::REFUSAL_PREFIX . $refusal];
+        }
+
         return [
-            'Changes cart price rule ' . (int)($rule['rule_id'] ?? 0) . ' "' . ($rule['name'] ?? '') . '":',
+            $header,
             ...$this->describeFieldChanges($params, $rule),
             ...$this->describeTreeChange(
                 'Conditions',
-                $this->tree($params, 'conditions'),
+                $conditions,
                 $this->conditionReader->readConditions($rule['condition'] ?? null),
                 $this->conditionDescriber->describeConditions(...),
                 $adminUserId
             ),
             ...$this->describeTreeChange(
                 'Actions',
-                $this->tree($params, 'actions'),
+                $actions,
                 $this->conditionReader->readActions($rule['action_condition'] ?? null),
                 $this->conditionDescriber->describeActions(...),
                 $adminUserId
             ),
-            ...$this->conditionDescriber->describeSharedCategoryNames(
-                $this->tree($params, 'conditions'),
-                $this->tree($params, 'actions'),
-                $adminUserId
-            ),
+            ...$this->conditionDescriber->describeSharedCategoryNames($conditions, $actions, $adminUserId),
         ];
+    }
+
+    /**
+     * Everything that needs the stored rule or the store, read the same way for the card and the save
+     *
+     * @param array<string, mixed> $params
+     * @param array<string, mixed> $rule
+     * @param array<string, mixed>|null $conditions
+     * @param array<string, mixed>|null $actions
+     */
+    private function findSaveError(
+        array $params,
+        array $rule,
+        ?array $conditions,
+        ?array $actions,
+        int $adminUserId
+    ): ?string {
+        return $this->findRuleError($params, $rule)
+            ?? $this->conditionValidator->findTargetError($conditions, $actions, $adminUserId);
     }
 
     public function findRefusal(array $params): ?array
@@ -194,8 +220,7 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
 
         $conditions = $this->tree($params, 'conditions');
         $actions = $this->tree($params, 'actions');
-        $error = $this->findRuleError($params, $rule)
-            ?? $this->conditionValidator->findTargetError($conditions, $actions, $adminUserId);
+        $error = $this->findSaveError($params, $rule, $conditions, $actions, $adminUserId);
         if ($error !== null) {
             return ['error' => $error];
         }

@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Marketing\CouponManager;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
+use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionVocabulary as Vocabulary;
 
 /**
  * Turns the names an admin uses ("Open Box", "brand Hikvision") into the ids a cart rule condition
@@ -98,6 +99,24 @@ class FindRuleTargetsAction implements ActionInterface
         if (!$adminUserId) {
             return ['error' => 'Admin user context is required'];
         }
+        try {
+            return $this->lookUp($params, $adminUserId);
+        } catch (RuleTargetLookupException $exception) {
+            return ['error' => $exception->getMessage()];
+        }
+    }
+
+    /**
+     * A failed lookup, such as a role without catalog access, throws and is said as such by
+     * execute(): read as an empty result, the model would tell the admin the category or attribute
+     * does not exist.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     * @throws RuleTargetLookupException
+     */
+    private function lookUp(array $params, int $adminUserId): array
+    {
         $query = trim((string)($params['query'] ?? ''));
 
         return match ($params['target'] ?? null) {
@@ -127,13 +146,11 @@ class FindRuleTargetsAction implements ActionInterface
      */
     private function options(string $attributeCode, string $query, int $adminUserId): array
     {
-        if ($attributeCode === '') {
-            return ['error' => 'attribute_code is required for target "attribute_option"'];
+        if (!Vocabulary::isProductAttributeCode($attributeCode)) {
+            return ['error' => 'attribute_code for target "attribute_option" must be a product attribute code, '
+                . 'such as brand or color'];
         }
         $attribute = $this->catalog->attribute($attributeCode, $adminUserId);
-        if ($attribute === null) {
-            return ['error' => 'No product attribute "' . $attributeCode . '" exists'];
-        }
         $matching = array_filter(
             $attribute['options'],
             static fn (string $label): bool => $query === '' || mb_stripos($label, $query) !== false
