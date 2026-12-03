@@ -6,19 +6,16 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Manifest;
 
-use Magento\Framework\Api\SearchCriteriaInterface;
 use Magento\Framework\Module\Manager as ModuleManager;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 use MagoAssistant\Mago\Api\Tool\ActionAclAwareToolInterface;
 use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
 use MagoAssistant\Mago\Api\Tool\AvailabilityAwareToolInterface;
+use MagoAssistant\Mago\Api\Tool\CallPreviewToolInterface;
 use MagoAssistant\Mago\Api\Tool\CategorisedToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
 use MagoAssistant\Mago\Api\Tool\PresentableToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
-use MagoAssistant\Mago\Service\Api\InProcess\ApiCall;
-use MagoAssistant\Mago\Service\Api\InProcess\ResolvedRoute;
-use MagoAssistant\Mago\Service\Api\InProcess\RouteResolver;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
@@ -45,30 +42,14 @@ class ManifestTool implements
     PresentableToolInterface,
     AvailabilityAwareToolInterface,
     CategorisedToolInterface,
-    ValidatingToolInterface
+    ValidatingToolInterface,
+    CallPreviewToolInterface
 {
     private const DEFAULT_PAGE_SIZE = 20;
     private const ERROR_KEY = 'error';
     private const DIRECTIVE_KEY = 'client_directive';
-    private const ROUTE_PROBE = '0';
-    private const OTHER_ROUTE = 'A value is the name of another route, so nothing was called. Use the id or code '
-        . 'of a record for ';
     private const RESULT_KEY = 'result';
-
-    /**
-     * A value privacy mode has replaced by a token (mago://order_1 or [order_1]). The chat puts the
-     * real value back before execute(); before the confirmation card the tool only sees the token.
-     */
-    private const TOKEN = '/^(mago:\/\/[^\s"\'<>\[\]]+_\d+|\[[^\s"\'<>\[\]]+_\d+\])$/';
-    private const SEARCH_CRITERIA = SearchCriteriaInterface::class;
-
-    /**
-     * The largest whole number a float still represents exactly; beyond it a cast to int is a guess.
-     */
-    private const MAX_SAFE_INTEGER = 9007199254740992;
-
-    /** @var array<string, ResolvedRoute|null> Routes looked up during this request, by method and path */
-    private array $routes = [];
+    private const NO_MESSAGE = 'The call failed without saying why, at step ';
 
     /**
      * @param ToolDef $definition
@@ -79,7 +60,10 @@ class ManifestTool implements
         private readonly Placeholders $placeholders,
         private readonly SecureAdminUrl $adminUrl,
         private readonly ModuleManager $moduleManager,
-        private readonly RouteResolver $routeResolver
+        private readonly ParamResolver $params,
+        private readonly RouteGuard $routeGuard,
+        private readonly StepRequest $request,
+        private readonly CallPreview $callPreview
     ) {
     }
 
@@ -301,10 +285,30 @@ class ManifestTool implements
             return null;
         }
         // The card comes before the tokens are replaced by their values, so a token is not judged here
-        [$values, $refusal] = $this->resolve($action, $input, true);
-        $refusal ??= $this->routeRefusal($action, $values);
+        [$values, $refusal] = $this->params->resolve($action, $input, true);
+        $refusal ??= $this->routeGuard->refusal($action, $values);
 
         return $refusal === null ? null : $this->failed($refusal);
+    }
+
+    /**
+     * The calls the action comes down to, for the confirmation card.
+     */
+    public function getCallPreview(array $input): array
+    {
+        $action = $this->action($input);
+
+        return $action === null ? [] : $this->callPreview->of($action, $input);
+    }
+
+    /**
+     * Defaults the manifest declares that the tool would refuse itself. For mago:tool:verify.
+     *
+     * @return list<string>
+     */
+    public function invalidDefaults(string $action): array
+    {
+        return $this->params->invalidDefaults($this->definition['actions'][$action]['params'] ?? []);
     }
 
     public function execute(array $params): array
@@ -319,14 +323,14 @@ class ManifestTool implements
             return $this->failed('The action ' . $action['name'] . ' has no route to call.');
         }
 
-        [$values, $refusal] = $this->resolve($action, $params);
-        $refusal ??= $this->routeRefusal($action, $values);
+        [$values, $refusal] = $this->params->resolve($action, $params);
+        $refusal ??= $this->routeGuard->refusal($action, $values);
         if ($refusal !== null) {
             return $this->failed($refusal);
         }
 
         $adminUserId = (int)($params['_admin_user_id'] ?? 0);
-        $storeCode = $this->storeCode($action, $values);
+        $storeCode = $this->request->storeCode($action, $values);
         $steps = [];
         $written = [];
         $ran = [];
@@ -339,7 +343,13 @@ class ManifestTool implements
             }
             $response = $this->call($action, $step, $values, $steps, $adminUserId, $storeCode);
             if ($this->isFailure($response)) {
-                return $this->failed($this->afterEarlierSteps($response[self::ERROR_KEY], $step, $written));
+                $message = trim($response[self::ERROR_KEY]);
+
+                return $this->failed($this->afterEarlierSteps(
+                    $message === '' ? self::NO_MESSAGE . $step['name'] . '.' : $message,
+                    $step,
+                    $written
+                ));
             }
             $steps[$step['name']] = $response;
             $ran[] = $step['name'];
@@ -397,14 +407,13 @@ class ManifestTool implements
     /**
      * A failed call is exactly ['error' => message], the shape the API client hands back. A record
      * that merely has a field called `error` (a log entry, a sync job) is a result, not a failure.
+     * The message may be empty: an exception without a text is a failure all the same.
      *
      * @param array<array-key, mixed> $response
      */
     private function isFailure(array $response): bool
     {
-        return count($response) === 1
-            && is_string($response[self::ERROR_KEY] ?? null)
-            && $response[self::ERROR_KEY] !== '';
+        return count($response) === 1 && is_string($response[self::ERROR_KEY] ?? null);
     }
 
     /**
@@ -462,8 +471,9 @@ class ManifestTool implements
             }
         }
         $path = $this->placeholders->render($step['path'], $values, $steps, true);
-        if (!$this->staysOnItsRoute($action, $step, $path, $values, $steps)) {
-            return $this->failed(self::OTHER_ROUTE . $action['name'] . '.');
+        $refusal = $this->routeGuard->refusalAt($action, $step, $path, $values, $steps);
+        if ($refusal !== null) {
+            return $this->failed($refusal);
         }
 
         if ($step['method'] === 'GET') {
@@ -478,7 +488,7 @@ class ManifestTool implements
             return $this->apiClient->delete($path, $adminUserId, $storeCode);
         }
 
-        $body = $this->body($action, $step, $values, $steps);
+        $body = $this->request->body($action, $step, $values, $steps);
         if ($step['body'] !== null && $step['body'] !== '') {
             $body = [$step['body'] => $body];
         }
@@ -512,7 +522,7 @@ class ManifestTool implements
             } elseif ($param['in'] === 'query') {
                 $query[$name] = $value;
             } elseif ($param['criteria'] !== null) {
-                $text = implode(',', array_map($this->asText(...), is_array($value) ? $value : [$value]));
+                $text = implode(',', array_map($this->params->asText(...), is_array($value) ? $value : [$value]));
                 $filter = [
                     'field' => $param['criteria'],
                     'value' => $param['wrap'] !== null ? $param['wrap'] . $text . $param['wrap'] : $text,
@@ -535,339 +545,11 @@ class ManifestTool implements
             static fn (array $param): bool => $param['criteria'] !== null || $param['in'] === 'page_size'
         ) !== [];
         if ($filters === [] && $sortOrders === null && !$declaresCriteria
-            && !$this->takesSearchCriteria($step['method'], $path)) {
+            && !$this->routeGuard->takesSearchCriteria($step['method'], $path)) {
             return $query;
         }
 
         return $this->apiClient->buildSearchCriteria($filters, $pageSize, 1, $sortOrders) + $query;
-    }
-
-    /**
-     * A typed value as a filter reads it: false is 0, not the empty string PHP makes of it.
-     */
-    private function asText(mixed $value): string
-    {
-        if (is_bool($value)) {
-            return $value ? '1' : '0';
-        }
-
-        return is_scalar($value) ? (string)$value : '';
-    }
-
-    /**
-     * Body of a writing step: the declared fields when the step lists them, else every body
-     * parameter the call carries (path parameters included, as Magento expects the id in the entity).
-     *
-     * @param ActionDef $action
-     * @param StepDef $step
-     * @param array<string, mixed> $values
-     * @param array<string, array<array-key, mixed>> $steps
-     * @return array<string, mixed>
-     */
-    private function body(array $action, array $step, array $values, array $steps): array
-    {
-        if ($step['fields'] !== []) {
-            $body = [];
-            foreach ($step['fields'] as $field) {
-                $value = $this->placeholders->value($field['value'], $values, $steps)
-                    ?? $this->placeholders->render($field['value'], $values, $steps);
-                if ($value === '') {
-                    continue;
-                }
-                $cast = $this->cast($value, $field['as']);
-                if ($cast !== null) {
-                    $body[$field['name']] = $cast;
-                }
-            }
-
-            return $body;
-        }
-
-        $body = [];
-        foreach ($action['params'] as $name => $param) {
-            if (!in_array($param['in'], ['body', 'path'], true) || !array_key_exists($name, $values)) {
-                continue;
-            }
-            $body[$name] = $values[$name];
-        }
-
-        return $body;
-    }
-
-    /**
-     * The value as the step field asks for it, or null when it cannot be read that way: a field
-     * that would otherwise be sent as a made-up 0 or an empty text is left out of the body.
-     */
-    private function cast(mixed $value, string $as): mixed
-    {
-        return match ($as) {
-            // As strict as an integer parameter: 5.7 is not 5, and a text is not 0
-            'int' => is_bool($value) ? (int)$value : $this->integer($value),
-            'string' => is_scalar($value) ? $this->asText($value) : null,
-            'list' => is_array($value) ? array_values($value) : [$value],
-            default => $value,
-        };
-    }
-
-    /**
-     * What the model sent for the action, checked and typed, with the manifest defaults filled in.
-     *
-     * Null and an empty string mean "not given": an optional parameter is nullable in the schema,
-     * so a model that has to send every property sends null. Anything else is a value, 0 and false
-     * included, and it replaces the default. A value that is not of the declared type, not one of
-     * the declared enum values, or a list whose items are not of the declared item type is refused
-     * before any call.
-     *
-     * @param ActionDef $action
-     * @param array<string, mixed> $input
-     * @return array{0: array<string, mixed>, 1: ?string} The values and, when refused, why
-     */
-    private function resolve(array $action, array $input, bool $beforeTokens = false): array
-    {
-        $values = [];
-        foreach ($action['params'] as $name => $param) {
-            $raw = $input[$name] ?? null;
-            if ($raw === null || $raw === '') {
-                $raw = $this->defaultOf($param);
-            }
-            if ($raw === null) {
-                // A parameter in the path of a step that always runs is required: an empty one would
-                // leave a hole in the route, after earlier steps may have written
-                if ($param['required'] || $param['in'] === 'path' || $this->isInAPath($action, (string)$name, true)) {
-                    return [[], 'Parameter "' . $name . '" is required for ' . $action['name']];
-                }
-                continue;
-            }
-            if ($beforeTokens && $this->holdsToken($raw)) {
-                continue;
-            }
-
-            $value = $this->typed($raw, $param['type'], $param['items'] ?? 'string');
-            if ($value === null) {
-                return [[], 'Parameter "' . $name . '" must be ' . $this->typeName($param)];
-            }
-            if ($param['enum'] !== [] && !$this->isOneOf($value, $param)) {
-                return [[], 'Parameter "' . $name . '" must be one of: ' . implode(', ', $param['enum'])];
-            }
-            // An empty list is a value for a body field ("no tags"), but as a filter it filters on nothing
-            if ($value === [] && $param['required'] && $param['criteria'] !== null) {
-                return [[], 'Parameter "' . $name . '" is required for ' . $action['name'] . ' and cannot be empty'];
-            }
-            // Checked here and not at the call, so no earlier step has written by then
-            if ((is_bool($value) || is_array($value)) && $this->isInAPath($action, (string)$name)) {
-                return [[], 'Parameter "' . $name . '" is part of the route and must be a single text or number'];
-            }
-            if ($param['in'] === 'store' && !is_string($value) && !is_int($value)) {
-                return [[], 'Parameter "' . $name . '" must be a store code'];
-            }
-            if ($param['in'] === 'page_size' && $value < 1) {
-                // A page size below one is no page size: the manifest default, or the tool's own
-                $value = $this->integer($this->defaultOf($param));
-                if ($value === null || $value < 1) {
-                    continue;
-                }
-            }
-            $values[$name] = $value;
-        }
-
-        return [$values, null];
-    }
-
-    /**
-     * @param ActionDef $action
-     * @param bool $alwaysRuns Only steps without a `when`
-     */
-    private function isInAPath(array $action, string $name, bool $alwaysRuns = false): bool
-    {
-        foreach ($action['steps'] as $step) {
-            if ($alwaysRuns && $step['when'] !== null) {
-                continue;
-            }
-            if (in_array($name, $this->placeholders->names($step['path']), true)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function holdsToken(mixed $value): bool
-    {
-        foreach (is_array($value) ? $value : [$value] as $entry) {
-            if (is_string($entry) && preg_match(self::TOKEN, $entry) === 1) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Checked before the first step, and before the confirmation card: the steps whose path is
-     * made of parameters only. A path built from an earlier step's answer is checked at its call.
-     *
-     * @param ActionDef $action
-     * @param array<string, mixed> $values
-     */
-    private function routeRefusal(array $action, array $values): ?string
-    {
-        foreach ($action['steps'] as $step) {
-            $names = $this->placeholders->names($step['path']);
-            if ($names === [] || array_diff($names, array_keys($values)) !== []) {
-                continue;
-            }
-            foreach ($names as $name) {
-                if ($this->holdsToken($values[$name])) {
-                    continue 2;
-                }
-            }
-            $path = $this->placeholders->render($step['path'], $values, [], true);
-            if (!$this->staysOnItsRoute($action, $step, $path, $values, [])) {
-                return self::OTHER_ROUTE . $action['name'] . '.';
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * The manifest default as the model would have sent it: a list for an array parameter.
-     *
-     * @param ParamDef $param
-     */
-    private function defaultOf(array $param): mixed
-    {
-        if ($param['default'] === null || $param['default'] === '') {
-            return null;
-        }
-        if ($param['type'] !== 'array') {
-            return $param['default'];
-        }
-
-        return array_values(array_filter(
-            array_map('trim', explode(',', $param['default'])),
-            static fn (string $entry): bool => $entry !== ''
-        ));
-    }
-
-    /**
-     * Defaults the manifest declares that the tool would refuse itself: every call that leaves the
-     * parameter out would fail. For mago:tool:verify.
-     *
-     * @return list<string>
-     */
-    public function invalidDefaults(string $action): array
-    {
-        $problems = [];
-        foreach ($this->definition['actions'][$action]['params'] ?? [] as $name => $param) {
-            $type = $param['type'] === 'array' ? ($param['items'] ?? 'string') : $param['type'];
-            foreach ($param['enum'] as $entry) {
-                if ($this->typed($entry, $type) === null) {
-                    $problems[] = 'enum value "' . $entry . '" of parameter "' . $name . '" is not a value of type '
-                        . $type . ', so it can never be sent';
-                }
-            }
-            $default = $this->defaultOf($param);
-            if ($default === null) {
-                continue;
-            }
-            $value = $this->typed($default, $param['type'], $param['items'] ?? 'string');
-            if ($value === null) {
-                $problems[] = 'default="' . $param['default'] . '" of parameter "' . $name . '" is not '
-                    . ($param['type'] === 'array' ? $this->typeName($param) : 'a value ' . $this->typeName($param));
-            } elseif ($param['enum'] !== [] && !$this->isOneOf($value, $param)) {
-                $problems[] = 'default="' . $param['default'] . '" of parameter "' . $name
-                    . '" is not one of its enum values';
-            }
-        }
-
-        return $problems;
-    }
-
-    /**
-     * @param ParamDef $param
-     */
-    private function typeName(array $param): string
-    {
-        return $param['type'] === 'array'
-            ? 'a list of ' . ($param['items'] ?? 'string') . ' values'
-            : 'of type ' . $param['type'];
-    }
-
-    /**
-     * Compared as the declared type, so enum="1.0" allows the number 1.
-     *
-     * @param ParamDef $param
-     */
-    private function isOneOf(mixed $value, array $param): bool
-    {
-        $type = $param['type'] === 'array' ? ($param['items'] ?? 'string') : $param['type'];
-        $allowed = array_map($this->asText(...), $this->enumOf($param['enum'], $type));
-        foreach (is_array($value) ? $value : [$value] as $entry) {
-            if (!in_array($this->asText($entry), $allowed, true)) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * The value as the declared type, or null when it cannot be read as one: a path parameter typed
-     * integer must not carry "search" into the route, and a wrong type must not reach a service.
-     */
-    private function typed(mixed $value, string $type, string $items = 'string'): mixed
-    {
-        switch ($type) {
-            case 'integer':
-                return $this->integer($value);
-            case 'number':
-                if (is_int($value) || (is_float($value) && is_finite($value))) {
-                    return $value;
-                }
-                return is_string($value) && is_numeric($value) && is_finite((float)$value) ? (float)$value : null;
-            case 'boolean':
-                if (is_bool($value)) {
-                    return $value;
-                }
-                $map = ['true' => true, 'false' => false, '1' => true, '0' => false];
-                return (is_int($value) || is_string($value)) && array_key_exists((string)$value, $map)
-                    ? $map[(string)$value]
-                    : null;
-            case 'array':
-                if (!is_array($value) || !array_is_list($value)) {
-                    return null;
-                }
-                $list = [];
-                foreach ($value as $entry) {
-                    $typed = is_array($entry) ? null : $this->typed($entry, $items);
-                    if ($typed === null) {
-                        return null;
-                    }
-                    $list[] = $typed;
-                }
-                return $list;
-            default:
-                return is_string($value) || is_int($value) || is_float($value) ? (string)$value : null;
-        }
-    }
-
-    /**
-     * A model may answer with 5.0 or "5" where the schema asks for an integer; anything that is not
-     * a whole number PHP can hold exactly is refused rather than rounded.
-     */
-    private function integer(mixed $value): ?int
-    {
-        if (is_int($value)) {
-            return $value;
-        }
-        if (is_float($value)) {
-            return is_finite($value) && floor($value) === $value && abs($value) <= self::MAX_SAFE_INTEGER
-                ? (int)$value
-                : null;
-        }
-
-        return is_string($value) && preg_match('/^-?\d{1,18}\z/', $value) === 1 ? (int)$value : null;
     }
 
     /**
@@ -888,121 +570,13 @@ class ManifestTool implements
             } elseif (is_scalar($value) && $value !== '') {
                 $values[$name] = $value;
             } elseif (is_array($value) && $value !== []) {
-                $values[$name] = implode(', ', array_map($this->asText(...), $value));
+                $values[$name] = implode(', ', array_map($this->params->asText(...), $value));
             } elseif ($param['default'] !== null) {
                 $values[$name] = $param['default'];
             }
         }
 
         return $values;
-    }
-
-    /**
-     * Magento matches a literal route before one with a variable: with path="faq/{code}" the value
-     * "search" would run /V1/faq/search instead of /V1/faq/:code, and its answer would be read with
-     * this action's field rules. The route a call reaches may therefore not depend on a value the
-     * model or an earlier step supplied: with a neutral value in that place it has to be the same
-     * route. A parameter with an enum is exempt, since its values are the manifest's own
-     * (rma/{id}/{transition} with transition one of approve, reject).
-     *
-     * @param ActionDef $action
-     * @param StepDef $step
-     * @param array<string, mixed> $values
-     * @param array<string, array<array-key, mixed>> $steps
-     */
-    private function staysOnItsRoute(array $action, array $step, string $path, array $values, array $steps): bool
-    {
-        $free = array_filter(
-            $this->placeholders->names($step['path']),
-            static fn (string $name): bool => ($action['params'][$name]['enum'] ?? []) === []
-        );
-        if ($free === []) {
-            return true;
-        }
-        $actual = $this->routeOf($step['method'], $path);
-        if ($actual === null) {
-            // No such route: the call itself answers with that
-            return true;
-        }
-        foreach ($free as $name) {
-            $template = str_replace('{' . $name . '}', self::ROUTE_PROBE, $step['path']);
-            $probe = $this->placeholders->render($template, $values, $steps, true);
-            if ($this->routeOf($step['method'], $probe) !== $actual) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private function routeOf(string $method, string $path): ?string
-    {
-        $route = $this->route($method, $path);
-
-        return $route === null
-            ? null
-            : $route->serviceClass . '::' . $route->serviceMethod . ' ' . $route->routePath;
-    }
-
-    private function route(string $method, string $path): ?ResolvedRoute
-    {
-        $key = $method . ' ' . $path;
-        if (!array_key_exists($key, $this->routes)) {
-            try {
-                $this->routes[$key] = $this->routeResolver->resolve(new ApiCall($method, $path, [], [], 0, null));
-            } catch (\Throwable) {
-                $this->routes[$key] = null;
-            }
-        }
-
-        return $this->routes[$key];
-    }
-
-    /**
-     * Whether the route is a search (its service takes search criteria). Called without criteria
-     * such a route answers with every row there is, so it always gets a page size, also when the
-     * manifest declares no filter, page size or sort for it.
-     */
-    private function takesSearchCriteria(string $method, string $path): bool
-    {
-        $route = $this->route($method, $path);
-        try {
-            if ($route === null || !method_exists($route->serviceClass, $route->serviceMethod)) {
-                return false;
-            }
-            $service = new \ReflectionMethod($route->serviceClass, $route->serviceMethod);
-            foreach ($service->getParameters() as $parameter) {
-                $type = $parameter->getType();
-                if ($type instanceof \ReflectionNamedType && is_a($type->getName(), self::SEARCH_CRITERIA, true)) {
-                    return true;
-                }
-                // Typed in the docblock only, as many service contracts are
-                $documented = '/@param\s+\S*SearchCriteriaInterface\s+\$' . $parameter->getName() . '\b/';
-                if ($type === null && preg_match($documented, (string)$service->getDocComment()) === 1) {
-                    return true;
-                }
-            }
-        } catch (\Throwable) {
-            return false;
-        }
-
-        return false;
-    }
-
-    /**
-     * @param ActionDef $action
-     * @param array<string, mixed> $values
-     */
-    private function storeCode(array $action, array $values): ?string
-    {
-        foreach ($action['params'] as $name => $param) {
-            $value = $values[$name] ?? null;
-            if ($param['in'] === 'store' && (is_string($value) || is_int($value)) && $value !== '') {
-                return (string)$value;
-            }
-        }
-
-        return null;
     }
 
     /**
@@ -1283,32 +857,16 @@ class ManifestTool implements
             $itemType = $param['items'] ?? 'string';
             $schema['items'] = ['type' => $itemType];
             if ($param['enum'] !== []) {
-                $schema['items']['enum'] = $this->enumOf($param['enum'], $itemType);
+                $schema['items']['enum'] = $this->params->enumOf($param['enum'], $itemType);
             }
 
             return $schema;
         }
         if ($param['enum'] !== []) {
-            $schema['enum'] = $this->enumOf($param['enum'], $param['type']);
+            $schema['enum'] = $this->params->enumOf($param['enum'], $param['type']);
         }
 
         return $schema;
-    }
-
-    /**
-     * The enum in the type the model has to send, or no value of that type could match it.
-     *
-     * @param list<string> $enum
-     * @return list<mixed>
-     */
-    private function enumOf(array $enum, string $type): array
-    {
-        $values = [];
-        foreach ($enum as $entry) {
-            $values[] = $this->typed($entry, $type) ?? $entry;
-        }
-
-        return $values;
     }
 
     /**

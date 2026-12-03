@@ -1915,6 +1915,23 @@ define([
         // Prevent duplicate confirm cards
         if (msgEl.querySelector('.mago-confirm-actions')) return;
 
+        // What the model asked for, and below it, for a tool that names the calls it will make,
+        // what is sent: the route and the body, with what the tool adds itself. Both, because a
+        // value the model chose may only steer a lookup (which record is written) and be in no body.
+        function cardParams(tool) {
+            var asked = UI.paramsFromInput(tool.input);
+            if (!tool.calls || !tool.calls.length) {
+                return asked;
+            }
+            return [{section: t('Asked for')}].concat(asked, UI.paramsFromCalls(tool.calls, {
+                sends: t('Sent'),
+                wrapped: t('fields of'),
+                store: t('store view'),
+                onlyIf: t('only if'),
+                fromStep: t('filled in by an earlier call')
+            }));
+        }
+
         tools = tools || [];
         var first = tools[0] || null;
         var title = first ? skillTitle(first.name) : 'Confirm action';
@@ -1946,7 +1963,7 @@ define([
                             + cautioned.map(function(c) { return toolLabel(c) + ': ' + (c.impacts || []).slice(0, 2).join(' '); }).join(' ')
                     }) : null,
                 items: tools.map(function(t, i) {
-                    return {id: t.id || String(i), label: toolLabel(t), meta: summarizeInput(t.input), params: UI.paramsFromInput(t.input), needsAck: !!(t.irreversible || t.caution)};
+                    return {id: t.id || String(i), label: toolLabel(t), meta: summarizeInput(t.input), params: cardParams(t), needsAck: !!(t.irreversible || t.caution)};
                 }),
                 ackLabel: irreversible.length ? t('I understand what these change, and that some cannot be undone') : t('I understand what these change'),
                 confirmLabel: function(n) { return 'Run ' + n; },
@@ -1962,7 +1979,7 @@ define([
                 title: title,
                 tool: first.name,
                 text: text,
-                params: UI.paramsFromInput(first.input),
+                params: cardParams(first),
                 impacts: first.impacts || [],
                 ackLabel: first.irreversible ? 'I understand this cannot be undone' : t('I understand what this changes'),
                 confirmLabel: 'Allow',
@@ -1977,7 +1994,7 @@ define([
                 title: title,
                 tool: first ? first.name : null,
                 text: formWriteMessage || text,
-                params: formWriteMessage || !first ? [] : UI.paramsFromInput(first.input),
+                params: formWriteMessage || !first ? [] : cardParams(first),
                 classes: hooks,
                 onAllow: function() { decide(true); },
                 onLater: function() { decide(false); }

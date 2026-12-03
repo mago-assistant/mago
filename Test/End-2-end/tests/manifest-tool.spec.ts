@@ -46,6 +46,13 @@ test.describe('Manifest tool', () => {
     await expect(chatPanel.toolTags(page)).toHaveText([new RegExp(TOOL)], {timeout: PROVIDER_ROUND_TRIP_TIMEOUT});
     await expect(chatPanel.confirmButton(page)).toBeVisible({timeout: PROVIDER_ROUND_TRIP_TIMEOUT});
 
+    // Below what the model asked for, the card shows the call as it is sent: the route, and in the
+    // body the manifest default for `active`, which the model never named.
+    const sent = page.locator('.mago-params');
+    await expect(sent.locator('.mago-param.is-heading')).toContainText('POST /V1/cmsBlock');
+    await expect(sent).toContainText(IDENTIFIER);
+    await expect(sent.locator('.mago-param-key').filter({hasText: /^active$/})).toHaveCount(1);
+
     expect(
       await magentoApi.findCmsBlock(request, IDENTIFIER),
       'the block must not exist before the admin confirms'

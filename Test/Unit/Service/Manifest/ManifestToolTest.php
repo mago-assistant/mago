@@ -8,6 +8,8 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Manifest;
 
 use Magento\Backend\Model\UrlInterface as BackendUrl;
 use Magento\Framework\Module\Manager as ModuleManager;
+use Magento\Framework\Phrase;
+use Magento\Framework\Webapi\Exception as WebapiException;
 use MagoAssistant\Mago\Model\Manifest\Config\Converter;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Service\Api\InProcess\ApiCall;
@@ -22,6 +24,8 @@ use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
+use MagoAssistant\Mago\Test\Unit\Fakes\ManifestToolBuilder;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSearchServiceInterface;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -36,14 +40,19 @@ final class ManifestToolTest extends TestCase
 
     private FakeInternalApiClient $api;
 
+    private FakeLogger $errorLog;
+
     private bool $moduleEnabled = true;
 
     /** @var list<string> */
     private array $routes = [];
 
+    private ?\Throwable $routeFailure = null;
+
     protected function setUp(): void
     {
         $this->api = new FakeInternalApiClient();
+        $this->errorLog = new FakeLogger();
     }
 
     #[Test]
@@ -738,6 +747,225 @@ final class ManifestToolTest extends TestCase
             ],
             $result
         );
+    }
+
+    /**
+     * The guard compares the route a call reaches with the route its step names. When the route
+     * table cannot be read at all, that comparison cannot be made: the call is refused and the
+     * failure logged, where passing it would switch the guard off without a trace.
+     */
+    #[Test]
+    public function aRouteThatCannotBeLookedUpRefusesTheCallAndIsLogged(): void
+    {
+        $this->routeFailure = new \RuntimeException('The webapi config cannot be read');
+        $tool = $this->tool();
+        $input = ['action' => 'approve', 'entity_id' => 12, '_admin_user_id' => self::ADMIN_ID];
+
+        $expected = ['error' => 'The route could not be checked, so nothing was called for approve.'];
+        self::assertSame($expected, $tool->findRefusal($input), 'refused before the confirmation card');
+        self::assertSame($expected, $tool->execute($input));
+        self::assertSame([], $this->api->calls());
+        self::assertCount(1, $this->errorLog->getMessages(), 'logged once, however often the route is asked for');
+        self::assertStringContainsString('The webapi config cannot be read', $this->errorLog->getMessages()[0]);
+    }
+
+    /**
+     * A web api error that is not "no such route" is a failed lookup too, not a missing route.
+     */
+    #[Test]
+    public function onlyAMissingRouteIsLeftToTheCallItself(): void
+    {
+        $input = ['action' => 'approve', 'entity_id' => 12, '_admin_user_id' => self::ADMIN_ID];
+
+        $this->routeFailure = new WebapiException(new Phrase('Not allowed'), 0, WebapiException::HTTP_FORBIDDEN);
+        self::assertSame(
+            ['error' => 'The route could not be checked, so nothing was called for approve.'],
+            $this->tool()->execute($input)
+        );
+        self::assertSame([], $this->api->calls());
+
+        $this->routeFailure = new WebapiException(new Phrase('No route'), 0, WebapiException::HTTP_NOT_FOUND);
+        $this->tool()->execute($input);
+        self::assertNotSame([], $this->api->calls(), 'no such route: the call goes out and answers with that');
+    }
+
+    /**
+     * The confirmation card shows what is sent, not what the model asked for: the route with its
+     * values filled in, and the body with what the manifest fixes itself (status_id 3 here, which
+     * the model never names). A field only an earlier step can fill in is listed apart from the
+     * body, so a text the model sends that looks like a placeholder cannot pass for one.
+     */
+    #[Test]
+    public function thePreviewNamesEveryCallWithTheBodyAsItIsSent(): void
+    {
+        $preview = $this->tool()->getCallPreview(['action' => 'approve', 'entity_id' => 12, 'note' => 'Seen it']);
+
+        self::assertSame(
+            [
+                ['method' => 'GET', 'path' => '/V1/rma/12'],
+                [
+                    'method' => 'PUT',
+                    'path' => '/V1/rma/12',
+                    'body' => ['rma' => ['entity_id' => 12, 'status_id' => 3]],
+                    'from_steps' => ['increment_id' => '{steps.load.increment_id}'],
+                ],
+                ['method' => 'POST', 'path' => '/V1/rma/12/comments', 'body' => ['comment' => 'Seen it']],
+            ],
+            $preview
+        );
+        self::assertSame([], $this->api->calls(), 'a preview calls nothing');
+
+        $forged = $this->tool()->getCallPreview(
+            ['action' => 'approve', 'entity_id' => 12, 'note' => '{steps.load.increment_id}']
+        );
+        self::assertSame(['comment' => '{steps.load.increment_id}'], $forged[2]['body'], 'sent as the text it is');
+        self::assertArrayNotHasKey('from_steps', $forged[2]);
+    }
+
+    /**
+     * A step whose `when` is empty does not run, so it is not on the card either. One that depends
+     * on an earlier answer may run, and says on what.
+     */
+    #[Test]
+    public function thePreviewLeavesOutAStepThatWillNotRunAndMarksOneThatMight(): void
+    {
+        self::assertSame(
+            ['GET', 'PUT'],
+            array_column($this->tool()->getCallPreview(['action' => 'approve', 'entity_id' => 12]), 'method')
+        );
+
+        $tool = $this->tool(
+            '<config version="1"><tool name="t" acl="V::a" module="Vendor_Module" description="d">'
+            . '<action name="close" description="d">'
+            . '<param name="id" type="integer" required="true" in="path"/>'
+            . '<step name="load" method="GET" path="rma/{id}"/>'
+            . '<step name="close" method="DELETE" path="rma/{id}" when="{steps.load.is_open}"/>'
+            . '</action></tool></config>'
+        );
+
+        self::assertSame(
+            [
+                ['method' => 'GET', 'path' => '/V1/rma/5'],
+                ['method' => 'DELETE', 'path' => '/V1/rma/5', 'when' => '{steps.load.is_open}'],
+            ],
+            $tool->getCallPreview(['action' => 'close', 'id' => 5])
+        );
+    }
+
+    /**
+     * Defaults and the store view are part of what is sent, and a value privacy mode masked is
+     * shown as its token on the stored card instead of being left out.
+     */
+    #[Test]
+    public function thePreviewCarriesDefaultsTheStoreAndMaskedValues(): void
+    {
+        $tool = $this->tool(
+            '<config version="1"><tool name="t" acl="V::a" module="Vendor_Module" description="d">'
+            . '<action name="note" description="d" method="POST" path="rma/{id}/notes">'
+            . '<param name="id" type="integer" required="true" in="path"/>'
+            . '<param name="text" type="string" required="true"/>'
+            . '<param name="visible" type="boolean" default="false"/>'
+            . '<param name="store" type="string" in="store"/>'
+            . '</action></tool></config>'
+        );
+
+        self::assertSame(
+            [[
+                'method' => 'POST',
+                'path' => '/V1/rma/5/notes',
+                'body' => ['id' => 5, 'text' => 'Mail mago://email_1', 'visible' => false],
+                'store' => 'nl',
+            ]],
+            $tool->getCallPreview(['action' => 'note', 'id' => 5, 'text' => 'Mail mago://email_1', 'store' => 'nl'])
+        );
+        self::assertSame(
+            [[
+                'method' => 'POST',
+                'path' => '/V1/rma/mago%3A%2F%2Forder_1/notes',
+                'body' => ['id' => 'mago://order_1', 'text' => 'x', 'visible' => false],
+            ]],
+            $tool->getCallPreview(['action' => 'note', 'id' => 'mago://order_1', 'text' => 'x']),
+            'a masked id is on the stored card as its token, encoded in the route as a value would be'
+        );
+        self::assertSame([], $tool->getCallPreview(['action' => 'note', 'id' => 'five', 'text' => 'x']));
+        self::assertSame([], $tool->getCallPreview(['action' => 'nope']));
+    }
+
+    /**
+     * A masked value behind a cast is still a token on the stored card, not a number: it is shown,
+     * where a cast would leave it out. A whole number a browser cannot show exactly is shown as text.
+     */
+    #[Test]
+    public function thePreviewKeepsAMaskedValueBehindACastAndShowsALargeNumberExactly(): void
+    {
+        $tool = $this->tool(
+            '<config version="1"><tool name="t" acl="V::a" module="Vendor_Module" description="d">'
+            . '<action name="save" description="d" method="PUT" path="rma/{id}" body="rma">'
+            . '<param name="id" type="integer" required="true" in="path"/>'
+            . '<param name="reference" type="integer"/>'
+            . '<field name="id" value="{id}" as="int"/>'
+            . '<field name="reference" value="{reference}" as="int"/>'
+            . '</action></tool></config>'
+        );
+
+        $masked = $tool->getCallPreview(
+            ['action' => 'save', 'id' => 'mago://order_1', 'reference' => 9007199254740993]
+        );
+        $plain = $tool->getCallPreview(['action' => 'save', 'id' => 5, 'reference' => 9007199254740991]);
+
+        self::assertSame(['rma' => ['id' => 'mago://order_1', 'reference' => '9007199254740993']], $masked[0]['body']);
+        self::assertSame(['rma' => ['id' => 5, 'reference' => 9007199254740991]], $plain[0]['body']);
+    }
+
+    /**
+     * The stored card is made from the input with its tokens, the card the admin reads from the
+     * input with its values. They list the same calls and the same fields; only the masked values
+     * differ, so a reloaded card never shows another call than the one that was put to the admin.
+     */
+    #[Test]
+    public function theStoredPreviewListsTheSameCallsAndFieldsAsTheOneWithRealValues(): void
+    {
+        $document = new \DOMDocument();
+        $document->load(__DIR__ . '/_files/preview_tools.xml');
+        $tool = $this->tool((string)$document->saveXML());
+        $input = ['action' => 'sync', 'name' => 'Jan', 'reason' => 'late', 'labels' => ['a'], 'store' => 'nl'];
+
+        $stored = $tool->getCallPreview($input + ['id' => 'mago://order_1']);
+        $shown = $tool->getCallPreview($input + ['id' => 5]);
+
+        self::assertSame(array_column($shown, 'method'), array_column($stored, 'method'));
+        self::assertSame(
+            array_map(static fn (array $call): array => array_keys($call), $shown),
+            array_map(static fn (array $call): array => array_keys($call), $stored)
+        );
+        self::assertSame(array_keys($shown[1]['body']['thing']), array_keys($stored[1]['body']['thing']));
+        self::assertSame($shown[1]['from_steps']['previous'], $stored[1]['from_steps']['previous']);
+        self::assertSame('mago://order_1', $stored[1]['body']['thing']['id']);
+        self::assertSame(5, $shown[1]['body']['thing']['id']);
+    }
+
+    /**
+     * An exception without a text comes back as an empty error. It is a failure all the same: the
+     * steps after it must not run, and the model must not read it as done.
+     */
+    #[Test]
+    public function aFailureWithoutAMessageStillStopsTheAction(): void
+    {
+        $tool = $this->tool(
+            '<config version="1"><tool name="t" acl="V::a" module="Vendor_Module" description="d">'
+            . '<action name="approve" description="d">'
+            . '<step name="save" method="PUT" path="rma/5"/>'
+            . '<step name="comment" method="POST" path="rma/5/comments"/>'
+            . '</action></tool></config>'
+        );
+        $this->api
+            ->withResponse(FakeInternalApiClient::PUT, 'rma/5', ['error' => ''])
+            ->withResponse(FakeInternalApiClient::POST, 'rma/5/comments', ['id' => 9]);
+
+        $result = $tool->execute(['action' => 'approve', '_admin_user_id' => self::ADMIN_ID]);
+
+        self::assertSame(['error' => 'The call failed without saying why, at step save.'], $result);
+        self::assertSame(['PUT'], array_column($this->api->calls(), 'method'), 'the comment is not posted');
     }
 
     /**
@@ -1548,13 +1776,13 @@ final class ManifestToolTest extends TestCase
             fn (string $module): bool => $module === 'MageOS_RMA' && $this->moduleEnabled
         );
 
-        return new ManifestTool(
+        return ManifestToolBuilder::build(
             reset($definitions),
             $this->api,
-            new Placeholders(),
             new SecureAdminUrl($backendUrl),
             $moduleManager,
-            $this->routes()
+            $this->routes(),
+            $this->errorLog
         );
     }
 
@@ -1564,16 +1792,19 @@ final class ManifestToolTest extends TestCase
      */
     private function routes(): RouteResolver
     {
-        return new class ($this->routes) extends RouteResolver {
+        return new class ($this->routes, $this->routeFailure) extends RouteResolver {
             /**
              * @param list<string> $routes "METHOD path/:variable"
              */
-            public function __construct(private readonly array $routes)
+            public function __construct(private readonly array $routes, private readonly ?\Throwable $failure)
             {
             }
 
             public function resolve(ApiCall $call): ResolvedRoute
             {
+                if ($this->failure !== null) {
+                    throw $this->failure;
+                }
                 if ($this->routes === []) {
                     $generic = $call->httpMethod . ' generic/' . substr_count($call->endpoint, '/');
                     // A path that ends in /all stands for a repository's getList
@@ -1609,7 +1840,11 @@ final class ManifestToolTest extends TestCase
                     }
                 }
                 if ($best === null) {
-                    throw new \RuntimeException('Request does not match any route.');
+                    throw new WebapiException(
+                        new Phrase('Request does not match any route.'),
+                        0,
+                        WebapiException::HTTP_NOT_FOUND
+                    );
                 }
 
                 return new ResolvedRoute('Service', 'method', $best, [], []);

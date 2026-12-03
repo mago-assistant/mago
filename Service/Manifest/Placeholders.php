@@ -54,6 +54,37 @@ class Placeholders
     }
 
     /**
+     * The expression as it can be known before any step ran: every call parameter filled in, every
+     * {steps.x.y} left standing as written.
+     *
+     * @param array<string, mixed> $params
+     */
+    public function renderParams(string $expression, array $params, bool $urlEncode = false): string
+    {
+        return (string)preg_replace_callback(
+            self::PATTERN,
+            function (array $m) use ($params, $urlEncode): string {
+                if ($this->isStepPath($m[1])) {
+                    return $m[0];
+                }
+                $value = $this->lookup($m[1], $params, []);
+                $text = is_scalar($value) ? (string)$value : '';
+
+                return $urlEncode ? rawurlencode($text) : $text;
+            },
+            $expression
+        );
+    }
+
+    /**
+     * Whether the expression reads from the response of an earlier step.
+     */
+    public function usesSteps(string $expression): bool
+    {
+        return array_filter($this->names($expression), $this->isStepPath(...)) !== [];
+    }
+
+    /**
      * The placeholder paths an expression uses, e.g. ["entity_id", "steps.load.id"].
      *
      * @return list<string>
@@ -79,6 +110,11 @@ class Placeholders
         }
 
         return $value !== '' && $value !== [] && $value !== false;
+    }
+
+    private function isStepPath(string $path): bool
+    {
+        return str_starts_with($path, 'steps.');
     }
 
     /**

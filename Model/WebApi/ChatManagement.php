@@ -75,6 +75,10 @@ class ChatManagement implements ChatManagementInterface
             $toolCallsDisplay = [];
             foreach (($response['tool_calls'] ?? []) as $tc) {
                 $tc['input'] = $this->privacyService->rehydrateArguments($tc['input'] ?? []);
+                if (is_array($tc['calls'] ?? null)) {
+                    // The calls a tool previews for the card are read by the same person as the input
+                    $tc['calls'] = $this->privacyService->rehydrateArguments($tc['calls']);
+                }
                 $toolCallsDisplay[] = $tc;
             }
 

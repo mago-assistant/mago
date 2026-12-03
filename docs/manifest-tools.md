@@ -187,7 +187,10 @@ would call the search route. The tool refuses a call whose route would differ fr
 value reaches. Where a path segment is meant to be one of a few literal routes
 (`rma/{id}/{transition}` for `/approve` and `/reject`), give that parameter an `enum`: its values
 are the manifest's own, and only those are accepted. Each call looks its route up for this; the
-lookups are kept for the request.
+lookups are kept for the request. A route that does not exist is left to the call, which answers
+with that. When the lookup itself fails for another reason, the route is unknown: the call is
+refused ("The route could not be checked") and the failure is logged, so the check cannot pass
+unseen.
 
 **Given or not given.** The model is shown one schema for the tool, in the plain form every
 provider accepts: one type per parameter, and only `action` required. Which action needs a
@@ -227,8 +230,16 @@ actions; `mago:tool:verify` fails on a name that differs between two actions.
   value without splitting it on commas.
 - A step that fails stops the action. Steps before it are not undone; when one of them wrote, the
   error says which, so the model does not repeat it.
-- The values in `<field value="...">` and the manifest defaults are not shown on the confirmation
-  card, which lists what the model sent. Say in the action's `description` what the action sets.
+- The confirmation card lists what the model sent and, below it, the calls as they are sent: per
+  step the method and the route with its values filled in, the store view, and for a `POST` or
+  `PUT` the whole body, including every `<field value="...">` and manifest default. A step whose
+  `when` names an empty parameter does not run and is not listed; one whose `when` depends on an
+  earlier step is listed with that condition. A body field that only an earlier step can fill in
+  is listed with its expression (`{steps.load.increment_id}`) and marked as such; in a route it
+  stays a placeholder, which is why a write should take the id of its record as a parameter and
+  not from an earlier step (`mago:tool:verify` warns). What a `GET` step is filtered on is not repeated per call: it is in what the
+  model sent. When several writes are confirmed at once, each has this list behind "Show all
+  arguments".
 
 ### `<field>`, `<fields>`, `<pick>`, `<link>`
 
@@ -291,7 +302,8 @@ Next to the checks every tool gets, a manifest tool is checked for:
   (matched as a call would be, with a stand-in in each placeholder);
 - the route being one an admin can call: its ACL resources declared in an `acl.xml`, not the
   customer's own (`self`). A manifest resource that differs from the route's is a warning: all of
-  them apply, so an admin needs each;
+  them apply, so an admin needs each. A `POST`, `PUT` or `DELETE` on an `anonymous` route is a
+  warning too: the route checks no permission, so the manifest's resource is the only gate;
 - every placeholder naming a parameter of the action or a field of an earlier step, in paths,
   `when`, `<field value>`, `status`, `impact` and `result`;
 - one type and one enum per parameter name across the actions, no parameter called `action` or
@@ -304,6 +316,10 @@ Next to the checks every tool gets, a manifest tool is checked for:
   a failure when the parameter is `required`, an `impact`
   without `irreversible`, a `sort` that is no `field:direction`;
 - no action marked `readonly` that writes;
+- a `POST`, `PUT` or `DELETE` whose route an earlier step fills in (`rma/{steps.find.entity_id}`): a
+  warning. The confirmation card is made before any step runs, so the admin would confirm the write
+  without seeing which record it goes to. Make the id a parameter of the action instead: the model
+  finds the record with a read first, and the card shows the id it writes to;
 - an `in="store"` parameter being `type="string"`, an `in="page_size"` parameter `type="integer"`,
   and no boolean as a path parameter;
 - things that read as if they work and do nothing: a `when` that is more than one placeholder, a

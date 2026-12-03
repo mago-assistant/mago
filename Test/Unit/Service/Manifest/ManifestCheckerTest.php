@@ -113,6 +113,128 @@ final class ManifestCheckerTest extends TestCase
     }
 
     /**
+     * The card is made before any step runs. A write whose route an earlier step fills in is
+     * confirmed without the admin seeing which record it goes to, so the author is told to make
+     * the id a parameter. A read on such a route, and a write with the id as a parameter, are fine.
+     */
+    #[Test]
+    public function aWriteToARecordAnEarlierStepLooksUpIsWarnedAbout(): void
+    {
+        $this->routes['GET rma/search'] = $this->route('/V1/rma/search', 'getList', ['MageOS_RMA::rma']);
+        $this->routes['GET rma/1/items'] = $this->route('/V1/rma/:id/items', 'getList', ['MageOS_RMA::rma']);
+        $this->routes['PUT rma/1'] = $this->route('/V1/rma/:entityId', 'save', ['MageOS_RMA::rma']);
+        $tool = $this->tool(
+            self::TOOL
+            . '<action name="close" description="d">' . self::ID
+            . '<step name="find" method="GET" path="rma/search"/>'
+            . '<step name="items" method="GET" path="rma/{steps.find.entity_id}/items"/>'
+            . '<step name="save" method="PUT" path="rma/{steps.find.entity_id}"/>'
+            . '</action>'
+            . '<action name="save" description="d" method="PUT" path="rma/{entity_id}">' . self::ID
+            . '<param name="entity_id" type="integer" required="true" in="path"/></action>'
+            . self::END
+        );
+
+        $warnings = array_values(array_filter(
+            $this->messages($this->checker()->check($tool, []), CheckStatus::Warning),
+            static fn (string $warning): bool => str_contains($warning, 'an earlier step looks up')
+        ));
+
+        self::assertSame(
+            ['Action "close" step "save": PUT rma/{steps.find.entity_id} writes to a record an earlier step looks '
+                . 'up, so the admin confirms the write without seeing which record it is. Make the id a parameter '
+                . 'of the action: the model then finds the record with a read first, and the card shows the id it '
+                . 'writes to'],
+            $warnings
+        );
+    }
+
+    /**
+     * A write on an anonymous route has no permission check of its own; the manifest's resource is
+     * all that stands in front of it, and the author should know.
+     */
+    #[Test]
+    public function aWriteOnAnOpenRouteIsWarnedAbout(): void
+    {
+        $this->routes['POST stores'] = $this->route('/V1/stores', 'save', ['anonymous']);
+        $tool = $this->tool(
+            self::TOOL
+            . '<action name="stores" description="d" method="GET" path="stores">' . self::ID . '</action>'
+            . '<action name="add" description="d" method="POST" path="stores">' . self::ID . '</action>'
+            . self::END
+        );
+
+        $checks = $this->checker()->check($tool, []);
+
+        self::assertSame([], $this->messages($checks, CheckStatus::Failure));
+        self::assertContains(
+            'Action "add": POST /V1/stores is an anonymous route, so the route itself checks no permission on '
+            . 'this write; only MageOS_RMA::rma in the manifest stands in front of it',
+            $this->messages($checks, CheckStatus::Warning)
+        );
+    }
+
+    /**
+     * Next to another resource `anonymous` opens nothing: that resource still gates the route, and
+     * the note that it differs from the manifest's is the one to read.
+     */
+    #[Test]
+    public function anOpenResourceNextToAnotherIsNotCalledOpen(): void
+    {
+        $this->routes['POST stores'] = $this->route('/V1/stores', 'save', ['anonymous', 'MageOS_RMA::rma_manage']);
+        $tool = $this->tool(
+            self::TOOL
+            . '<action name="add" description="d" method="POST" path="stores">' . self::ID . '</action>'
+            . self::END
+        );
+
+        $warnings = $this->messages($this->checker()->check($tool, []), CheckStatus::Warning);
+
+        self::assertContains(
+            'Action "add": the manifest gates it by MageOS_RMA::rma, the route /V1/stores by MageOS_RMA::rma_manage; '
+            . 'all apply, so an admin needs each of them',
+            $warnings
+        );
+        self::assertSame([], array_filter($warnings, static fn (string $w): bool => str_contains($w, 'anonymous')));
+    }
+
+    /**
+     * A path segment that is one of a few words names a route per word. Each is checked: an open or
+     * a customer route behind the second word is no better than one behind the first.
+     */
+    #[Test]
+    public function everyWordAPathSegmentCanBeIsCheckedAsItsOwnRoute(): void
+    {
+        $this->routes['POST rma/1/approve'] = $this->route('/V1/rma/:id/approve', 'approve', ['MageOS_RMA::rma']);
+        $this->routes['POST rma/1/reject'] = $this->route('/V1/rma/:id/reject', 'reject', ['anonymous']);
+        $this->routes['POST rma/1/mine'] = $this->route('/V1/rma/:id/mine', 'mine', ['self']);
+        $param = '<param name="id" type="integer" required="true" in="path"/>';
+        $tool = $this->tool(
+            self::TOOL
+            . '<action name="move" description="d" method="POST" path="rma/{id}/{to}">' . $param
+            . '<param name="to" type="string" required="true" in="path" enum="approve,reject"/>' . self::ID
+            . '</action>'
+            . '<action name="take" description="d" method="POST" path="rma/{id}/{how}">' . $param
+            . '<param name="how" type="string" required="true" in="path" enum="approve,mine"/>' . self::ID
+            . '</action>'
+            . self::END
+        );
+
+        $checks = $this->checker()->check($tool, []);
+
+        self::assertContains(
+            'Action "move": POST /V1/rma/:id/reject is an anonymous route, so the route itself checks no '
+            . 'permission on this write; only MageOS_RMA::rma in the manifest stands in front of it',
+            $this->messages($checks, CheckStatus::Warning)
+        );
+        self::assertContains(
+            'Action "take": route /V1/rma/:id/mine is the customer\'s own ("self"); an admin can never call it, '
+            . 'so it cannot be a chat tool',
+            $this->messages($checks, CheckStatus::Failure)
+        );
+    }
+
+    /**
      * `anonymous` is open to an admin too, so it is no reason to fail; `self` is the customer's own
      * and never works for an admin.
      */
@@ -324,6 +446,7 @@ final class ManifestCheckerTest extends TestCase
     public function aCorrectManifestIsNotReported(): void
     {
         $this->routes['PUT rma/1/approve'] = $this->route('/V1/rma/:id/approve', 'approve', ['MageOS_RMA::rma']);
+        $this->routes['PUT rma/1/reject'] = $this->route('/V1/rma/:id/reject', 'reject', ['MageOS_RMA::rma']);
         $tool = $this->tool(
             self::TOOL
             . '<action name="move" description="Move the TODO list of a return" method="PUT" '
@@ -344,6 +467,7 @@ final class ManifestCheckerTest extends TestCase
         self::assertSame([], $this->messages($checks, CheckStatus::Failure));
         self::assertSame([], $this->messages($checks, CheckStatus::Warning));
         self::assertContains('PUT rma/1/approve', $this->resolved);
+        self::assertContains('PUT rma/1/reject', $this->resolved, 'every word of the enum is its own route');
     }
 
     #[Test]

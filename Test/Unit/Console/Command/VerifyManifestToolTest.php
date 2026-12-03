@@ -29,6 +29,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAclResourceProvider;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminArea;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
+use MagoAssistant\Mago\Test\Unit\Fakes\ManifestToolBuilder;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -116,10 +117,9 @@ final class VerifyManifestToolTest extends TestCase
         $document = new \DOMDocument();
         $document->load(__DIR__ . '/../../Model/Manifest/Config/_files/mago_tools.xml');
         $definitions = (new Converter())->convert($document);
-        $tool = new ManifestTool(
+        $tool = ManifestToolBuilder::build(
             reset($definitions),
             $this->api,
-            new Placeholders(),
             new SecureAdminUrl($backendUrl),
             $moduleManager,
             $routes

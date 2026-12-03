@@ -12,6 +12,7 @@ use MagoAssistant\Mago\Service\Api\InProcess\RouteResolver;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Tool\Verify\AclResourceIndex;
+use MagoAssistant\Mago\Service\Tool\Verify\CheckStatus;
 use MagoAssistant\Mago\Service\Tool\Verify\ToolCheck;
 
 /**
@@ -268,6 +269,15 @@ class ManifestChecker
             if (($step['sort'] ?? '') !== '' && preg_match(self::SORT_PATTERN, (string)$step['sort']) !== 1) {
                 $checks[] = ToolCheck::failure(
                     $label . ': sort="' . $step['sort'] . '" must be a field, or field:asc or field:desc'
+                );
+            }
+            // The confirmation card is made before any step runs, so it cannot name this record
+            if ($step['method'] !== 'GET' && $this->placeholders->usesSteps($step['path'])) {
+                $checks[] = ToolCheck::warning(
+                    $label . ($step['name'] === 'main' ? '' : ' step "' . $step['name'] . '"') . ': ' . $step['method']
+                    . ' ' . $step['path'] . ' writes to a record an earlier step looks up, so the admin confirms '
+                    . 'the write without seeing which record it is. Make the id a parameter of the action: the '
+                    . 'model then finds the record with a read first, and the card shows the id it writes to'
                 );
             }
         }
@@ -607,10 +617,31 @@ class ManifestChecker
                 . 'declares; the call would leave that segment empty'
             );
         }
+        // Every word a path segment can be is a route of its own (approve, reject): each is checked,
+        // and the first that is not plainly fine is what the author reads
+        $first = null;
+        foreach ($this->standInSets($action, $step) as $standIns) {
+            $check = $this->checkRoute($label, $toolAcl, $action, $step, $standIns);
+            if ($check->status !== CheckStatus::Pass) {
+                return $check;
+            }
+            $first ??= $check;
+        }
+
+        return $first ?? $this->checkRoute($label, $toolAcl, $action, $step, $this->standIns($action));
+    }
+
+    /**
+     * @param array<string, mixed> $action
+     * @param array{name: string, method: string, path: string} $step
+     * @param array<string, string> $standIns
+     */
+    private function checkRoute(string $label, string $toolAcl, array $action, array $step, array $standIns): ToolCheck
+    {
         // A field of an earlier step stands in as one segment, like a parameter does
         $path = $this->placeholders->render(
             (string)preg_replace('/\{steps\.[^}]+\}/', self::STAND_IN, $step['path']),
-            $this->standIns($action),
+            $standIns,
             [],
             true
         );
@@ -643,6 +674,15 @@ class ManifestChecker
         }
 
         $manifestAcls = array_values(array_filter([$toolAcl, $action['acl'] ?? null]));
+        // Open only when nothing else gates it: next to another resource that one still applies
+        if ($step['method'] !== 'GET' && $resources === []
+            && in_array(self::OPEN_RESOURCE, $route->aclResources, true)) {
+            return ToolCheck::warning(
+                $label . ': ' . $step['method'] . ' ' . $route->routePath . ' is an anonymous route, so the '
+                . 'route itself checks no permission on this write; only ' . implode(' and ', $manifestAcls)
+                . ' in the manifest stands in front of it'
+            );
+        }
         if ($resources !== [] && array_intersect($manifestAcls, $resources) === []) {
             return ToolCheck::warning(
                 $label . ': the manifest gates it by ' . implode(' and ', $manifestAcls) . ', the route '
@@ -655,6 +695,27 @@ class ManifestChecker
             $label . ': ' . $step['method'] . ' ' . $route->routePath . ' -> ' . $route->serviceClass . '::'
             . $route->serviceMethod . '()'
         );
+    }
+
+    /**
+     * The stand-ins to try a step's route with: once as it is, and once more for every further
+     * word an enum parameter in the path can be.
+     *
+     * @param array<string, mixed> $action
+     * @param array{name: string, method: string, path: string} $step
+     * @return list<array<string, string>>
+     */
+    private function standInSets(array $action, array $step): array
+    {
+        $base = $this->standIns($action);
+        $sets = [$base];
+        foreach ($this->placeholders->names($step['path']) as $name) {
+            foreach (array_slice($action['params'][$name]['enum'] ?? [], 1) as $word) {
+                $sets[] = [$name => (string)$word] + $base;
+            }
+        }
+
+        return $sets;
     }
 
     /**

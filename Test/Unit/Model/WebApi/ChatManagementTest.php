@@ -29,6 +29,7 @@ final class ChatManagementTest extends TestCase
     private FakeConversationRepository $repository;
     private FakeChatService $chatService;
     private ChatManagement $chatManagement;
+    private ConversationVault $vault;
     private int $conversationId;
     private int $messageId;
 
@@ -36,7 +37,7 @@ final class ChatManagementTest extends TestCase
     {
         $this->repository = new FakeConversationRepository();
         $this->chatService = new FakeChatService(static fn (array $toolCall): array => ['success' => true]);
-        $vault = new ConversationVault();
+        $vault = $this->vault = new ConversationVault();
         $this->chatManagement = new ChatManagement(
             $this->chatService,
             $this->repository,
@@ -54,6 +55,32 @@ final class ChatManagementTest extends TestCase
             [['id' => 'call_1', 'name' => 'coupon_manager', 'input' => ['action' => 'create_rule']]],
             true
         );
+    }
+
+    /**
+     * The caller reads the proposed write with real values, in the input and in the calls a tool
+     * previews for it alike; the canonical copy keeps the tokens.
+     */
+    #[Test]
+    public function aProposedWriteIsDisplayedWithRealValuesInItsPreviewedCalls(): void
+    {
+        $email = $this->vault->tokenise('jan@example.com', 'email');
+        $this->chatService->response = [
+            'content' => '',
+            'pending_confirmation' => true,
+            'tool_calls' => [[
+                'id' => 'call_9',
+                'name' => 'notes',
+                'input' => ['to' => $email],
+                'calls' => [['method' => 'POST', 'path' => '/V1/notes', 'body' => ['note' => ['to' => $email]]]],
+            ]],
+        ];
+
+        $answer = $this->decode($this->chatManagement->sendMessage('Add the note', $this->conversationId));
+
+        self::assertSame('jan@example.com', $answer['tool_calls_display'][0]['input']['to']);
+        self::assertSame('jan@example.com', $answer['tool_calls_display'][0]['calls'][0]['body']['note']['to']);
+        self::assertSame($email, $answer['tool_calls'][0]['calls'][0]['body']['note']['to']);
     }
 
     #[Test]
