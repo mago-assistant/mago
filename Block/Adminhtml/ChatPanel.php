@@ -64,6 +64,7 @@ class ChatPanel extends Template
         private readonly ExampleQuestions $exampleQuestions,
         private readonly VoicePanelConfig $voicePanelConfig,
         private readonly AdminPath $adminPath,
+        private readonly array $panelConfigProviders = [],
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -90,7 +91,29 @@ class ChatPanel extends Template
 
     public function getJsConfig(): string
     {
-        return (string)$this->json->serialize(array_merge([
+        // Core keys come first and win: a provider can add keys, never replace one of ours
+        return (string)$this->json->serialize($this->getCoreJsConfig() + $this->getProvidedJsConfig());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function getProvidedJsConfig(): array
+    {
+        $provided = [];
+        foreach ($this->panelConfigProviders as $provider) {
+            $provided = array_merge($provided, $provider->getConfig());
+        }
+
+        return $provided;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function getCoreJsConfig(): array
+    {
+        return array_merge([
             'streamUrl' => $this->getUrl('mago/chat/stream'),
             'historyUrl' => $this->getUrl('mago/chat/history'),
             'loadUrl' => $this->getUrl('mago/chat/load'),
@@ -114,7 +137,7 @@ class ChatPanel extends Template
             'formDenyNamespaces' => $this->formPolicy->getDeniedNamespacePatterns(),
             'formDenyRoutes' => $this->formPolicy->getDeniedRoutePatterns(),
             'i18n' => $this->getPanelTranslations(),
-        ], $this->voicePanelConfig->getJsConfig()));
+        ], $this->voicePanelConfig->getJsConfig());
     }
 
     /**
