@@ -40,6 +40,26 @@ trait RendersPanelTemplate
                 ], $overrides);
             }
 
+            public function getChildHtml(string $alias): string
+            {
+                if ($alias !== 'mago.conversation') {
+                    return '';
+                }
+
+                return (static function (object $block, Escaper $escaper, string $file): string {
+                    ob_start();
+                    include $file;
+                    return (string)ob_get_clean();
+                })($this, $this->escaper, dirname(__DIR__, 3) . '/view/adminhtml/templates/chat/conversation.phtml');
+            }
+
+            public function escaper(Escaper $escaper): void
+            {
+                $this->escaper = $escaper;
+            }
+
+            private Escaper $escaper;
+
             public function isVisible(): bool
             {
                 return true;
@@ -99,11 +119,14 @@ trait RendersPanelTemplate
             }
         };
 
+        $escaper = $this->escaper();
+        $block->escaper($escaper);
+
         return (static function (object $block, Escaper $escaper, string $file): string {
             ob_start();
             include $file;
             return (string)ob_get_clean();
-        })($block, $this->escaper(), dirname(__DIR__, 3) . '/view/adminhtml/templates/chat/panel.phtml');
+        })($block, $escaper, dirname(__DIR__, 3) . '/view/adminhtml/templates/chat/panel.phtml');
     }
 
     /**

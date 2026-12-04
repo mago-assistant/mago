@@ -2,7 +2,9 @@
 <page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
     <body>
         <referenceContainer name="after.body.start">
-            <block class="MagoAssistant\Mago\Block\Adminhtml\ChatPanel" name="mago.chat.panel" as="mago_chat_panel" template="MagoAssistant_Mago::chat/panel.phtml" cacheable="false"/>
+            <block class="MagoAssistant\Mago\Block\Adminhtml\ChatPanel" name="mago.chat.panel" as="mago_chat_panel" template="MagoAssistant_Mago::chat/panel.phtml" cacheable="false">
+                <block class="MagoAssistant\Mago\Block\Adminhtml\ChatPanel" name="mago.conversation" template="MagoAssistant_Mago::chat/conversation.phtml" cacheable="false"/>
+            </block>
         </referenceContainer>
         <!-- header.inner.right is where the admin theme collects search, notifications and the
              user menu (see Magento_Backend::layout/default.xml); referencing it directly, rather
