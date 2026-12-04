@@ -2441,6 +2441,8 @@ define([
                 showGreeting();
             }
         },
+        // Send a message as if the admin had typed it. Ignored while an answer is still coming in.
+        ask: askFromWidget,
         focusInput: function () { input.focus(); },
         hideSlashMenu: hideSlashMenu,
         attachSlashField: attachSlashField,
