@@ -15,7 +15,7 @@
  *   clearConversation()   forget the conversation on screen, without the welcome state
  *   showGreetingIfEmpty() the welcome state, when nothing is on screen yet
  *   focusInput(), hideSlashMenu()
- *   onStateChange(fn)     called whenever what the shell stores for the next page load may have changed
+ *   on('state', fn)       called whenever what the shell stores for the next page load may have changed
  *   sessionLog            the "changes this session" log (read, render, hasEntries)
  */
 define([
@@ -71,7 +71,7 @@ define([
             } catch (e) {}
         }
 
-        core.onStateChange(saveState);
+        core.on('state', saveState);
 
         // The header icon is the only way in or out of the panel, so its tooltip,
         // aria state and active style all have to follow whatever it will do next.
