@@ -84,7 +84,8 @@ final class ChatManagementListTest extends TestCase
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
             new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
             new ConfirmationClaim($this->repository, new Json()),
-            new ListedConversations($this->repository, new CompositePolicy($policies))
+            new ListedConversations($this->repository, new CompositePolicy($policies)),
+            new CompositePolicy($policies)
         );
     }
 }

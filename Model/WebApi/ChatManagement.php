@@ -10,6 +10,7 @@ use Magento\Authorization\Model\UserContextInterface;
 use Magento\Framework\Exception\AuthorizationException;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
+use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Api\WebApi\ChatManagementInterface;
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
@@ -29,7 +30,8 @@ class ChatManagement implements ChatManagementInterface
         private readonly ErrorReporter $errorReporter,
         private readonly PrivacyService $privacyService,
         private readonly ConfirmationClaim $confirmationClaim,
-        private readonly ListedConversations $listedConversations
+        private readonly ListedConversations $listedConversations,
+        private readonly ConversationPolicyInterface $conversationPolicy
     ) {
     }
 
@@ -44,6 +46,8 @@ class ChatManagement implements ChatManagementInterface
             } else {
                 // Reject posting into another admin's conversation
                 $this->conversationRepository->getByIdForUser($conversationId, $adminUserId);
+                // Before anything is written: no message, no title
+                $this->conversationPolicy->assertWritable($conversationId, $adminUserId);
             }
 
             // Same treatment as the Stream controller (#97 decision 1): the stored copy is

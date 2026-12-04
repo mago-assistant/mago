@@ -47,7 +47,8 @@ final class ChatManagementTest extends TestCase
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
             new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
             new ConfirmationClaim($this->repository, new Json()),
-            new ListedConversations($this->repository, new CompositePolicy())
+            new ListedConversations($this->repository, new CompositePolicy()),
+            new CompositePolicy()
         );
         $this->conversationId = $this->repository->create(self::ADMIN_USER_ID);
         $this->messageId = $this->repository->addMessage(

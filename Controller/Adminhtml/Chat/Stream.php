@@ -15,6 +15,7 @@ use Magento\Framework\Data\Form\FormKey;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
+use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Logger\DebugLogger;
 use MagoAssistant\Mago\Model\Conversation\PageLocationRecorder;
@@ -51,7 +52,8 @@ class Stream extends Action implements HttpPostActionInterface
         private readonly NavigationNoteInjector $navigationNoteInjector,
         private readonly PageLocationRecorder $pageLocationRecorder,
         private readonly PrivacyService $privacyService,
-        private readonly EventStreamHeaders $eventStreamHeaders
+        private readonly EventStreamHeaders $eventStreamHeaders,
+        private readonly ConversationPolicyInterface $conversationPolicy
     ) {
         parent::__construct($context);
     }
@@ -377,6 +379,10 @@ class Stream extends Action implements HttpPostActionInterface
 
         // Reject posting into another admin's conversation
         $this->conversationRepository->getByIdForUser($conversationId, $adminUserId);
+
+        // Before any write: a refused turn adds no message and changes no title. Slash commands
+        // pass through here too, so they are held to the same rule.
+        $this->conversationPolicy->assertWritable($conversationId, $adminUserId);
 
         return $conversationId;
     }

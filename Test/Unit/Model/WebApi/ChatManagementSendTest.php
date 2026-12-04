@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Model\WebApi;
 
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\WebApi\ChatManagement;
@@ -18,6 +19,7 @@ use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeChatService;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUserContext;
@@ -59,20 +61,42 @@ final class ChatManagementSendTest extends TestCase
         self::assertSame('Old chat', $this->repository->getById($id)['title']);
     }
 
+    #[Test]
+    public function itRefusesAMessageForAConversationAPolicyFreezesAndWritesNothing(): void
+    {
+        $id = $this->repository->create(self::ADMIN_USER_ID, 'Old chat');
+        $this->repository->addMessage($id, 'user', 'First question');
+        $policy = new FakeConversationPolicy(frozen: [$id], message: 'This chat is archived.');
+
+        $response = $this->send('Hello again', $id, $policy);
+
+        self::assertSame(['error' => 'This chat is archived.'], $response);
+        self::assertSame(['First question'], array_column($this->repository->getMessages($id), 'content'));
+        self::assertSame('Old chat', $this->repository->getById($id)['title']);
+    }
+
+    #[Test]
+    public function itStillStartsANewConversationWhenAPolicyFreezesOthers(): void
+    {
+        $response = $this->send('Hello', null, new FakeConversationPolicy(frozen: [1, 2, 3]));
+
+        self::assertArrayNotHasKey('error', $response);
+    }
+
     /**
      * @return array<string, mixed>
      */
-    private function send(string $message, ?int $conversationId = null): array
+    private function send(string $message, ?int $conversationId = null, ConversationPolicyInterface ...$policies): array
     {
         return json_decode(
-            $this->chatManagement()->sendMessage($message, $conversationId),
+            $this->chatManagement(...$policies)->sendMessage($message, $conversationId),
             true,
             512,
             JSON_THROW_ON_ERROR
         );
     }
 
-    private function chatManagement(): ChatManagement
+    private function chatManagement(ConversationPolicyInterface ...$policies): ChatManagement
     {
         $vault = new ConversationVault();
 
@@ -84,7 +108,8 @@ final class ChatManagementSendTest extends TestCase
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
             new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
             new ConfirmationClaim($this->repository, new Json()),
-            new ListedConversations($this->repository, new CompositePolicy())
+            new ListedConversations($this->repository, new CompositePolicy($policies)),
+            new CompositePolicy($policies)
         );
     }
 }
