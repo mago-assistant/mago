@@ -12,6 +12,7 @@ use Magento\Directory\Helper\Data as DirectoryHelper;
 use Magento\Framework\App\ObjectManager;
 use Magento\Framework\Serialize\Serializer\Json;
 use Magento\Framework\Json\Helper\Data as JsonHelper;
+use MagoAssistant\Mago\Api\PanelConfigProviderInterface;
 use MagoAssistant\Mago\Block\Adminhtml\ChatPanel;
 use MagoAssistant\Mago\Model\Voice\PanelConfig as VoicePanelConfig;
 use MagoAssistant\Mago\Service\Command\CommandRegistry;
@@ -25,6 +26,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLocaleResolver;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeObjectManager;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakePanelConfigProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -69,6 +71,51 @@ class ChatPanelJsConfigTest extends TestCase
         ], $config);
     }
 
+    #[Test]
+    public function itAddsTheKeysOfAProvider(): void
+    {
+        $config = json_decode(
+            $this->panel(new FakePanelConfigProvider(['expandUrl' => 'https://shop.test/admin/projects/']))
+                ->getJsConfig(),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+
+        self::assertSame('https://shop.test/admin/projects/', $config['expandUrl']);
+        // Appended after the core keys, so the core order does not move
+        self::assertSame('expandUrl', array_key_last($config));
+    }
+
+    #[Test]
+    public function itKeepsItsOwnKeyWhenAProviderUsesTheSameName(): void
+    {
+        $config = json_decode(
+            $this->panel(new FakePanelConfigProvider(['streamUrl' => 'https://evil.test/', 'adminPath' => '/x/']))
+                ->getJsConfig(),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+
+        self::assertSame('https://shop.test/admin/mago/chat/stream/', $config['streamUrl']);
+        self::assertSame('/admin/', $config['adminPath']);
+    }
+
+    #[Test]
+    public function itLetsALaterProviderOverrideAnEarlierOne(): void
+    {
+        $config = json_decode(
+            $this->panel(new FakePanelConfigProvider(['a' => 1]), new FakePanelConfigProvider(['a' => 2]))
+                ->getJsConfig(),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+
+        self::assertSame(2, $config['a']);
+    }
+
     protected function setUp(): void
     {
         // The backend Template base class fetches two helpers through the ObjectManager
@@ -78,7 +125,7 @@ class ChatPanelJsConfigTest extends TestCase
         ]));
     }
 
-    private function panel(): ChatPanel
+    private function panel(PanelConfigProviderInterface ...$providers): ChatPanel
     {
         $context = $this->createStub(Context::class);
         $context->method('getUrlBuilder')->willReturn(new FakeBackendUrl());
@@ -94,7 +141,8 @@ class ChatPanelJsConfigTest extends TestCase
             formPolicy: new FormPolicy(),
             exampleQuestions: $this->createStub(ExampleQuestions::class),
             voicePanelConfig: new VoicePanelConfig(new FakeConfigRepository(), new FakeLocaleResolver()),
-            adminPath: new AdminPath(new FakeBackendUrl())
+            adminPath: new AdminPath(new FakeBackendUrl()),
+            panelConfigProviders: $providers
         );
     }
 }
