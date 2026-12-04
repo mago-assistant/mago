@@ -36,6 +36,15 @@
     <!-- Conversation Repository -->
     <preference for="MagoAssistant\Mago\Api\ConversationRepositoryInterface" type="MagoAssistant\Mago\Model\Conversation\Repository"/>
 
+    <!-- Conversation policies: which conversations are listed and which may be continued. Other
+         modules add MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface items here. -->
+    <preference for="MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface" type="MagoAssistant\Mago\Model\Conversation\CompositePolicy"/>
+    <type name="MagoAssistant\Mago\Model\Conversation\CompositePolicy">
+        <arguments>
+            <argument name="policies" xsi:type="array"/>
+        </arguments>
+    </type>
+
     <!-- WebApi -->
     <preference for="MagoAssistant\Mago\Api\WebApi\ChatManagementInterface" type="MagoAssistant\Mago\Model\WebApi\ChatManagement"/>
     <preference for="MagoAssistant\Mago\Api\WebApi\IndexerManagementInterface" type="MagoAssistant\Mago\Model\WebApi\IndexerManagement"/>
