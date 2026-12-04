@@ -11,7 +11,11 @@ use Magento\Backend\Model\Auth;
 use Magento\Framework\Controller\Result\Json as JsonResult;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\User\Model\User;
+use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Controller\Adminhtml\Chat\History;
+use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
+use MagoAssistant\Mago\Service\Conversation\ListedConversations;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -59,7 +63,15 @@ final class HistoryTest extends TestCase
         self::assertSame([['conversations' => []]], $this->responses);
     }
 
-    private function controller(?int $adminUserId): History
+    #[Test]
+    public function itLeavesOutWhatAPolicyHides(): void
+    {
+        $this->controller(self::ADMIN_USER_ID, new FakeConversationPolicy(hidden: [2]))->execute();
+
+        self::assertSame([1, 4], array_column($this->responses[0]['conversations'], 'entity_id'));
+    }
+
+    private function controller(?int $adminUserId, ConversationPolicyInterface ...$policies): History
     {
         $auth = $this->createStub(Auth::class);
         if ($adminUserId !== null) {
@@ -79,6 +91,10 @@ final class HistoryTest extends TestCase
         $jsonFactory = $this->createStub(JsonFactory::class);
         $jsonFactory->method('create')->willReturn($result);
 
-        return new History($context, $this->repository, $jsonFactory);
+        return new History(
+            $context,
+            new ListedConversations($this->repository, new CompositePolicy($policies)),
+            $jsonFactory
+        );
     }
 }

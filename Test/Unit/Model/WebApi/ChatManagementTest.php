@@ -8,8 +8,10 @@ namespace MagoAssistant\Mago\Test\Unit\Model\WebApi;
 
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\WebApi\ChatManagement;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
+use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
@@ -44,7 +46,8 @@ final class ChatManagementTest extends TestCase
             new Json(),
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
             new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
-            new ConfirmationClaim($this->repository, new Json())
+            new ConfirmationClaim($this->repository, new Json()),
+            new ListedConversations($this->repository, new CompositePolicy())
         );
         $this->conversationId = $this->repository->create(self::ADMIN_USER_ID);
         $this->messageId = $this->repository->addMessage(

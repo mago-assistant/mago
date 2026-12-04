@@ -15,6 +15,7 @@ use MagoAssistant\Mago\Api\WebApi\ChatManagementInterface;
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
 use MagoAssistant\Mago\Service\Ai\ChatService;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
+use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 
@@ -27,7 +28,8 @@ class ChatManagement implements ChatManagementInterface
         private readonly Json $json,
         private readonly ErrorReporter $errorReporter,
         private readonly PrivacyService $privacyService,
-        private readonly ConfirmationClaim $confirmationClaim
+        private readonly ConfirmationClaim $confirmationClaim,
+        private readonly ListedConversations $listedConversations
     ) {
     }
 
@@ -95,7 +97,7 @@ class ChatManagement implements ChatManagementInterface
     {
         try {
             $adminUserId = $this->requireAdminUserId();
-            $conversations = $this->conversationRepository->getListByUser($adminUserId);
+            $conversations = $this->listedConversations->forUser($adminUserId);
             return $this->toJson(['conversations' => $conversations]);
         } catch (\Throwable $e) {
             return $this->toJson(['error' => $this->errorReporter->report('ChatManagement::getConversations', $e)]);

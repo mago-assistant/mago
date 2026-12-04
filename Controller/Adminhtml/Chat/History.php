@@ -11,7 +11,7 @@ use Magento\Backend\App\Action\Context;
 use Magento\Framework\App\Action\HttpGetActionInterface;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Controller\ResultInterface;
-use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
+use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 
 class History extends Action implements HttpGetActionInterface
 {
@@ -19,7 +19,7 @@ class History extends Action implements HttpGetActionInterface
 
     public function __construct(
         Context $context,
-        private readonly ConversationRepositoryInterface $conversationRepository,
+        private readonly ListedConversations $listedConversations,
         private readonly JsonFactory $jsonFactory
     ) {
         parent::__construct($context);
@@ -34,7 +34,7 @@ class History extends Action implements HttpGetActionInterface
             return $result->setData(['conversations' => []]);
         }
 
-        $conversations = $this->conversationRepository->getListByUser((int)$user->getId());
+        $conversations = $this->listedConversations->forUser((int)$user->getId());
 
         return $result->setData(['conversations' => $conversations]);
     }
