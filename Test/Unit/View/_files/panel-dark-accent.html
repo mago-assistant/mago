@@ -1,0 +1,152 @@
+
+<style>
+:root {
+    --mago-accent: #0A2540;
+    --mago-accent-hover: #475b6f;
+    --mago-accent-light: #dadee2;
+    --mago-accent-rgb: 10,37,64;
+    --mago-accent-text: #FFFFFF;
+
+    /* Mago brand palette — see brand-guidelines.md */
+    --mago-sunset: #FF7A33;
+    --mago-deep: #E65000;
+    --mago-obsidian: #2A2624;
+    --mago-void: #373330;
+    --mago-tint: #FFE9DC;
+    /* Orange for text: Deep Orange itself is too light to read on the panel surfaces */
+    --mago-accent-ink: #B84000;
+
+    /* Light panel surfaces: white panel, warm hairlines, Void as ink. The
+       accent only appears as the mark, the user's bubble, links and the
+       active step — everything else is neutral chrome. */
+    --mago-panel: #FFFFFF;
+    --mago-surface: #F7F5F3;
+    --mago-hairline: #E9E5E1;
+    --mago-control-border: #928983;
+    --mago-ink: #373330;
+    --mago-ink-soft: #6B645F;
+    --mago-ink-muted: #736B65;
+
+    /* Inter ships self-hosted with the admin theme and Open Sans with stock
+       Magento, so this stack loads nothing extra on either. */
+    --mago-font: 'Inter', 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --mago-tracking: -0.01em;
+}
+</style>
+
+
+<aside id="mago-chat" class="mago-chat-panel is-empty" aria-label="Mago" inert>
+    <div class="mago-header">
+        <div class="mago-header-left">
+            <div class="mago-mascot">
+                <!-- Mago mark: the central Spark (AI) above the geometric M (Magento foundation) -->
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="34 30 188 188" fill="currentColor" aria-hidden="true">
+                    <polygon points="128,40 160,72 128,104 96,72" opacity="0.55"/>
+                    <polygon points="44,208 96,104 128,136 160,104 212,208 152,208 128,160 104,208"/>
+                </svg>
+            </div>
+            <div class="mago-header-text">
+                <div class="mago-title-row">
+                    <span class="mago-title">Mago</span>
+                                        <span class="mago-ai-badge"
+                          title="You&#x20;are&#x20;interacting&#x20;with&#x20;an&#x20;AI&#x20;assistant,&#x20;not&#x20;a&#x20;human.">
+                        AI assistant                    </span>
+                    <span class="mago-working-pill">
+                        <span class="mago-spinner"></span>Working                    </span>
+                </div>
+                <div id="mago-subtitle" class="mago-subtitle"></div>
+            </div>
+        </div>
+        <div class="mago-header-actions">
+            <button type="button" id="mago-log" class="mago-btn-icon" title="Changes&#x20;this&#x20;session" aria-pressed="false">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>
+            </button>
+            <button type="button" id="mago-history" class="mago-btn-icon" title="Chat&#x20;History" aria-pressed="false">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+            </button>
+            <button type="button" id="mago-new" class="mago-btn-icon" title="New&#x20;Chat">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+            <button type="button" id="mago-expand" class="mago-btn-icon" title="Full&#x20;size">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            </button>
+            <button type="button" id="mago-close" class="mago-btn-icon" title="Close&#x20;Mago">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+    </div>
+    <div id="mago-history-list" class="mago-history-list" style="display:none;"></div>
+    <div id="mago-log-view" class="mago-log-view" style="display:none;"></div>
+    <div id="mago-messages" class="mago-messages" tabindex="0" role="region" aria-label="Conversation">
+        <!-- Welcome state: shown while the conversation is empty, hidden via .is-empty as soon as a message lands -->
+        <div id="mago-welcome" class="mago-welcome">
+            <div class="mago-welcome-mark">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="34 30 188 188" fill="currentColor" aria-hidden="true">
+                    <polygon points="128,40 160,72 128,104 96,72" opacity="0.55"/>
+                    <polygon points="44,208 96,104 128,136 160,104 212,208 152,208 128,160 104,208"/>
+                </svg>
+            </div>
+            <h2 class="mago-welcome-title">
+                Hi Ada, what needs doing?            </h2>
+            <p class="mago-welcome-text">
+                Ask about your catalog, orders or settings. I read anything, and I ask before I change something.            </p>
+                            <div class="mago-welcome-label" id="mago-starters-label">Try one</div>
+                <div class="mago-starters" role="group" aria-labelledby="mago-starters-label">
+                                            <button type="button" class="mago-starter" data-question="Which&#x20;products&#x20;are&#x20;low&#x20;on&#x20;stock&#x3F;">
+                            <span class="mago-starter-icon">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l6 6 4-4 8 8"/><path d="M21 11v6h-6"/></svg>
+                            </span>
+                            <span class="mago-starter-text">Which products are low on stock?</span>
+                            <svg class="mago-starter-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+                        </button>
+                                    </div>
+                        <!-- Filled by chat-panel.js after the screen is up: the feed is never fetched while a page renders -->
+            <div id="mago-addons" class="mago-addons-section" hidden></div>
+
+            <div class="mago-welcome-hint">
+                <kbd>/</kbd> for skills            </div>
+        </div>
+        <div id="mago-loading" class="mago-thinking" style="display:none;">
+            <span class="mago-spinner"></span>
+            <span>Thinking…</span>
+        </div>
+    </div>
+    <div id="mago-input-area" class="mago-input-wrapper">
+        <div id="mago-slash-menu" class="mago-slash-menu"></div>
+        <label for="mago-input" class="mago-sr-only">Message Mago</label>
+        <textarea id="mago-input" class="mago-input" placeholder="Ask&#x20;anything&#x2026;" rows="1" aria-autocomplete="list"></textarea>
+                <button type="button" id="mago-mic" class="mago-mic-btn" hidden title="Speak&#x20;your&#x20;message" aria-label="Speak&#x20;your&#x20;message" aria-pressed="false">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>
+        </button>
+        <button type="button" id="mago-send" class="mago-send-btn is-idle" title="Send">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/><polyline points="13 5 20 12 13 19"/></svg>
+        </button>
+    </div>
+    <div id="mago-announcer" class="mago-sr-only" role="status"></div>
+        <div id="mago-privacy-hint" class="mago-privacy-hint" hidden>
+        This looks like personal data. It is filtered best-effort before reaching the AI provider; avoid pasting customer details.    </div>
+</aside>
+
+<script>
+window.MAGO_CONFIG = {"streamUrl":"https://admin.test/mago/chat/stream","i18n":{}};
+window.MAGO_CONFIG.adminUser = 'Ada';
+window.MAGO_CONFIG.assistantName = 'Mago';
+window.MAGO_CONFIG.formKey = 'form\u002Dkey\u002D123';
+window.MAGO_CONFIG.skills = [];
+window.MAGO_CONFIG.commands = [];
+</script>
+<script>
+// Magento applies requirejs mixins only to modules required after its "mixins" module has
+// wrapped require(), and this inline script can run before that. Loading it first is what lets
+// another module extend mago-ui (MagoUI.register() from a mixin, see docs/widgets.md). Without a
+// "mixins" module the panel still loads, just without mixins.
+(function () {
+    function loadPanel() {
+        require(['MagoAssistant_Mago/js/mago-ui'], function(MagoUI) {
+            window.MagoUI = MagoUI;
+            require(['MagoAssistant_Mago/js/chat-panel']);
+        });
+    }
+    require(['mixins'], loadPanel, loadPanel);
+})();
+</script>
