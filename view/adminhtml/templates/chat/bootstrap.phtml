@@ -1,7 +1,7 @@
 <?php
 /**
  * Bootstraps the Mago chat on a page: assembles window.MAGO_CONFIG and loads mago-ui, then the
- * chat panel script. Included by chat/panel.phtml; any other page can render it with a
+ * chat panel script (or the entry module the block's "entry" argument names). Included by chat/panel.phtml; any other page can render it with a
  * ChatPanel block (template MagoAssistant_Mago::chat/bootstrap.phtml).
  *
  * Reads from $block (a ChatPanel):
@@ -18,6 +18,14 @@
  */
 $assistantName = $block->getAssistantName();
 $adminName = $block->getAdminFirstName();
+// The requirejs module that starts the chat once mago-ui is loaded: the side panel's by default, or the
+// one a page that mounts the chat itself sets, in layout XML:
+//     <argument name="entry" xsi:type="string">Vendor_Module/js/my-entry</argument>
+// Only a plain module name is used; anything else falls back to the panel's.
+$entry = (string)$block->getData('entry');
+if (!preg_match('#^[A-Za-z0-9_][A-Za-z0-9_./-]*$#', $entry)) {
+    $entry = 'MagoAssistant_Mago/js/chat-panel';
+}
 // Rendered through the secure renderer so a page with an enforced CSP (Sales > Create New Order)
 // gets a hash for each script instead of blocking it and leaving MAGO_CONFIG undefined (#364).
 $configScript = 'window.MAGO_CONFIG = ' . /* @noEscape */ $block->getJsConfig() . ";\n"
@@ -35,7 +43,7 @@ $loaderScript = <<<JS
     function loadPanel() {
         require(['MagoAssistant_Mago/js/mago-ui'], function(MagoUI) {
             window.MagoUI = MagoUI;
-            require(['MagoAssistant_Mago/js/chat-panel']);
+            require(['{$entry}']);
         });
     }
     require(['mixins'], loadPanel, loadPanel);
