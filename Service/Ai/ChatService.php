@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Ai;
 
 use MageOS\AiBase\Api\AiClientInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
+use MagoAssistant\Mago\Api\Ai\PromptContributorInterface;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
@@ -44,6 +45,9 @@ class ChatService implements ChatServiceInterface
     /** Marker that opens the tool guidance section so it is never injected twice */
     private const TOOL_GUIDANCE_MARKER = '[Tool usage guidance]';
 
+    /** Marker that opens what prompt contributors add, so it is never injected twice */
+    private const CONTRIBUTIONS_MARKER = '[Additional instructions]';
+
     /**
      * A tool result carrying this key gets its value forwarded to the panel as a form_apply SSE
      * event and stripped from what the provider and the conversation history see. ChatService does
@@ -65,7 +69,8 @@ class ChatService implements ChatServiceInterface
         private readonly PageContextHolder $pageContextHolder,
         private readonly PrivacyService $privacyService,
         private readonly ToolCallGate $toolCallGate,
-        private readonly ErrorLogger $errorLogger
+        private readonly ErrorLogger $errorLogger,
+        private readonly PromptContributorInterface $promptContributor
     ) {
     }
 
@@ -129,7 +134,7 @@ class ChatService implements ChatServiceInterface
         if ($conversationId !== null) {
             $this->privacyService->beginConversation($conversationId);
         }
-        $messages = $this->privacyService->scrubMessages($this->prependSystemMessage($messages, $adminUserId));
+        $messages = $this->privacyService->scrubMessages($this->prependSystemMessage($messages, $adminUserId, $conversationId));
         $instructedTools = [];
         $this->injectFollowUpInstructions($messages, $adminUserId, $instructedTools);
         $nudged = false;
@@ -217,7 +222,7 @@ class ChatService implements ChatServiceInterface
         if ($conversationId !== null) {
             $this->privacyService->beginConversation($conversationId);
         }
-        $messages = $this->privacyService->scrubMessages($this->prependSystemMessage($messages, $adminUserId));
+        $messages = $this->privacyService->scrubMessages($this->prependSystemMessage($messages, $adminUserId, $conversationId));
         $instructedTools = [];
         $this->injectFollowUpInstructions($messages, $adminUserId, $instructedTools);
         $nudged = false;
@@ -1358,7 +1363,7 @@ class ChatService implements ChatServiceInterface
      * on the default scope or on a specific website or store view. The widget guide tells it which
      * ```mago blocks the panel can render; it is skipped when answer widgets are switched off.
      */
-    private function prependSystemMessage(array $messages, ?int $adminUserId = null): array
+    private function prependSystemMessage(array $messages, ?int $adminUserId = null, ?int $conversationId = null): array
     {
         $systemPrompt = $this->configRepository->getSystemPrompt();
         $pageContextLine = $this->pageContextHolder->get()?->toPromptLine();
@@ -1366,6 +1371,7 @@ class ChatService implements ChatServiceInterface
         $hasStoreScope = false;
         $hasWidgetGuide = false;
         $hasToolGuidance = false;
+        $hasContributions = false;
         foreach ($messages as $index => $msg) {
             if (($msg['role'] ?? '') !== 'system') {
                 continue;
@@ -1381,6 +1387,9 @@ class ChatService implements ChatServiceInterface
             if (str_contains($content, self::TOOL_GUIDANCE_MARKER)) {
                 $hasToolGuidance = true;
             }
+            if (str_contains($content, self::CONTRIBUTIONS_MARKER)) {
+                $hasContributions = true;
+            }
         }
 
         $sections = [];
@@ -1392,6 +1401,13 @@ class ChatService implements ChatServiceInterface
         }
         if (!$hasToolGuidance) {
             $sections[] = $this->getToolGuidanceSection($adminUserId);
+        }
+        // Last, so everything above stays a stable prefix for the provider's prompt cache
+        if (!$hasContributions && $adminUserId !== null) {
+            $contributions = $this->promptContributor->contribute($conversationId, $adminUserId);
+            if ($contributions !== '') {
+                $sections[] = self::CONTRIBUTIONS_MARKER . "\n" . $contributions;
+            }
         }
         $extra = implode("\n\n", array_filter($sections, static fn (string $section): bool => $section !== ''));
 
