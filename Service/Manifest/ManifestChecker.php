@@ -271,15 +271,6 @@ class ManifestChecker
                     $label . ': sort="' . $step['sort'] . '" must be a field, or field:asc or field:desc'
                 );
             }
-            // The confirmation card is made before any step runs, so it cannot name this record
-            if ($step['method'] !== 'GET' && $this->placeholders->usesSteps($step['path'])) {
-                $checks[] = ToolCheck::warning(
-                    $label . ($step['name'] === 'main' ? '' : ' step "' . $step['name'] . '"') . ': ' . $step['method']
-                    . ' ' . $step['path'] . ' writes to a record an earlier step looks up, so the admin confirms '
-                    . 'the write without seeing which record it is. Make the id a parameter of the action: the '
-                    . 'model then finds the record with a read first, and the card shows the id it writes to'
-                );
-            }
         }
 
         return $checks;
@@ -478,7 +469,10 @@ class ManifestChecker
     {
         $label = 'Action "' . $action['name'] . '"';
         $fields = $action['fields'];
-        if ($fields === []) {
+        // Without a catch-all of its own an action strips what it does not name; that default is
+        // not a rule the author wrote
+        $written = ($action['catch_all_declared'] ?? true) ? $fields : array_diff_key($fields, ['*' => true]);
+        if ($written === []) {
             return [ToolCheck::warning(
                 $label . ' classifies no field, so the model sees nothing of its result but an error. Declare '
                 . '<field name="..." class="public|tokenise|strip"/> for what it may see'
@@ -499,9 +493,10 @@ class ManifestChecker
         }
         if (($fields['*'][0] ?? null) !== PiiClass::STRIP && !$this->isPublicField($action, '*')) {
             $checks[] = ToolCheck::warning(
-                $label . ' has no <fields class="strip"/>. Without it the names of nested fields the action does '
-                . 'not classify still reach the model, and in a map keyed by data (an e-mail address, a name) '
-                . 'those names are data. Add <fields class="strip"/>'
+                $label . ' does not strip the fields it does not name (<fields class="' . ($fields['*'][0] ?? '')
+                . '"/>). Their names still reach the model, and in a map keyed by data (an e-mail address, a '
+                . 'name) those names are data. Use <fields class="strip"/>, or leave <fields> out: strip is the '
+                . 'default'
             );
         }
         if ($this->isPublicField($action, '*')) {

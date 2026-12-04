@@ -589,6 +589,12 @@ class ChatService implements ChatServiceInterface
                 continue;
             }
 
+            $changed = $this->changedSinceShown($toolCall, $adminUserId);
+            if ($changed !== null) {
+                $results[$toolCall['id']] = $changed;
+                continue;
+            }
+
             $reportStatus = $onChunk !== null && !$this->isToolCallDenied($toolCall, $adminUserId);
             if ($reportStatus) {
                 $this->reportToolStatus($onChunk, [
@@ -722,6 +728,35 @@ class ChatService implements ChatServiceInterface
         }
 
         return ['name' => $toolName, 'status' => 'done', 'duration_ms' => $elapsedMs];
+    }
+
+    /**
+     * The card showed the calls a write comes down to, and that is what the admin allowed. When the
+     * tool would now send something else (its declaration changed between the card and the
+     * confirmation), the write does not run: the refusal to record instead, or null.
+     *
+     * Compared as the stored row holds them, so with their privacy tokens on both sides.
+     *
+     * @param array<string, mixed> $toolCall
+     * @return array{error: string}|null
+     */
+    private function changedSinceShown(array $toolCall, ?int $adminUserId): ?array
+    {
+        if (!is_array($toolCall['calls'] ?? null)) {
+            return null;
+        }
+        $tool = $this->toolRegistry->getTool((string)($toolCall['name'] ?? ''), $adminUserId);
+        if ($tool === null) {
+            return null;
+        }
+        $input = is_array($toolCall['input'] ?? null) ? $toolCall['input'] : [];
+        $now = $this->describeCalls($tool, $this->inputForAction($tool, $input))['calls'] ?? [];
+        if (json_encode($now) === json_encode($toolCall['calls'])) {
+            return null;
+        }
+
+        return ['error' => 'What this action sends has changed since it was shown, so nothing was done. '
+            . 'Propose the action again, so the admin can confirm what is sent now.'];
     }
 
     /**

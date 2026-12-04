@@ -24,10 +24,10 @@ use Magento\Framework\Config\ConverterInterface;
  * @phpstan-type LinkDef array{label: string, route: string, param: string, from: string}
  * @phpstan-type ActionDef array{
  *     name: string, description: string, instructions: string, readonly: bool, readonly_declared: bool,
- *     irreversible: bool, impact: ?string, status: ?string, acl: ?string, result: ?string,
- *     params: array<string, ParamDef>,
- *     steps: list<StepDef>, fields: array<string, array{0: string, 1?: string}>, pick: list<string>,
- *     links: list<LinkDef>
+ *     irreversible: bool, irreversible_declared: bool, impact: ?string, status: ?string, acl: ?string,
+ *     result: ?string, params: array<string, ParamDef>,
+ *     steps: list<StepDef>, fields: array<string, array{0: string, 1?: string}>, catch_all_declared: bool,
+ *     pick: list<string>, links: list<LinkDef>
  * }
  * @phpstan-type ToolDef array{
  *     name: string, acl: string, module: string, title: string, description: string, instructions: string,
@@ -40,6 +40,8 @@ class Converter implements ConverterInterface
      * The name of the step an action's own method and path make up, as in {steps.main}.
      */
     public const OWN_STEP = 'main';
+
+    private const STRIP = 'strip';
 
     /**
      * @param \DOMDocument $source
@@ -130,6 +132,12 @@ class Converter implements ConverterInterface
         foreach ($this->children($node, 'fields') as $fieldsNode) {
             $fields['*'] = $this->privacyRule($fieldsNode);
         }
+        // What the manifest does not name does not reach the provider: without a catch-all of its
+        // own an action strips the rest. The declared state is kept for mago:tool:verify.
+        $declaresCatchAll = isset($fields['*']);
+        if (!$declaresCatchAll) {
+            $fields['*'] = [self::STRIP];
+        }
 
         $pick = [];
         foreach ($this->children($node, 'pick') as $pickNode) {
@@ -155,7 +163,9 @@ class Converter implements ConverterInterface
             // mago:tool:verify can report the mismatch.
             'readonly' => $this->flag($node, 'readonly') && $this->onlyReads($steps),
             'readonly_declared' => $this->flag($node, 'readonly'),
-            'irreversible' => $this->flag($node, 'irreversible'),
+            // A DELETE cannot be undone, whatever the manifest says: the admin ticks the box for it
+            'irreversible' => $this->flag($node, 'irreversible') || $this->deletes($steps),
+            'irreversible_declared' => $this->flag($node, 'irreversible'),
             'impact' => $this->optional($node, 'impact'),
             'status' => $this->optional($node, 'status'),
             'acl' => $this->optional($node, 'acl'),
@@ -163,9 +173,18 @@ class Converter implements ConverterInterface
             'params' => $params,
             'steps' => $steps,
             'fields' => $fields,
+            'catch_all_declared' => $declaresCatchAll,
             'pick' => $pick,
             'links' => $links,
         ];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $steps
+     */
+    private function deletes(array $steps): bool
+    {
+        return array_filter($steps, static fn (array $step): bool => $step['method'] === 'DELETE') !== [];
     }
 
     /**

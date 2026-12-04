@@ -18,6 +18,12 @@ class CallPreview
 {
     private const EXACT_IN_A_BROWSER = 9007199254740991;
 
+    /**
+     * A token exactly as the vault writes one. Only that is left readable in a previewed route:
+     * anything else that merely looks like a token is a value, and is encoded as the call sends it.
+     */
+    private const VAULT_TOKEN = '/^(?:mago:\/\/[a-z]+_\d+|\[[a-z]+_\d+\])$/';
+
     public function __construct(
         private readonly Placeholders $placeholders,
         private readonly ParamResolver $params,
@@ -28,9 +34,11 @@ class CallPreview
     /**
      * The calls the action comes down to, for the confirmation card: the route and the body as
      * they are sent, with the values the manifest fixes and its defaults, which the model never
-     * names. A route segment only an earlier step can tell is left standing as its placeholder;
-     * such a body field is listed under `from_steps`. What a read is filtered on is not repeated
-     * here: the card lists what the model sent next to these calls.
+     * names. A writing step takes its route and body from the parameters of the action only (a
+     * manifest that feeds one from an earlier step is not loaded), so every write is shown whole.
+     * The route of a read that an earlier step fills in is left standing as its placeholder. What
+     * a read is filtered on is not repeated here: the card lists what the model sent next to these
+     * calls.
      *
      * @param ActionDef $action
      * @param array<string, mixed> $input
@@ -38,7 +46,6 @@ class CallPreview
      *     method: string,
      *     path: string,
      *     body?: array<array-key, mixed>,
-     *     from_steps?: array<string, string>,
      *     store?: string,
      *     when?: string
      * }>
@@ -50,9 +57,14 @@ class CallPreview
             return [];
         }
         // On the stored card a personal value is still its token; shown as that, not left out
+        $readable = [];
         foreach (array_keys($action['params']) as $name) {
             if ($this->params->holdsToken($input[$name] ?? null)) {
                 $values[$name] = $input[$name];
+                if (is_string($input[$name]) && preg_match(self::VAULT_TOKEN, $input[$name]) === 1) {
+                    // In a route too: encoded, the panel could no longer put the value back
+                    $readable[rawurlencode($input[$name])] = $input[$name];
+                }
             }
         }
 
@@ -61,7 +73,10 @@ class CallPreview
         foreach ($action['steps'] as $step) {
             $call = [
                 'method' => $step['method'],
-                'path' => '/V1/' . ltrim($this->placeholders->renderParams($step['path'], $values, true), '/'),
+                'path' => '/V1/' . ltrim(
+                    strtr($this->placeholders->renderParams($step['path'], $values, true), $readable),
+                    '/'
+                ),
             ];
             if ($step['when'] !== null) {
                 if ($this->placeholders->usesSteps($step['when'])) {
@@ -73,10 +88,6 @@ class CallPreview
             if (in_array($step['method'], ['POST', 'PUT'], true)) {
                 $body = $this->legible($this->request->body($action, $step, $values, [], true));
                 $call['body'] = $step['body'] !== null && $step['body'] !== '' ? [$step['body'] => $body] : $body;
-                $fromSteps = $this->fromSteps($step, $values);
-                if ($fromSteps !== []) {
-                    $call['from_steps'] = $fromSteps;
-                }
             }
             if ($storeCode !== null) {
                 $call['store'] = $storeCode;
@@ -85,27 +96,6 @@ class CallPreview
         }
 
         return $calls;
-    }
-
-    /**
-     * The body fields only an earlier step can fill in, by name, with the expression they are made
-     * of. Kept apart from the body: a text the model sends that merely looks like a placeholder is
-     * a value in the body, and must not read as "taken from the record".
-     *
-     * @param StepDef $step
-     * @param array<string, mixed> $values
-     * @return array<string, string>
-     */
-    private function fromSteps(array $step, array $values): array
-    {
-        $fields = [];
-        foreach ($step['fields'] as $field) {
-            if ($this->placeholders->usesSteps($field['value'])) {
-                $fields[$field['name']] = $this->placeholders->renderParams($field['value'], $values);
-            }
-        }
-
-        return $fields;
     }
 
     /**

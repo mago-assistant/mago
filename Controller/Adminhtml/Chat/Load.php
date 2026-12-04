@@ -84,8 +84,35 @@ class Load extends Action implements HttpPostActionInterface
     {
         return $this->privacyService->tokenValues(implode("\n", array_merge(
             array_filter(array_column($messages, 'content'), 'is_string'),
-            $this->impactLinesOf($messages)
+            $this->impactLinesOf($messages),
+            $this->previewedCallTextsOf($messages)
         )));
+    }
+
+    /**
+     * The calls a tool previewed for its confirmation card are stored with their tokens, like the
+     * impact lines, so their values ride along too: the rebuilt card shows what is sent.
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return array<int, string>
+     */
+    private function previewedCallTextsOf(array $messages): array
+    {
+        $texts = [];
+        foreach ($messages as $message) {
+            foreach ($this->toolCallsOf($message) as $toolCall) {
+                $calls = $toolCall['calls'] ?? null;
+                if (is_array($calls)) {
+                    array_walk_recursive($calls, static function (mixed $value) use (&$texts): void {
+                        if (is_string($value)) {
+                            $texts[] = $value;
+                        }
+                    });
+                }
+            }
+        }
+
+        return $texts;
     }
 
     /**

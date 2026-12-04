@@ -15,6 +15,8 @@ use MagoAssistant\Mago\Model\Manifest\Config\Converter;
 use MagoAssistant\Mago\Model\Manifest\Config\Reader;
 use MagoAssistant\Mago\Model\Manifest\Config\SchemaLocator;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
+use MagoAssistant\Mago\Service\Manifest\LoadGuard;
+use MagoAssistant\Mago\Service\Manifest\Placeholders;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -156,6 +158,30 @@ final class ReaderTest extends TestCase
         self::assertStringContainsString('for the module "Vendor_B", but the file belongs to "Vendor_A"', $logged);
     }
 
+    /**
+     * A tool that declares what no tool may is left out and logged; the other tools of the same
+     * file are read as usual.
+     */
+    #[Test]
+    public function aToolThatCallsMagosOwnRoutesOrWritesFromAnEarlierStepIsLeftOut(): void
+    {
+        $own = '<tool name="echo" acl="V::a" module="Vendor_A" description="d">'
+            . '<action name="talk" description="d" method="POST" path="mago/chat"/></tool>';
+        $fed = '<tool name="closer" acl="V::a" module="Vendor_A" description="d"><action name="close" description="d">'
+            . '<step name="find" method="GET" path="rma/search"/>'
+            . '<step name="save" method="PUT" path="rma/{steps.find.entity_id}"/></action></tool>';
+
+        $tools = $this->read(['a/etc/mago_tools.xml' => $this->manifest($this->tool('alpha', 'A') . $own . $fed)]);
+
+        self::assertSame(['alpha'], array_keys($tools));
+        $logged = implode("\n", $this->logger->getMessages());
+        self::assertCount(2, $this->logger->getMessages());
+        self::assertStringContainsString('declares the tool "echo", which is left out', $logged);
+        self::assertStringContainsString('calls a route of Mago itself (mago/chat)', $logged);
+        self::assertStringContainsString('declares the tool "closer", which is left out', $logged);
+        self::assertStringContainsString('a value an earlier step looks up', $logged);
+    }
+
     private function tool(string $name, string $module): string
     {
         return sprintf(self::TOOL, $name, $module, 'GET');
@@ -189,7 +215,8 @@ final class ReaderTest extends TestCase
             $schemaLocator,
             $validation,
             new ErrorReporter(new ErrorLogger($this->logger, new Json()), new PiiHeuristic()),
-            $registrar
+            $registrar,
+            new LoadGuard(new Placeholders())
         ))->read();
     }
 }

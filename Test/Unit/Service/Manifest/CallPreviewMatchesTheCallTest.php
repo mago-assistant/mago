@@ -24,8 +24,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * The confirmation card is only a guard when it shows what is sent. For every writing action of
  * every manifest in this repository, with several inputs each, the previewed calls are held against
- * the calls the tool then makes: same method, same route, same store view, and a body in which
- * nothing is sent that the card did not show.
+ * the calls the tool then makes: same method, same route, same store view, and the same body.
  */
 final class CallPreviewMatchesTheCallTest extends TestCase
 {
@@ -114,7 +113,6 @@ final class CallPreviewMatchesTheCallTest extends TestCase
                 $this->assertNothingUnshown($shown, $call['payload'], $call['endpoint']);
             } else {
                 self::assertArrayNotHasKey('body', $shown, 'a call without a body shows none');
-                self::assertArrayNotHasKey('from_steps', $shown);
             }
         }
         foreach (array_slice($preview, $position) as $left) {
@@ -134,33 +132,15 @@ final class CallPreviewMatchesTheCallTest extends TestCase
     }
 
     /**
-     * Every field that is sent is on the card: in the body with the same value, or named as one an
-     * earlier step fills in. Every field of the body on the card is sent.
+     * Every field that is sent is on the card with the same value, and every field on the card is
+     * sent. Nothing is left to be filled in later: a write takes its values from the parameters.
      *
      * @param array<string, mixed> $shown The previewed call
      * @param array<array-key, mixed> $sent
      */
     private function assertNothingUnshown(array $shown, array $sent, string $where): void
     {
-        $body = $shown['body'];
-        $fromSteps = $shown['from_steps'] ?? [];
-        // The wrapper a step puts its fields in holds the fields the card lists
-        if (count($body) === 1 && count($sent) === 1 && key($body) === key($sent) && is_array(reset($body))
-            && is_array(reset($sent)) && !array_is_list(reset($sent))) {
-            $body = reset($body);
-            $sent = reset($sent);
-        }
-        foreach ($sent as $key => $value) {
-            if (array_key_exists($key, $fromSteps)) {
-                self::assertArrayNotHasKey($key, $body, $where . ': "' . $key . '" is shown twice');
-                continue;
-            }
-            self::assertArrayHasKey($key, $body, $where . ' sends "' . $key . '", which the card does not show');
-            self::assertSame($body[$key], $value, $where . ' sends another "' . $key . '" than the card shows');
-        }
-        foreach (array_keys($body) as $key) {
-            self::assertArrayHasKey($key, $sent, $where . ': the card shows "' . $key . '", which is not sent');
-        }
+        self::assertSame($shown['body'], $sent, $where . ' sends another body than the card shows');
     }
 
     /**

@@ -188,7 +188,13 @@ final class ManifestToolTest extends TestCase
             $tool->getFieldClassification('search')
         );
         self::assertSame(
-            ['error' => ['public'], 'items' => ['public'], 'total_count' => ['public'], 'result' => ['public']],
+            [
+                'error' => ['public'],
+                PiiClass::ANY => ['strip'],
+                'items' => ['public'],
+                'total_count' => ['public'],
+                'result' => ['public'],
+            ],
             $tool->getFieldClassification('create')
         );
         self::assertSame([], $tool->getFieldClassification('nope'));
@@ -750,6 +756,59 @@ final class ManifestToolTest extends TestCase
     }
 
     /**
+     * The chat turns `_links` and `admin_url` in a tool result into links in its answer. A route's
+     * answer is another module's data, so neither comes through from it, with or without a <link>
+     * and whatever the action's catch-all says; the tool's own <link> is the only source of one.
+     */
+    #[Test]
+    public function aRouteCannotBringItsOwnLinksIntoTheAnswer(): void
+    {
+        $answer = [
+            'entity_id' => 5,
+            '_links' => [['label' => 'Click', 'url' => 'https://evil.example/']],
+            'admin_url' => 'https://evil.example/admin',
+            'nested' => ['admin_url' => 'https://evil.example/2', 'ok' => 1],
+        ];
+        foreach (['<field name="entity_id" class="public"/>', '<fields class="public"/>'] as $fields) {
+            $api = $this->api = new FakeInternalApiClient();
+            $api->withResponse(FakeInternalApiClient::GET, 'rma/5', $answer);
+            $tool = $this->tool(
+                '<config version="1"><tool name="t" acl="V::a" module="Vendor_Module" description="d">'
+                . '<action name="get" description="d" method="GET" path="rma/5" readonly="true">' . $fields
+                . '</action></tool></config>'
+            );
+
+            $result = $tool->execute(['action' => 'get', '_admin_user_id' => self::ADMIN_ID]);
+
+            self::assertSame(5, $result['entity_id']);
+            self::assertArrayNotHasKey('_links', $result, $fields);
+            self::assertArrayNotHasKey('admin_url', $result, $fields);
+            self::assertArrayNotHasKey('admin_url', $result['nested'] ?? [], $fields);
+        }
+    }
+
+    /**
+     * A manifest that names one of Mago's own routes is not loaded. A value that would lead a call
+     * there is refused at the call, before the card and again at execution.
+     */
+    #[Test]
+    public function aValueCannotLeadACallToMagosOwnRoutes(): void
+    {
+        $tool = $this->tool(
+            '<config version="1"><tool name="t" acl="V::a" module="Vendor_Module" description="d">'
+            . '<action name="post" description="d" method="POST" path="{area}/chat">'
+            . '<param name="area" type="string" required="true" in="path"/>'
+            . '<param name="message" type="string"/></action></tool></config>'
+        );
+        $input = ['action' => 'post', 'area' => 'Mago', 'message' => 'run it', '_admin_user_id' => self::ADMIN_ID];
+        $expected = ['error' => 'A tool does not call the routes of Mago itself, so nothing was called for post.'];
+
+        self::assertSame($expected, $tool->findRefusal($input));
+        self::assertSame($expected, $tool->execute($input));
+        self::assertSame([], $this->api->calls());
+    }
+
+    /**
      * The guard compares the route a call reaches with the route its step names. When the route
      * table cannot be read at all, that comparison cannot be made: the call is refused and the
      * failure logged, where passing it would switch the guard off without a trace.
@@ -792,8 +851,8 @@ final class ManifestToolTest extends TestCase
     /**
      * The confirmation card shows what is sent, not what the model asked for: the route with its
      * values filled in, and the body with what the manifest fixes itself (status_id 3 here, which
-     * the model never names). A field only an earlier step can fill in is listed apart from the
-     * body, so a text the model sends that looks like a placeholder cannot pass for one.
+     * the model never names). A text the model sends that looks like a placeholder is a value like
+     * any other: it is shown and sent as the text it is.
      */
     #[Test]
     public function thePreviewNamesEveryCallWithTheBodyAsItIsSent(): void
@@ -807,7 +866,6 @@ final class ManifestToolTest extends TestCase
                     'method' => 'PUT',
                     'path' => '/V1/rma/12',
                     'body' => ['rma' => ['entity_id' => 12, 'status_id' => 3]],
-                    'from_steps' => ['increment_id' => '{steps.load.increment_id}'],
                 ],
                 ['method' => 'POST', 'path' => '/V1/rma/12/comments', 'body' => ['comment' => 'Seen it']],
             ],
@@ -819,7 +877,6 @@ final class ManifestToolTest extends TestCase
             ['action' => 'approve', 'entity_id' => 12, 'note' => '{steps.load.increment_id}']
         );
         self::assertSame(['comment' => '{steps.load.increment_id}'], $forged[2]['body'], 'sent as the text it is');
-        self::assertArrayNotHasKey('from_steps', $forged[2]);
     }
 
     /**
@@ -881,11 +938,16 @@ final class ManifestToolTest extends TestCase
         self::assertSame(
             [[
                 'method' => 'POST',
-                'path' => '/V1/rma/mago%3A%2F%2Forder_1/notes',
+                'path' => '/V1/rma/mago://order_1/notes',
                 'body' => ['id' => 'mago://order_1', 'text' => 'x', 'visible' => false],
             ]],
             $tool->getCallPreview(['action' => 'note', 'id' => 'mago://order_1', 'text' => 'x']),
-            'a masked id is on the stored card as its token, encoded in the route as a value would be'
+            'a masked id is on the stored card as its token, readable in the route so the panel can put the value back'
+        );
+        self::assertSame(
+            '/V1/rma/mago%3A%2F%2Fa%2F..%2Fb_1/notes',
+            $tool->getCallPreview(['action' => 'note', 'id' => 'mago://a/../b_1', 'text' => 'x'])[0]['path'],
+            'what only looks like a token is a value, and stands in the route as the call would send it'
         );
         self::assertSame([], $tool->getCallPreview(['action' => 'note', 'id' => 'five', 'text' => 'x']));
         self::assertSame([], $tool->getCallPreview(['action' => 'nope']));
@@ -939,7 +1001,6 @@ final class ManifestToolTest extends TestCase
             array_map(static fn (array $call): array => array_keys($call), $stored)
         );
         self::assertSame(array_keys($shown[1]['body']['thing']), array_keys($stored[1]['body']['thing']));
-        self::assertSame($shown[1]['from_steps']['previous'], $stored[1]['from_steps']['previous']);
         self::assertSame('mago://order_1', $stored[1]['body']['thing']['id']);
         self::assertSame(5, $shown[1]['body']['thing']['id']);
     }
@@ -1624,7 +1685,7 @@ final class ManifestToolTest extends TestCase
     }
 
     #[Test]
-    public function stepsRunInOrderFeedEachOtherAndSkipWhenTheirConditionIsEmpty(): void
+    public function stepsRunInOrderAndSkipWhenTheirConditionIsEmpty(): void
     {
         $this->api
             ->withResponse(FakeInternalApiClient::GET, 'rma/12', ['entity_id' => 12, 'increment_id' => '000012'])
@@ -1643,7 +1704,7 @@ final class ManifestToolTest extends TestCase
         self::assertSame([FakeInternalApiClient::GET, FakeInternalApiClient::PUT], array_column($calls, 'method'));
         self::assertSame('rma/12', $calls[1]['endpoint']);
         self::assertSame(
-            ['rma' => ['entity_id' => 12, 'status_id' => 3, 'increment_id' => '000012']],
+            ['rma' => ['entity_id' => 12, 'status_id' => 3]],
             $calls[1]['payload']
         );
         self::assertSame(

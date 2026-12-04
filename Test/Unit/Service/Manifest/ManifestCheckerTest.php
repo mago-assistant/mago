@@ -113,43 +113,6 @@ final class ManifestCheckerTest extends TestCase
     }
 
     /**
-     * The card is made before any step runs. A write whose route an earlier step fills in is
-     * confirmed without the admin seeing which record it goes to, so the author is told to make
-     * the id a parameter. A read on such a route, and a write with the id as a parameter, are fine.
-     */
-    #[Test]
-    public function aWriteToARecordAnEarlierStepLooksUpIsWarnedAbout(): void
-    {
-        $this->routes['GET rma/search'] = $this->route('/V1/rma/search', 'getList', ['MageOS_RMA::rma']);
-        $this->routes['GET rma/1/items'] = $this->route('/V1/rma/:id/items', 'getList', ['MageOS_RMA::rma']);
-        $this->routes['PUT rma/1'] = $this->route('/V1/rma/:entityId', 'save', ['MageOS_RMA::rma']);
-        $tool = $this->tool(
-            self::TOOL
-            . '<action name="close" description="d">' . self::ID
-            . '<step name="find" method="GET" path="rma/search"/>'
-            . '<step name="items" method="GET" path="rma/{steps.find.entity_id}/items"/>'
-            . '<step name="save" method="PUT" path="rma/{steps.find.entity_id}"/>'
-            . '</action>'
-            . '<action name="save" description="d" method="PUT" path="rma/{entity_id}">' . self::ID
-            . '<param name="entity_id" type="integer" required="true" in="path"/></action>'
-            . self::END
-        );
-
-        $warnings = array_values(array_filter(
-            $this->messages($this->checker()->check($tool, []), CheckStatus::Warning),
-            static fn (string $warning): bool => str_contains($warning, 'an earlier step looks up')
-        ));
-
-        self::assertSame(
-            ['Action "close" step "save": PUT rma/{steps.find.entity_id} writes to a record an earlier step looks '
-                . 'up, so the admin confirms the write without seeing which record it is. Make the id a parameter '
-                . 'of the action: the model then finds the record with a read first, and the card shows the id it '
-                . 'writes to'],
-            $warnings
-        );
-    }
-
-    /**
      * A write on an anonymous route has no permission check of its own; the manifest's resource is
      * all that stands in front of it, and the author should know.
      */
@@ -470,8 +433,12 @@ final class ManifestCheckerTest extends TestCase
         self::assertContains('PUT rma/1/reject', $this->resolved, 'every word of the enum is its own route');
     }
 
+    /**
+     * An action without a catch-all of its own strips what it does not name, so leaving <fields>
+     * out is nothing to warn about.
+     */
     #[Test]
-    public function aStoreParameterThatIsNoTextAndAnActionWithoutACatchAllAreReported(): void
+    public function aStoreParameterThatIsNoTextIsReportedAndAMissingCatchAllIsNot(): void
     {
         $tool = $this->tool(
             self::TOOL . '<action name="list" description="d" method="GET" path="rma/search">'
@@ -492,12 +459,7 @@ final class ManifestCheckerTest extends TestCase
             ],
             $this->messages($checks, CheckStatus::Failure)
         );
-        self::assertSame(
-            ['Action "list" has no <fields class="strip"/>. Without it the names of nested fields the action does '
-                . 'not classify still reach the model, and in a map keyed by data (an e-mail address, a name) those '
-                . 'names are data. Add <fields class="strip"/>'],
-            $this->messages($checks, CheckStatus::Warning)
-        );
+        self::assertSame([], $this->messages($checks, CheckStatus::Warning));
     }
 
     #[Test]
@@ -557,7 +519,7 @@ final class ManifestCheckerTest extends TestCase
         );
         self::assertStringContainsString('parameter "parts" is a list and cannot be one segment of a path', $failures);
         self::assertStringContainsString(
-            'has no <fields class="strip"/>',
+            'does not strip the fields it does not name (<fields class="tokenise"/>)',
             implode("\n", $this->messages($checks, CheckStatus::Warning))
         );
     }

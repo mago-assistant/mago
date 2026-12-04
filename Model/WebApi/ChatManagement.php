@@ -201,7 +201,18 @@ class ChatManagement implements ChatManagementInterface
             return $toolCall;
         }
 
-        $toolCall['calls'] = $this->privacyService->rehydrateArguments($toolCall['calls']);
+        $calls = [];
+        foreach ($toolCall['calls'] as $call) {
+            if (is_array($call) && is_string($call['path'] ?? null)) {
+                // In the route a value stands encoded, as the call sends it
+                $call['path'] = strtr($call['path'], array_map(
+                    'rawurlencode',
+                    $this->privacyService->tokenValues($call['path'])
+                ));
+            }
+            $calls[] = $call;
+        }
+        $toolCall['calls'] = $this->privacyService->rehydrateArguments($calls);
 
         return $toolCall;
     }

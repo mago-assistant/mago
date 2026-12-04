@@ -1378,10 +1378,9 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
     // and the condition it runs on, so none of those can be mistaken for a field of the body. The
     // rows under it are the body. A body wrapped in one object lists that object's fields, with
     // the wrapper named in the heading; anything nested deeper, and a body that is a list, is shown
-    // as JSON. A field that an earlier call fills in is not a value yet: it is listed with the
-    // expression it is made of and a note, in plain text, where a value is a chip.
-    // calls: [{method, path, body, from_steps, store, when}]
-    // labels: {sends, wrapped, store, onlyIf, fromStep}
+    // as JSON.
+    // calls: [{method, path, body, store, when}]
+    // labels: {sends, wrapped, store, onlyIf}
     function paramsFromCalls(calls, labels) {
         var L = labels || {};
         var out = calls && calls.length ? [{section: L.sends || 'Sent'}] : [];
@@ -1404,9 +1403,6 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
             } else {
                 out = out.concat(paramsFromInput(isWrapped ? inner : body));
             }
-            Object.keys(call.from_steps || {}).forEach(function (k) {
-                out.push({key: k, value: String(call.from_steps[k]), mono: false, muted: '(' + (L.fromStep || 'filled in by an earlier call') + ')'});
-            });
         });
         return out;
     }

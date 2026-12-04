@@ -13,6 +13,7 @@ use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Api\InProcess\RouteResolver;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Manifest\CallPreview;
+use MagoAssistant\Mago\Service\Manifest\LoadGuard;
 use MagoAssistant\Mago\Service\Manifest\ManifestTool;
 use MagoAssistant\Mago\Service\Manifest\ParamResolver;
 use MagoAssistant\Mago\Service\Manifest\Placeholders;
@@ -54,7 +55,7 @@ final class ManifestToolBuilder
             $adminUrl,
             $moduleManager,
             $params,
-            new RouteGuard($routes, $placeholders, $params, $errorReporter),
+            new RouteGuard($routes, $placeholders, $params, $errorReporter, new LoadGuard($placeholders)),
             $request,
             new CallPreview($placeholders, $params, $request)
         );

@@ -14,21 +14,26 @@ use Magento\Framework\Config\Reader\Filesystem;
 use Magento\Framework\Config\ValidationStateInterface;
 use Magento\Framework\Exception\LocalizedException;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
+use MagoAssistant\Mago\Service\Manifest\LoadGuard;
 
 /**
  * Reads every module's etc/mago_tools.xml into the tools they declare.
  *
  * A manifest is written by another party and is never read by setup:upgrade or setup:di:compile,
- * so a mistake in one first shows at runtime. Three things follow from that:
+ * so a mistake in one first shows at runtime. Four things follow from that:
  *
  * - Each file is validated against etc/mago_tools.xsd on its own, in every mode. Magento only
  *   validates configuration in developer mode, and what the runtime relies on (tool and parameter
  *   names, methods, a resource on every tool) is exactly what the schema guarantees.
  * - A file that does not validate is logged under ManifestTools and left out; the other modules'
  *   tools are read as usual.
+ * - A tool that declares what no tool may (a call to Mago's own routes, a write whose record an
+ *   earlier step looks up) is logged and left out, by the rules of LoadGuard.
  * - Files are not merged. A tool belongs to the module that declares it first: a later file that
  *   declares a tool of the same name is logged and that tool left out, so one module cannot change
  *   another module's tool, its resource or its routes.
+ *
+ * @phpstan-import-type ToolDef from Converter
  */
 class Reader extends Filesystem
 {
@@ -48,6 +53,7 @@ class Reader extends Filesystem
         ValidationStateInterface $validationState,
         private readonly ErrorReporter $errorReporter,
         private readonly ComponentRegistrarInterface $componentRegistrar,
+        private readonly LoadGuard $loadGuard,
         string $fileName = self::FILE_NAME,
         array $idAttributes = [],
         string $domDocumentClass = Dom::class,
@@ -113,6 +119,16 @@ class Reader extends Filesystem
                     )));
                     continue;
                 }
+                $refusal = $this->loadGuard->refusal($tool);
+                if ($refusal !== null) {
+                    $this->report(new LocalizedException(__(
+                        'The manifest "%1" declares the tool "%2", which is left out: %3.',
+                        (string)$file,
+                        $name,
+                        $refusal
+                    )));
+                    continue;
+                }
                 if (isset($tools[$name])) {
                     $this->report(new LocalizedException(__(
                         'The manifest "%1" declares the tool "%2", which "%3" already declares. A tool belongs '
@@ -134,7 +150,7 @@ class Reader extends Filesystem
     /**
      * The tools one file declares, after validating it against the schema.
      *
-     * @return array<string, array<string, mixed>>
+     * @return array<string, ToolDef>
      * @throws LocalizedException When the file is not well-formed or does not follow the schema
      */
     private function toolsOf(string $content): array

@@ -31,7 +31,6 @@
             <step name="save" method="PUT" path="rma/{entity_id}" body="rma">
                 <field name="entity_id" value="{entity_id}" as="int"/>
                 <field name="status_id" value="3" as="int"/>
-                <field name="increment_id" value="{steps.load.increment_id}" as="string"/>
             </step>
             <step name="comment" method="POST" path="rma/{entity_id}/comments" when="{note}">
                 <field name="comment" value="{note}"/>

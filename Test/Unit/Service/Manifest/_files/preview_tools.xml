@@ -4,7 +4,7 @@
  * Copyright © Mago Assistant
  *
  * Every way a write can differ from what the model sent: a text in the route, a store view, a
- * wrapped body, fixed values, casts, defaults, and steps that feed or gate later ones.
+ * wrapped body, fixed values, casts, defaults, and steps that gate later ones.
  */
 -->
 <config version="1">
@@ -32,14 +32,13 @@
                 <field name="source" value="mago"/>
                 <field name="amount" value="{amount}" as="string"/>
                 <field name="labels" value="{labels}" as="list"/>
-                <field name="previous" value="{steps.load.status}"/>
-                <field name="title" value="Thing {id} of {steps.load.increment_id}"/>
+                <field name="title" value="Thing {id} of {name}"/>
             </step>
             <step name="log" method="POST" path="things/{id}/log" when="{reason}">
                 <field name="reason" value="{reason}"/>
             </step>
             <step name="notify" method="POST" path="things/{id}/notify" when="{steps.load.notify}">
-                <field name="to" value="{steps.load.email}"/>
+                <field name="reason" value="{reason}"/>
             </step>
             <step name="unlock" method="DELETE" path="things/{id}/lock"/>
         </action>

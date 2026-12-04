@@ -1015,6 +1015,11 @@ define([
                             return vaultTokens.replaceTokens(line, tokens);
                         });
                     }
+                    // The same goes for the calls a tool previewed: stored with their tokens,
+                    // shown with the values that are sent.
+                    if (t.calls && t.calls.length) {
+                        t.calls = previewedCallsWithValues(t.calls, tokens);
+                    }
                     return t;
                 });
                 if (m.role === 'assistant' && tools.length) {
@@ -1672,6 +1677,34 @@ define([
 
     // Stored tool calls come back as a JSON string from the database and as an array from the
     // stream, and a half-written row can hold neither.
+    // A value in a route is sent percent-encoded, as PHP's rawurlencode writes it; everywhere else
+    // in a previewed call it is sent as it is. Every string of the call is text on the card.
+    function previewedCallsWithValues(calls, tokens) {
+        var encoded = {};
+        Object.keys(tokens || {}).forEach(function(token) {
+            encoded[token] = encodeURIComponent(String(tokens[token])).replace(/[!'()*]/g, function(c) {
+                return '%' + c.charCodeAt(0).toString(16).toUpperCase();
+            });
+        });
+        function withValues(value, map) {
+            if (typeof value === 'string') return vaultTokens.replaceTokens(value, map);
+            if (Array.isArray(value)) return value.map(function(item) { return withValues(item, map); });
+            if (value !== null && typeof value === 'object') {
+                var out = {};
+                Object.keys(value).forEach(function(key) { out[key] = withValues(value[key], map); });
+                return out;
+            }
+            return value;
+        }
+        return calls.map(function(call) {
+            var shown = withValues(call, tokens);
+            if (call && typeof call.path === 'string') {
+                shown.path = vaultTokens.replaceTokens(call.path, encoded);
+            }
+            return shown;
+        });
+    }
+
     function parseToolCalls(m) {
         if (!m || !m.tool_calls) return [];
         try {
@@ -2098,8 +2131,7 @@ define([
                 sends: t('Sent'),
                 wrapped: t('fields of'),
                 store: t('store view'),
-                onlyIf: t('only if'),
-                fromStep: t('filled in by an earlier call')
+                onlyIf: t('only if')
             }));
         }
 

@@ -31,7 +31,7 @@ class StepRequest
      * @param StepDef $step
      * @param array<string, mixed> $values
      * @param array<string, array<array-key, mixed>> $steps
-     * @param bool $preview Before any step ran: a field read from a step is left to fromSteps()
+     * @param bool $preview For the card: a value that is still a privacy token is shown as that
      * @return array<string, mixed>
      */
     public function body(array $action, array $step, array $values, array $steps, bool $preview = false): array
@@ -39,9 +39,6 @@ class StepRequest
         if ($step['fields'] !== []) {
             $body = [];
             foreach ($step['fields'] as $field) {
-                if ($preview && $this->placeholders->usesSteps($field['value'])) {
-                    continue;
-                }
                 $value = $this->placeholders->value($field['value'], $values, $steps)
                     ?? $this->placeholders->render($field['value'], $values, $steps);
                 if ($value === '') {

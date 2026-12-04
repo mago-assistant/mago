@@ -99,6 +99,36 @@ final class LoadTest extends TestCase
     }
 
     /**
+     * The calls a tool previewed for its card are stored with their tokens too. A value that is
+     * only in the route or the body of such a call has to reach the panel, or the rebuilt card
+     * shows a token where the admin has to see what is sent.
+     */
+    #[Test]
+    public function itSendsTheValueOfATokenThatOnlyOccursInStoredPreviewedCalls(): void
+    {
+        $vault = new ConversationVault();
+        $order = $vault->tokenise('000000549', 'order');
+        $email = $vault->tokenise('jan@example.com', 'email');
+
+        $this->loadMessages($vault, [[
+            'role' => 'assistant',
+            'content' => '',
+            'tool_calls' => (new Json())->serialize([[
+                'id' => 'call_1',
+                'name' => 'rma',
+                'input' => ['action' => 'add_comment'],
+                'calls' => [[
+                    'method' => 'POST',
+                    'path' => '/V1/rma/' . $order . '/comments',
+                    'body' => ['comment' => ['to' => $email]],
+                ]],
+            ]]),
+        ]]);
+
+        self::assertSame([$order => '000000549', $email => 'jan@example.com'], $this->response['tokens']);
+    }
+
+    /**
      * @param list<string> $contents
      */
     private function load(ConversationVault $vault, array $contents): void

@@ -169,7 +169,6 @@ final class ConverterTest extends TestCase
         self::assertSame([
             ['name' => 'entity_id', 'value' => '{entity_id}', 'as' => 'int'],
             ['name' => 'status_id', 'value' => '3', 'as' => 'int'],
-            ['name' => 'increment_id', 'value' => '{steps.load.increment_id}', 'as' => 'string'],
         ], $publish['steps'][1]['fields']);
         self::assertSame('rma', $publish['steps'][1]['body']);
         self::assertSame('{note}', $publish['steps'][2]['when']);
@@ -233,5 +232,38 @@ final class ConverterTest extends TestCase
         self::assertFalse($action['readonly']);
         self::assertSame('status', $action['params']['status']['criteria'], 'filters on its own name');
         self::assertSame(['0', '1', '2'], $action['params']['flags']['enum'], '"0" is a value');
+    }
+
+    /**
+     * Two things a manifest cannot get wrong by leaving them out: a DELETE asks for the tick of an
+     * irreversible write, and what an action does not name is stripped.
+     */
+    #[Test]
+    public function aDeleteIsIrreversibleAndUnnamedFieldsAreStrippedWhateverTheManifestLeavesOut(): void
+    {
+        $document = new \DOMDocument();
+        $document->loadXML(
+            '<config version="1"><tool name="t" acl="V::a" module="Vendor_Module" description="d">'
+            . '<action name="drop" description="d" method="DELETE" path="rma/{id}">'
+            . '<param name="id" type="integer" required="true" in="path"/></action>'
+            . '<action name="wipe" description="d">'
+            . '<step name="save" method="PUT" path="rma/5"/><step name="gone" method="DELETE" path="rma/5/lock"/>'
+            . '<field name="id" class="public"/></action>'
+            . '<action name="save" description="d" method="PUT" path="rma/5">'
+            . '<field name="id" class="public"/><fields class="tokenise" token="text"/></action>'
+            . '</tool></config>'
+        );
+        $actions = (new Converter())->convert($document)['t']['actions'];
+
+        self::assertTrue($actions['drop']['irreversible']);
+        self::assertFalse($actions['drop']['irreversible_declared']);
+        self::assertTrue($actions['wipe']['irreversible'], 'one DELETE among the steps is enough');
+        self::assertFalse($actions['save']['irreversible']);
+
+        self::assertSame(['*' => ['strip']], $actions['drop']['fields']);
+        self::assertFalse($actions['drop']['catch_all_declared']);
+        self::assertSame(['id' => ['public'], '*' => ['strip']], $actions['wipe']['fields']);
+        self::assertSame(['id' => ['public'], '*' => ['tokenise', 'text']], $actions['save']['fields']);
+        self::assertTrue($actions['save']['catch_all_declared']);
     }
 }

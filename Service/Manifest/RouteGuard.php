@@ -23,6 +23,9 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
  * route. A parameter with an enum is exempt, since its values are the manifest's own
  * (rma/{id}/{transition} with transition one of approve, reject).
  *
+ * A value that would lead the call to one of Mago's own routes is refused outright; a manifest that
+ * names one is not loaded at all (LoadGuard).
+ *
  * A route that does not exist is left to the call, which answers with that. A lookup that fails
  * for any other reason is not: the route is then unknown, so the call is refused and the failure
  * logged, instead of the check quietly passing.
@@ -35,6 +38,7 @@ class RouteGuard
     private const ROUTE_PROBE = '0';
     private const OTHER_ROUTE = 'A value is the name of another route, so nothing was called. Use the id or code '
         . 'of a record for ';
+    private const OWN_ROUTE = 'A tool does not call the routes of Mago itself, so nothing was called for ';
     private const UNCHECKED = 'The route could not be checked, so nothing was called for ';
     private const SEARCH_CRITERIA = SearchCriteriaInterface::class;
     private const LOG_CONTEXT = 'Manifest Route Guard';
@@ -51,7 +55,8 @@ class RouteGuard
         private readonly RouteResolver $routeResolver,
         private readonly Placeholders $placeholders,
         private readonly ParamResolver $params,
-        private readonly ErrorReporter $errorReporter
+        private readonly ErrorReporter $errorReporter,
+        private readonly LoadGuard $loadGuard
     ) {
     }
 
@@ -94,6 +99,9 @@ class RouteGuard
      */
     public function refusalAt(array $action, array $step, string $path, array $values, array $steps): ?string
     {
+        if ($this->loadGuard->isOwnRoute($path)) {
+            return self::OWN_ROUTE . $action['name'] . '.';
+        }
         $free = array_filter(
             $this->placeholders->names($step['path']),
             static fn (string $name): bool => ($action['params'][$name]['enum'] ?? []) === []

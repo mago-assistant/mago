@@ -250,12 +250,12 @@ calls of its own (it adds fixed values, defaults, or wraps the fields) says so b
 `MagoAssistant\Mago\Api\Tool\CallPreviewToolInterface`:
 
 - `getCallPreview(array $input): array` returns the calls the input leads to, in order, without
-  making any: per call `method` and `path`, and where they apply `body`, `from_steps` (body fields
-  an earlier call fills in, by name, with the expression each is made of), `store` and `when`.
+  making any: per call `method` and `path`, and where they apply `body`, `store` and `when`.
 
 `ChatService` puts them on the confirm event as `calls`, built from the input with its real values,
 and on the stored tool call, built from the input with its privacy tokens. The panel lists them
-below the input; they never reach the model. Tools from a manifest implement it.
+below the input; they never reach the model. On confirmation the preview is made again and has to
+equal the stored one, or the write is refused. Tools from a manifest implement it.
 
 #### `AdminDescribedToolInterface`
 
@@ -690,8 +690,8 @@ Third-party modules (hosting providers, PSPs, marketplace integrations) can regi
 A module that already has a REST API needs no PHP for that: it declares its tools in `etc/mago_tools.xml`, and Mago
 builds a `ManifestTool` per declaration that calls the module's `webapi.xml` routes through the internal API client.
 The parts a review of what the model can reach has to read are classes of their own in `Service/Manifest`:
-`ParamResolver` (what the model sent, held against the declared type, enum and items), `RouteGuard` (a value may
-not move a call to another route), `StepRequest` (the body and store view of a call) and `CallPreview` (the calls
+`LoadGuard` (what no manifest may declare), `ParamResolver` (what the model sent, held against the declared type,
+enum and items), `RouteGuard` (a value may not move a call to another route), `StepRequest` (the body and store view of a call) and `CallPreview` (the calls
 shown on the confirmation card, built from the same `ParamResolver` and `StepRequest` as the calls themselves).
 The module keeps no dependency on Mago, so it installs on stores without it; see [manifest-tools.md](manifest-tools.md).
 `ToolRegistry` takes these from `ToolProviderInterface` implementations after the tools `di.xml` lists, and a provided

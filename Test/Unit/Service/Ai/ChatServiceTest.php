@@ -406,6 +406,36 @@ final class ChatServiceTest extends TestCase
         );
     }
 
+    /**
+     * The admin allowed what the card showed. When the tool would now send something else (its
+     * declaration changed in between), the confirmed write does not run; unchanged, it does.
+     */
+    #[Test]
+    public function aConfirmedWriteDoesNotRunWhenWhatItSendsChangedSinceTheCard(): void
+    {
+        $this->grants = ['notes' => 'write'];
+        $service = $this->buildChatService([new FakeCallPreviewTool('notes')]);
+        $shown = [['method' => 'POST', 'path' => '/V1/notes', 'body' => ['note' => 'Hello', 'status' => 'open']]];
+        $otherBody = ['body' => ['note' => 'Hello', 'status' => 'closed']] + $shown[0];
+        $call = ['name' => 'notes', 'input' => ['note' => 'Hello']];
+
+        $results = $service->executeConfirmedTools([
+            ['id' => 'same'] + $call + ['calls' => $shown],
+            ['id' => 'other_body'] + $call + ['calls' => [$otherBody]],
+            ['id' => 'other_route'] + $call + ['calls' => [['path' => '/V1/notes/5'] + $shown[0]]],
+            ['id' => 'extra_call'] + $call + ['calls' => [$shown[0], $shown[0]]],
+        ], self::ADMIN_ID);
+
+        self::assertSame(['success' => true], $results['same']);
+        foreach (['other_body', 'other_route', 'extra_call'] as $id) {
+            self::assertStringContainsString(
+                'What this action sends has changed since it was shown',
+                (string)($results[$id]['error'] ?? ''),
+                $id
+            );
+        }
+    }
+
     #[Test]
     public function confirmationFlagsAWriteCarryingAMaskedPersonalValue(): void
     {

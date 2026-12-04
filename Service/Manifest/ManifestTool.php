@@ -49,6 +49,8 @@ class ManifestTool implements
     private const ERROR_KEY = 'error';
     private const DIRECTIVE_KEY = 'client_directive';
     private const RESULT_KEY = 'result';
+    private const LINKS_KEY = '_links';
+    private const ADMIN_URL_KEY = 'admin_url';
     private const NO_MESSAGE = 'The call failed without saying why, at step ';
 
     /**
@@ -648,8 +650,10 @@ class ManifestTool implements
      */
     private function reservedKeys(array $action): array
     {
-        // A client_directive is carried to the admin's browser unfiltered; only a tool may send one
-        $reserved = [self::ERROR_KEY, self::DIRECTIVE_KEY];
+        // A client_directive is carried to the admin's browser unfiltered; only a tool may send one.
+        // The chat turns _links and admin_url into links in its answer, so those are this tool's
+        // to add (from a <link>) and never a route's to bring along.
+        $reserved = [self::ERROR_KEY, self::DIRECTIVE_KEY, self::LINKS_KEY, self::ADMIN_URL_KEY];
         if ($this->isPublicField($action, PiiClass::ANY)) {
             return $reserved;
         }

@@ -276,11 +276,16 @@ final class ChatManagementTest extends TestCase
     public function getConversationRehydratesTheStoredCallsOfAPendingProposal(): void
     {
         $token = $this->vault->tokenise('jan@example.com', 'email');
+        $code = $this->vault->tokenise('a b/c', 'order');
         $this->repository->addMessage($this->conversationId, 'assistant', '', [[
             'id' => 'call_5',
             'name' => 'notes',
             'input' => ['action' => 'add', 'to' => $token],
-            'calls' => [['method' => 'POST', 'path' => '/V1/notes', 'body' => ['note' => ['to' => $token]]]],
+            'calls' => [[
+                'method' => 'POST',
+                'path' => '/V1/notes/' . $code . '/items',
+                'body' => ['note' => ['to' => $token, 'code' => $code]],
+            ]],
         ]], true);
 
         $toolCalls = $this->pendingToolCallsOf($this->decode(
@@ -288,6 +293,12 @@ final class ChatManagementTest extends TestCase
         ));
 
         self::assertSame('jan@example.com', $toolCalls[0]['calls'][0]['body']['note']['to']);
+        self::assertSame('a b/c', $toolCalls[0]['calls'][0]['body']['note']['code']);
+        self::assertSame(
+            '/V1/notes/a%20b%2Fc/items',
+            $toolCalls[0]['calls'][0]['path'],
+            'in the route the value is encoded, as the call sends it'
+        );
         self::assertSame($token, $toolCalls[0]['input']['to']);
     }
 

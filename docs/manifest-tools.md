@@ -110,6 +110,9 @@ before it. The complete manifest for the Mage-OS RMA module is in
   built-in tool, whose class is on the first line. One module cannot change another module's tool.
 - A module declares its own tools only: a tool whose `module` is not the module the file sits in is
   logged and left out.
+- A tool calls the routes of its module, never Mago's own: a tool with a step under `mago/` (the
+  chat, its confirmations) is logged and left out, and a value that would lead a call there is
+  refused at the call.
 - The result is cached with the configuration: clean the `config` cache after a change.
 
 ### `<tool>`
@@ -136,7 +139,7 @@ can have that name.
 | `method`, `path` | `GET`, `POST`, `PUT` or `DELETE` and the route without `/V1/`. `{param}` is replaced by that parameter, URL-encoded. |
 | `body` | Wrapper key for the body of a `POST`/`PUT` (`body="rma"` sends `{"rma": {...}}`), as the service argument is named. It holds for the action's steps too, unless a step names its own. |
 | `readonly` | `true` runs without confirmation; anything else is confirmed in the panel. Only an action whose steps are all `GET` can be readonly: a write marked readonly is treated as a write, and `mago:tool:verify` fails on it. |
-| `irreversible`, `impact` | A delete or send shows `impact` (parameters as placeholders; a list the model sent is shown comma-separated, a boolean it sent as yes or no; a manifest default is shown as written) with an acknowledgement checkbox. `impact` without `irreversible="true"` is never shown. |
+| `irreversible`, `impact` | A delete or send shows `impact` (parameters as placeholders; a list the model sent is shown comma-separated, a boolean it sent as yes or no; a manifest default is shown as written) with an acknowledgement checkbox. `impact` without `irreversible="true"` is never shown. An action with a `DELETE` step is irreversible whether the manifest says so or not. |
 | `acl` | A resource this action needs in addition to the tool's; the admin needs both. |
 | `sort` | `field`, `field:asc` or `field:desc` for a search. It holds for the action's steps too, unless a step names its own. |
 | `status` | Status line while the call runs; parameters as placeholders. |
@@ -208,7 +211,6 @@ actions; `mago:tool:verify` fails on a name that differs between two actions.
 <step name="load" method="GET" path="rma/{entity_id}"/>
 <step name="save" method="PUT" path="rma/{entity_id}" body="rma">
     <field name="entity_id" value="{entity_id}" as="int"/>
-    <field name="order_id" value="{steps.load.order_id}" as="int"/>
     <field name="status_id" value="{status_id}" as="int"/>
 </step>
 <step name="comment" method="POST" path="rma/{entity_id}/comments" body="comment" when="{note}">
@@ -218,7 +220,14 @@ actions; `mago:tool:verify` fails on a name that differs between two actions.
 ```
 
 - Steps run in order; step names are unique within the action.
-- `{steps.<name>.<field>}` reads the response of a step that ran before, also in a path.
+- `{steps.<name>.<field>}` reads the response of a step that ran before: in the path of a `GET`
+  step, in a `when`, and (as a whole step) in `result`.
+- A writing step takes its route and its body from the parameters of the action only. The admin
+  confirms a write on a card that is made before any step runs, so a `POST`, `PUT` or `DELETE`
+  whose path or `<field value>` uses `{steps...}` would be confirmed without the admin seeing which
+  record it writes to or what it writes. A tool that declares one is not loaded (logged under
+  `ManifestTools`). Make the id a parameter of the action: the model finds the record with a read
+  first, and the card shows the id it writes to.
 - A step with `when` runs only when that expression resolves to something non-empty (`0` counts as
   something, `false` and an empty list do not). Use one placeholder: there are no comparisons or
   negations, so `when="!{flag}"` is a text that is never empty and always runs. If no step of an action runs, the action answers
@@ -234,12 +243,12 @@ actions; `mago:tool:verify` fails on a name that differs between two actions.
   step the method and the route with its values filled in, the store view, and for a `POST` or
   `PUT` the whole body, including every `<field value="...">` and manifest default. A step whose
   `when` names an empty parameter does not run and is not listed; one whose `when` depends on an
-  earlier step is listed with that condition. A body field that only an earlier step can fill in
-  is listed with its expression (`{steps.load.increment_id}`) and marked as such; in a route it
-  stays a placeholder, which is why a write should take the id of its record as a parameter and
-  not from an earlier step (`mago:tool:verify` warns). What a `GET` step is filtered on is not repeated per call: it is in what the
-  model sent. When several writes are confirmed at once, each has this list behind "Show all
-  arguments".
+  earlier step is listed with that condition. What a `GET` step is filtered on is not repeated per
+  call: it is in what the model sent. When several writes are confirmed at once, each has this list
+  behind "Show all arguments".
+- The admin allows what the card shows. The calls are kept with the proposal, and a confirmation
+  runs only when the tool would still send exactly those: after a change to the manifest in
+  between, the write is refused and has to be proposed again.
 
 ### `<field>`, `<fields>`, `<pick>`, `<link>`
 
@@ -250,9 +259,9 @@ Privacy mode decides what of a result reaches the model, by field name at every 
   public text for what is personal data by its form (an e-mail address, a phone number, a number
   that passes the BSN check) and shows the model a token for it; `class="tokenise" token="name"`
   shows the model a token and the admin the value; `class="strip"` never sends it.
-- `<fields class="strip"/>` is the rule for every field not named; declare it on every action
-  (`mago:tool:verify` warns without it, since the names of unclassified nested fields would still
-  reach the model). Under it a field without a rule is left out, and so is everything inside it: a nested object or list needs a rule for its own name
+- `<fields class="strip"/>` is the rule for every field not named, and the default: an action
+  without a `<fields>` of its own strips what it does not name, names of nested fields included.
+  Under it a field without a rule is left out, and so is everything inside it: a nested object or list needs a rule for its own name
   (`<field name="items" class="public"/>`) before the rules for the fields inside it apply.
 - A customer can write text into store data, and text the model reads is where a prompt injection
   arrives. Classify fields a customer or another outside party can write (comments, reasons, notes)
@@ -283,7 +292,9 @@ answered that way is left out unless the manifest gives `result` a rule, and so 
 **Reserved field names.** `error` is the tool's own error message and `client_directive` is how a
 built-in tool steers the admin's browser: a route field with either name is always left out of a
 result, and a response that is nothing but an `error` text is read as a failed
-call. Do not offer a route that answers that way with text someone outside the store wrote. `items`, `total_count`, `result`, `label`, `url` and `_links` are what the tool
+call. Do not offer a route that answers that way with text someone outside the store wrote. The chat turns `_links` and `admin_url` in a result into links in its answer, so a route field with
+either name is always left out as well, at every depth: the links of a result come from the
+action's `<link>` and from nowhere else. `items`, `total_count`, `result`, `label` and `url` are what the tool
 adds to a result; a route field with one of those names is left out unless the manifest gives it a
 rule, and in a list the tool wraps, values without a field name (a list of bare strings) are left
 out unless `items` has a rule.
@@ -316,16 +327,12 @@ Next to the checks every tool gets, a manifest tool is checked for:
   a failure when the parameter is `required`, an `impact`
   without `irreversible`, a `sort` that is no `field:direction`;
 - no action marked `readonly` that writes;
-- a `POST`, `PUT` or `DELETE` whose route an earlier step fills in (`rma/{steps.find.entity_id}`): a
-  warning. The confirmation card is made before any step runs, so the admin would confirm the write
-  without seeing which record it goes to. Make the id a parameter of the action instead: the model
-  finds the record with a read first, and the card shows the id it writes to;
 - an `in="store"` parameter being `type="string"`, an `in="page_size"` parameter `type="integer"`,
   and no boolean as a path parameter;
 - things that read as if they work and do nothing: a `when` that is more than one placeholder, a
   `<pick>` or link `from` that names a field inside another;
 - what reaches the model: a link label naming a field that is not public (fails), an action without
-  field rules or without a `<fields>` catch-all, a public catch-all, public free text, a `<pick>` without a rule, a rule for `error`
+  field rules, a catch-all that is not `strip`, a public catch-all, public free text, a `<pick>` without a rule, a rule for `error`
   or for `url` next to links (warnings);
 - no `TODO` left over from the draft.
 
