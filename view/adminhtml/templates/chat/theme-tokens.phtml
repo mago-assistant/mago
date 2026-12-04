@@ -1,0 +1,36 @@
+<?php
+/** @var \MagoAssistant\Mago\Block\Adminhtml\ThemeTokens $block */
+// Both colors are validated as #RRGGBB by the config repository
+?>
+<style>
+:root {
+<?php foreach ($block->getAccentTokens() as $name => $value): ?>
+    <?= /* @noEscape */ $name ?>: <?= /* @noEscape */ $value ?>;
+<?php endforeach; ?>
+
+    /* Mago brand palette — see brand-guidelines.md */
+    --mago-sunset: #FF7A33;
+    --mago-deep: #E65000;
+    --mago-obsidian: #2A2624;
+    --mago-void: #373330;
+    --mago-tint: #FFE9DC;
+    /* Orange for text: Deep Orange itself is too light to read on the panel surfaces */
+    --mago-accent-ink: #B84000;
+
+    /* Light panel surfaces: white panel, warm hairlines, Void as ink. The
+       accent only appears as the mark, the user's bubble, links and the
+       active step — everything else is neutral chrome. */
+    --mago-panel: #FFFFFF;
+    --mago-surface: #F7F5F3;
+    --mago-hairline: #E9E5E1;
+    --mago-control-border: #928983;
+    --mago-ink: #373330;
+    --mago-ink-soft: #6B645F;
+    --mago-ink-muted: #736B65;
+
+    /* Inter ships self-hosted with the admin theme and Open Sans with stock
+       Magento, so this stack loads nothing extra on either. */
+    --mago-font: 'Inter', 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --mago-tracking: -0.01em;
+}
+</style>

@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\View;
 use Magento\Framework\Escaper;
 use Magento\Framework\Translate\InlineInterface;
 use Magento\Framework\ZendEscaper;
+use MagoAssistant\Mago\Model\Theme\AccentTokens;
 
 /**
  * Renders view/adminhtml/templates/chat/panel.phtml against a stub block, so a test can pin
@@ -24,6 +25,9 @@ trait RendersPanelTemplate
         $block = new class ($overrides) {
             /** @var array<string, mixed> */
             private array $values;
+
+            /** @var \Closure(string, string): string */
+            public \Closure $renderChild;
 
             /**
              * @param array<string, mixed> $overrides
@@ -43,6 +47,13 @@ trait RendersPanelTemplate
             public function isVisible(): bool
             {
                 return true;
+            }
+
+            public function getChildHtml(string $alias): string
+            {
+                return $alias === 'mago.theme.tokens'
+                    ? ($this->renderChild)($this->values['accentColor'], $this->values['textColor'])
+                    : '';
             }
 
             public function getAccentColor(): string
@@ -99,11 +110,44 @@ trait RendersPanelTemplate
             }
         };
 
+        $escaper = $this->escaper();
+        $templates = dirname(__DIR__, 3) . '/view/adminhtml/templates/chat/';
+        $block->renderChild = fn(string $accent, string $text): string => $this->renderThemeTokens(
+            $templates . 'theme-tokens.phtml',
+            $escaper,
+            $accent,
+            $text
+        );
+
+        return $this->renderFile($templates . 'panel.phtml', $block, $escaper);
+    }
+
+    private function renderThemeTokens(string $file, Escaper $escaper, string $accent, string $text): string
+    {
+        $tokens = new class ($accent, $text) {
+            public function __construct(private readonly string $accent, private readonly string $text)
+            {
+            }
+
+            /**
+             * @return array<string, string>
+             */
+            public function getAccentTokens(): array
+            {
+                return (new AccentTokens())->derive($this->accent, $this->text);
+            }
+        };
+
+        return $this->renderFile($file, $tokens, $escaper);
+    }
+
+    private function renderFile(string $file, object $block, Escaper $escaper): string
+    {
         return (static function (object $block, Escaper $escaper, string $file): string {
             ob_start();
             include $file;
             return (string)ob_get_clean();
-        })($block, $this->escaper(), dirname(__DIR__, 3) . '/view/adminhtml/templates/chat/panel.phtml');
+        })($block, $escaper, $file);
     }
 
     /**
