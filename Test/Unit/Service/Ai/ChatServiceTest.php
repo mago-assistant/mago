@@ -2134,6 +2134,34 @@ final class ChatServiceTest extends TestCase
     }
 
     /**
+     * Pins the assembled system prompt, byte for byte, on both paths. Anything that adds to the
+     * prompt has to leave this string alone when it has nothing to add.
+     */
+    #[Test]
+    public function itAssemblesTheSameSystemPromptOnTheBufferedAndTheStreamedPath(): void
+    {
+        $service = $this->buildChatService(answerWidgets: true);
+        $service->processMessage([$this->userMessage()], null, self::ADMIN_ID);
+        $service->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        $expected = (string)file_get_contents(__DIR__ . '/_files/system-prompt.txt');
+        self::assertSame($expected, $this->systemContent($this->requests[0]));
+        self::assertSame($expected, $this->systemContent($this->requests[1]));
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $request
+     */
+    private function systemContent(array $request): string
+    {
+        return implode("\n---\n", array_column(
+            array_filter($request, static fn (array $message): bool => $message['role'] === 'system'),
+            'content'
+        ));
+    }
+
+    /**
      * @return array<string, string>
      */
     private function userMessage(): array
