@@ -101,7 +101,7 @@ rethrown outside the chat's flow so it reaches `window.onerror`.
 
 ### Host
 
-The host is what ties the chat to a page. Every member is optional in spirit: a chat mounted without a
+The host is what ties the chat to a page. A chat mounted without a
 host gets the "not available here" answers, so it sees no form, cannot write to one and cannot
 navigate. The admin side panel's host is `js/chat/panel-host.js`; read it as the reference.
 
