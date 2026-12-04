@@ -151,7 +151,28 @@ define([
             }
         };
         qs('#mago-close').onclick = closePanel;
+        // A module that offers a bigger place for the chat (a workspace) publishes config.expandUrl
+        // through a PanelConfigProviderInterface; the button then goes there, on the conversation on
+        // screen, instead of widening the panel. Without it the panel keeps its own full-size mode.
+        function expandUrlFor(conversationId) {
+            if (typeof config.expandUrl !== 'string' || !config.expandUrl) return null;
+            try {
+                var url = new URL(config.expandUrl, window.location.href);
+                if (url.origin !== window.location.origin) return null;
+                if (conversationId) url.searchParams.set('chat', String(conversationId));
+                return url.toString();
+            } catch (e) {
+                return null;
+            }
+        }
+
         qs('#mago-expand').onclick = function () {
+            var target = expandUrlFor(core.getConversationId());
+            if (target) {
+                saveState();
+                window.location.href = target;
+                return;
+            }
             setFullsize(!chat.classList.contains('is-fullsize'));
             saveState();
         };
