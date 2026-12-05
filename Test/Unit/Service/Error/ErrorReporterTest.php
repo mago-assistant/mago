@@ -6,10 +6,18 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Error;
 
+use MageOS\AiBase\Exceptions\AiAuthenticationException;
+use MageOS\AiBase\Exceptions\AiContentFilteredException;
+use MageOS\AiBase\Exceptions\AiInvalidRequestException;
+use MageOS\AiBase\Exceptions\AiRateLimitedException;
+use MageOS\AiBase\Exceptions\AiServiceException;
+use MageOS\AiBase\Exceptions\AiToolCallException;
+use MageOS\AiBase\Exceptions\AiTransientException;
 use Magento\Framework\Exception\AlreadyExistsException;
 use Magento\Framework\Exception\AuthorizationException;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
+use Magento\Framework\Phrase;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Model\Conversation\ConversationNotFoundException;
@@ -90,6 +98,89 @@ final class ErrorReporterTest extends TestCase
     {
         self::assertSame($exception->getMessage(), $this->reporter->report('ChatManagement', $exception));
         self::assertSame([], $this->logger->getMessages());
+    }
+
+    /**
+     * @return array<string, array{0: AiServiceException, 1: string}>
+     */
+    public static function providerFailuresByType(): array
+    {
+        return [
+            'rejected key' => [
+                new AiAuthenticationException(self::providerText()),
+                'The AI provider rejected the API key. Check the key under '
+                    . 'Stores > Configuration > Mage-OS > AI Configuration.',
+            ],
+            'rate limit' => [
+                new AiRateLimitedException(self::providerText(), 30),
+                'The AI provider is rate limiting this account. Wait a moment and try again.',
+            ],
+            'server error or no connection' => [
+                new AiTransientException(self::providerText()),
+                'The AI provider could not be reached or returned a server error. Try again.',
+            ],
+            'content filter' => [
+                new AiContentFilteredException(self::providerText()),
+                'The AI provider\'s content filter blocked this request. Rephrase it and try again.',
+            ],
+            'rejected request' => [
+                new AiInvalidRequestException(self::providerText()),
+                'The AI provider rejected the request. Check the model configured for this service, '
+                    . 'or start a new conversation if this one is long.',
+            ],
+        ];
+    }
+
+    /**
+     * The type says what the admin can do; the text is the provider's and only the log gets it (#382)
+     */
+    #[Test]
+    #[DataProvider('providerFailuresByType')]
+    public function aProviderFailureIsReportedByWhatItsTypeSays(AiServiceException $exception, string $sentence): void
+    {
+        $message = $this->reporter->report('Stream Controller', $exception);
+
+        self::assertMatchesRegularExpression('/ Reference: ([0-9a-f]{8})$/', $message);
+        preg_match('/ Reference: ([0-9a-f]{8})$/', $message, $match);
+        self::assertSame($sentence . $match[0], $message, 'nothing of the provider\'s text reaches the chat');
+
+        $logged = implode("\n", $this->logger->getMessages());
+        self::assertStringContainsString(
+            'Stream Controller: [' . $match[1] . '] ' . $exception::class . ': AI request to service "anthropic"',
+            $logged
+        );
+        self::assertStringContainsString('invalid x-api-key', $logged);
+        self::assertStringNotContainsString('sk-ant-live-123', $logged, 'credentials are redacted in the log');
+    }
+
+    /**
+     * @return array<string, array{0: AiServiceException}>
+     */
+    public static function providerFailuresWithoutARemedy(): array
+    {
+        return [
+            'not one of the typed failures' => [new AiServiceException(self::providerText())],
+            'malformed tool call' => [new AiToolCallException(self::providerText())],
+        ];
+    }
+
+    /**
+     * A LocalizedException like Magento's own, but the text is the provider's and the type names no fix
+     */
+    #[Test]
+    #[DataProvider('providerFailuresWithoutARemedy')]
+    public function aProviderFailureWithoutARemedyIsReportedOnlyAsAReference(AiServiceException $exception): void
+    {
+        $message = $this->reporter->report('Stream Controller', $exception);
+
+        self::assertMatchesRegularExpression(
+            '/^Something went wrong while handling this request\. Reference: [0-9a-f]{8} /',
+            $message
+        );
+        self::assertStringNotContainsString('anthropic', $message);
+        self::assertStringNotContainsString('example.test', $message);
+        self::assertStringNotContainsString('sk-ant-live-123', $message);
+        self::assertStringNotContainsString('invalid x-api-key', $message);
     }
 
     /**
@@ -180,5 +271,17 @@ final class ErrorReporterTest extends TestCase
 
         self::assertStringNotContainsString('jan@example.test', $message);
         self::assertStringContainsString('Reference:', $message);
+    }
+
+    /**
+     * What MageOS_AiBase puts in a typed failure: the service code and the provider's own text
+     */
+    private static function providerText(): Phrase
+    {
+        return __(
+            'AI request to service "%1" failed: %2',
+            'anthropic',
+            'HTTP 401 from https://api.example.test/v1/messages: invalid x-api-key sk-ant-live-123'
+        );
     }
 }

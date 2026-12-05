@@ -6,9 +6,15 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Error;
 
+use MageOS\AiBase\Exceptions\AiAuthenticationException;
+use MageOS\AiBase\Exceptions\AiContentFilteredException;
+use MageOS\AiBase\Exceptions\AiInvalidRequestException;
+use MageOS\AiBase\Exceptions\AiRateLimitedException;
+use MageOS\AiBase\Exceptions\AiTransientException;
 use Magento\Framework\Exception\AuthorizationException;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
+use Magento\Framework\Phrase;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Model\Conversation\ConfirmationUnavailableException;
 use MagoAssistant\Mago\Model\Conversation\ConversationNotFoundException;
@@ -23,6 +29,8 @@ use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
  * query and its values (#202). So the caller gets a fixed sentence with a reference, and the log
  * gets the message under the same reference, with personal data masked the way chat text is.
  * Only exceptions this module raises with a message meant for the admin pass through as written.
+ * A failure MageOS_AiBase typed is told apart by that type alone: its sentence says what the admin
+ * can do about it, and the provider's text still only reaches the log (#382).
  */
 class ErrorReporter
 {
@@ -70,10 +78,52 @@ class ErrorReporter
             return $exception->getMessage();
         }
 
-        return (string)__(
-            'Something went wrong while handling this request. Reference: %1 (see var/log/mago-error.log).',
-            $this->log($context, $exception)
-        );
+        return (string)$this->sentenceFor($exception, $this->log($context, $exception));
+    }
+
+    /**
+     * The fixed sentence for an exception whose own message stays in the log
+     *
+     * What a provider answered with is its own text, but MageOS_AiBase types the failure, and the
+     * type is enough to say whether the key, the model or only another try is what it takes. Without
+     * it the fix for a revoked key sits in a log file the admin may have no access to (#382).
+     *
+     * @param \Throwable $exception
+     * @param string $reference
+     * @return Phrase
+     */
+    private function sentenceFor(\Throwable $exception, string $reference): Phrase
+    {
+        return match (true) {
+            $exception instanceof AiAuthenticationException => __(
+                'The AI provider rejected the API key. Check the key under '
+                . 'Stores > Configuration > Mage-OS > AI Configuration. Reference: %1',
+                $reference
+            ),
+            $exception instanceof AiRateLimitedException => __(
+                'The AI provider is rate limiting this account. Wait a moment and try again. Reference: %1',
+                $reference
+            ),
+            $exception instanceof AiTransientException => __(
+                'The AI provider could not be reached or returned a server error. Try again. Reference: %1',
+                $reference
+            ),
+            // Ahead of the type it extends: the filter refused what was asked, whichever model is set
+            $exception instanceof AiContentFilteredException => __(
+                'The AI provider\'s content filter blocked this request. Rephrase it and try again. Reference: %1',
+                $reference
+            ),
+            // MageOS_AiBase also types a conversation over the model's context window this way
+            $exception instanceof AiInvalidRequestException => __(
+                'The AI provider rejected the request. Check the model configured for this service, '
+                . 'or start a new conversation if this one is long. Reference: %1',
+                $reference
+            ),
+            default => __(
+                'Something went wrong while handling this request. Reference: %1 (see var/log/mago-error.log).',
+                $reference
+            ),
+        };
     }
 
     /**
