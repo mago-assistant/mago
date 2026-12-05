@@ -38,6 +38,39 @@ define([
     return function createChat(options) {
     var root = options.root;
 
+    // Events the chat tells its host about, and the lifetime of everything it binds. A listener
+    // that throws must never change what the chat does, so each one runs on its own and a failure
+    // is rethrown outside the chat's flow, where it still reaches window.onerror.
+    var listeners = {};
+    var destroyed = false;
+    var lifetime = new AbortController();
+    var followObserver = null;
+
+    function on(event, listener) {
+        if (destroyed) return function () {};
+        (listeners[event] = listeners[event] || []).push(listener);
+        return function () { off(event, listener); };
+    }
+
+    function off(event, listener) {
+        listeners[event] = (listeners[event] || []).filter(function (l) { return l !== listener; });
+    }
+
+    function emit(event, detail) {
+        (listeners[event] || []).slice().forEach(function (listener) {
+            try {
+                listener(detail);
+            } catch (e) {
+                setTimeout(function () { throw e; }, 0);
+            }
+        });
+    }
+
+    // addEventListener that ends with the chat; every element the chat binds goes through here.
+    function listen(el, type, handler, capture) {
+        el.addEventListener(type, handler, {capture: capture === true, signal: lifetime.signal});
+    }
+
     var esc = text.esc;
     var skillTitle = text.skillTitle;
     var toolLabel = text.toolLabel;
@@ -215,10 +248,9 @@ define([
     }
 
     // What a shell stores for the next page load (open, full size, the conversation on screen) may
-    // have changed; the core only says so, whoever listens decides what to keep.
-    var stateListeners = [];
+    // have changed; the core only says so ('state'), whoever listens decides what to keep.
     function saveState() {
-        stateListeners.forEach(function (listener) { listener(); });
+        emit('state', {});
     }
 
     function qs(s) { return root.querySelector(s); }
@@ -250,18 +282,19 @@ define([
         function readIsAtEnd() {
             isAtEnd = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight <= END_OF_CONVERSATION_MARGIN;
         }
-        msgs.addEventListener('scroll', readIsAtEnd);
+        listen(msgs, 'scroll', readIsAtEnd);
         // What the admin opened grows the conversation without a scroll event, so the end is
         // measured again once it has: a later change then does not jump past what they opened.
-        msgs.addEventListener('click', function() {
+        listen(msgs, 'click', function() {
             isOpenedByAdmin = true;
             setTimeout(function() {
                 isOpenedByAdmin = false;
                 readIsAtEnd();
             }, 0);
         }, true);
-        msgs.addEventListener('load', followEnd, true);
-        new MutationObserver(followEnd).observe(msgs, {
+        listen(msgs, 'load', followEnd, true);
+        followObserver = new MutationObserver(followEnd);
+        followObserver.observe(msgs, {
             childList: true, subtree: true, characterData: true,
             attributes: true, attributeFilter: ['style', 'class', 'open']
         });
@@ -283,6 +316,7 @@ define([
     function setSubtitle(text) {
         var el = qs('#mago-subtitle');
         if (el) el.textContent = text || '';
+        emit('title', {title: text || ''});
     }
 
     /**
@@ -470,7 +504,7 @@ define([
         privacyHint.hidden = !hit;
     }
 
-    input.addEventListener('input', function() {
+    listen(input, 'input', function() {
         autoGrow();
         var v = input.value;
         sendBtn.classList.toggle('is-idle', !v.trim());
@@ -1070,7 +1104,7 @@ define([
         setTimeout(function() { URL.revokeObjectURL(url); }, 0);
     }
 
-    msgs.addEventListener('click', function(e) {
+    listen(msgs, 'click', function(e) {
         var link = e.target.closest('.mago-download-link');
         if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
@@ -1119,7 +1153,7 @@ define([
         send();
     }
 
-    msgs.addEventListener('click', function(e) {
+    listen(msgs, 'click', function(e) {
         var scope = e.target.closest('.mago-message-content');
         if (!scope) return;
         var focusEl = e.target.closest('[' + UI.focusAttr + ']');
@@ -1148,7 +1182,7 @@ define([
         }
     });
 
-    msgs.addEventListener('keydown', function(e) {
+    listen(msgs, 'keydown', function(e) {
         if (e.key === 'Enter' && e.target.classList.contains('mago-field-input') && e.target.closest('.mago-message-content')) {
             e.preventDefault();
             if (e.target.value.trim()) askFromWidget(e.target.value.trim());
@@ -1582,6 +1616,7 @@ define([
                 lines.forEach(processLine);
                 if (res.done || gotDone) {
                     releaseInput();
+                    emit('stream-end', {conversationId: conversationId});
                     return;
                 }
                 return reader.read().then(read);
@@ -1589,6 +1624,7 @@ define([
             return reader.read().then(read);
         }).catch(function(e) {
             releaseInput();
+            emit('stream-end', {conversationId: conversationId});
             if (!msg) { msg=addMsg('assistant',''); content=msg.querySelector('.mago-message-content'); }
             showError(msg, 'Connection error: ' + e.message);
         });
@@ -1610,6 +1646,10 @@ define([
         // Prevent duplicate confirm cards
         if (msgEl.querySelector('.mago-confirm-actions')) return;
 
+        emit('confirmation-pending', {
+            messageId: ids.messageId || null,
+            conversationId: ids.conversationId || conversationId
+        });
         tools = tools || [];
         var first = tools[0] || null;
         var title = first ? skillTitle(first.name) : 'Confirm action';
@@ -1784,6 +1824,12 @@ define([
 
         var failureMessage = '';
 
+        // The confirmed turn is over: its stream has ended and the card it answered is resolved.
+        function confirmationEnded(outcome) {
+            emit('stream-end', {conversationId: conversationId});
+            emit('confirmation-resolved', {messageId: messageId, outcome: outcome});
+        }
+
         // The S02 card ends as the S03 line (done) or the S04 card (failed); the log gets a row either way.
         function finishRun(state) {
             if (!run || !run.card || !run.card.parentNode) return;
@@ -1833,6 +1879,7 @@ define([
                 return r.json().then(function(d) {
                     releaseInput();
                     finishRun(d.error ? 'failed' : 'done');
+                    confirmationEnded(d.error ? 'failed' : 'confirmed');
                     if (d.error) showError(addMsg('assistant', ''), d.error);
                 });
             }
@@ -1951,6 +1998,7 @@ define([
                     }
                     releaseInput();
                     finishRun(failed ? 'failed' : 'done');
+                    confirmationEnded(failed ? 'failed' : 'confirmed');
                     return;
                 }
                 buf += dec.decode(res.value, {stream:true});
@@ -1962,6 +2010,7 @@ define([
         }).catch(function(e) {
             releaseInput();
             finishRun('failed');
+            confirmationEnded('failed');
             showError(addMsg('assistant', ''), 'Error confirming action: ' + e.message);
         });
     }
@@ -1978,6 +2027,7 @@ define([
                 return;
             }
             addTextMsg('assistant', t('Action rejected. No changes were made.'));
+            emit('confirmation-resolved', {messageId: messageId, outcome: 'rejected'});
         }).catch(function(e) {
             showError(addMsg('assistant', ''), e.message);
         });
@@ -2006,7 +2056,22 @@ define([
         },
         focusInput: function () { input.focus(); },
         hideSlashMenu: hideSlashMenu,
-        onStateChange: function (listener) { stateListeners.push(listener); },
+        // Events: 'title' {title}, 'stream-end' {conversationId}, 'confirmation-pending'
+        // {messageId, conversationId}, 'confirmation-resolved' {messageId, outcome} and 'state' (the
+        // shell's cue to store what it keeps across page loads). on() returns the unsubscribe function.
+        on: on,
+        off: off,
+        // Unbinds everything the chat bound and drops its listeners. Requests already under way
+        // finish, but no longer tell anyone. The elements themselves stay the host's to remove.
+        destroy: function () {
+            if (destroyed) return;
+            destroyed = true;
+            lifetime.abort();
+            if (followObserver) followObserver.disconnect();
+            input.onkeydown = null;
+            sendBtn.onclick = null;
+            listeners = {};
+        },
         sessionLog: sessionLog
     };
     };
