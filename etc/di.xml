@@ -377,6 +377,8 @@
             <argument name="commandRunner" xsi:type="object">MagoAssistant\Mago\Service\Command\CommandRunner\Proxy</argument>
             <argument name="formPolicy" xsi:type="object">MagoAssistant\Mago\Service\Form\FormPolicy\Proxy</argument>
             <argument name="exampleQuestions" xsi:type="object">MagoAssistant\Mago\Service\Welcome\ExampleQuestions\Proxy</argument>
+            <!-- Other modules add MagoAssistant\Mago\Api\PanelConfigProviderInterface items here -->
+            <argument name="panelConfigProviders" xsi:type="array"/>
         </arguments>
     </type>
 
