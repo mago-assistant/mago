@@ -23,7 +23,7 @@ Overview of all Magento admin areas, current skill coverage, and planned additio
 | Skill | Actions |
 |-------|---------|
 | `sales_data` | revenue_summary, top_products, top_refunded, recent_orders, order_count, lookup_order, search_orders, customer_orders |
-| `product_data` | search, get_by_sku, count, low_stock |
+| `product_data` | search, get_by_sku, count, low_stock, attribute_fill_rate, missing_images |
 | `category_data` | empty_categories, uncategorized_products |
 | `dead_stock` | obsolete, slow_moving, with CSV export |
 | `customer_data` | count, recent_signups, top_spenders, lookup_customer |
@@ -39,6 +39,7 @@ Overview of all Magento admin areas, current skill coverage, and planned additio
 | `indexer_manager` | status, reindex, reindex_all, set_mode |
 | `cms_data` | list_pages, get_page, update_page, list_blocks, get_block, update_block |
 | `content_generator` | generate_description, generate_meta, generate_short_description |
+| `product_links` | get_links, add_links, remove_links, set_positions (#326) |
 
 ---
 
@@ -52,20 +53,36 @@ Cart price rules and coupon code management.
 - `list_rules` — list active cart price rules
 - `get_rule` — get rule details
 - `create_coupon` — generate coupon code for existing rule
-- `create_rule` — create new cart price rule with conditions
+- `create_rule` — create new cart price rule with conditions (cart subtotal, item quantity, shipping
+  country, product found or not found in the cart), actions (which items get the discount), a
+  maximum quantity, a step and buy X get Y. Product rules can sit in one level of groups, and a
+  tree or group can require its rules to fail (the admin's "If ALL/ANY of these conditions are FALSE")
+- `update_rule` — change conditions, actions, discount settings, name, description or dates of a rule
+- `find_rule_targets` — look up category, promo attribute and option ids by name
 - `deactivate_rule` — disable a price rule
 - **Magento ACL:** `Magento_SalesRule::quote`
-- **Use cases:** "Create a 20% off coupon for the summer sale", "Show active discount rules", "Generate 100 unique coupon codes for campaign X"
+- **Use cases:** "Create a 20% off coupon for the summer sale", "Show active discount rules", "Generate 100 unique coupon codes for campaign X", "10% off when the subtotal is over €100", "Change rule 12 so it no longer applies to the Open Box category"
+- **Not supported:** a "cheapest item" discount (Magento has none; buy X get Y is offered instead),
+  payment or shipping method, postcode, region and weight conditions, product subselections, groups
+  inside groups, and groups of cart-level conditions;
+  `update_rule` refuses to replace conditions or actions it cannot read and points to the admin.
 
 #### `catalog_price_rules`
 Catalog-level price rules (automatic discounts without coupon).
 
 - `list_rules` — list active catalog price rules
-- `create_rule` — create new catalog price rule
+- `get_rule` — rule details, with its conditions in words (`conditions_readable`)
+- `create_rule` — create new catalog price rule, restricted by category, SKU or attribute value
+  (`conditions` with `conditions_match` all/any and is/is not)
+- `update_rule` — change only the fields passed; `conditions` replaces the whole condition set,
+  empty lists change nothing, only `clear_conditions: true` removes every condition
 - `deactivate_rule` — disable a rule
-- `apply_rules` — trigger rule application
+- `apply_rules` — with `rule_id`, recalculate that rule's prices right away (also on "Update by
+  Schedule" indexers), up to 5000 products; a larger rule, and a call without `rule_id`, marks
+  every rule for the full reindex cron runs
 - **Magento ACL:** `Magento_CatalogRule::promo_catalog`
-- **Use cases:** "Set 10% off all products in category Shoes", "Show active catalog discounts"
+- **Use cases:** "Set 10% off all products in category Shoes", "10% off all 8MP turret cameras for two
+  weeks", "Extend the winter sale by a week", "Show active catalog discounts"
 
 #### `url_rewrite_manager`
 SEO URL management.

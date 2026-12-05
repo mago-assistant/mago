@@ -8,6 +8,15 @@ namespace MagoAssistant\Mago\Api;
 
 /**
  * Conversation repository interface
+ *
+ * Stable for callers: create, updateTitle, getByIdForUser, getListByUser, delete, addMessage,
+ * getMessages and getMessageForUser. The confirmation-claim methods (isPendingConfirmationExpired,
+ * claimPendingConfirmation, resolveConfirmation) are the confirm card's own protocol: they are
+ * part of this interface so the storage can be swapped, but only the confirm and reject code
+ * should call them. Do not call them from another module. The deprecated getById and
+ * getMessageById are not ownership-scoped and will be removed in the next major version.
+ *
+ * @see ../docs/extending.md
  * @api
  */
 interface ConversationRepositoryInterface

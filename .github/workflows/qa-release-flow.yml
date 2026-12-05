@@ -1,0 +1,110 @@
+name: QA release flow
+
+# Flow: a PR into `release` is approved by a developer -> it gets `functional-qa` and merges
+# itself once the required checks are green. Functional QA tests it on `release`. When QA swaps
+# the label for `qa-approved`, a PR from that feature branch into `main` is opened; only the
+# maintainers on the `main` ruleset's bypass list can merge it.
+
+on:
+  pull_request_review:
+    types: [submitted]
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  # Assigned on approval so the PR shows up in QA's notifications and "Assigned to me".
+  QA_ASSIGNEE: Esteraa
+
+jobs:
+  approved-to-release:
+    if: >-
+      github.event_name == 'pull_request_review'
+      && github.event.review.state == 'approved'
+      && github.event.pull_request.base.ref == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              labels: ['functional-qa'],
+            });
+
+            try {
+              await github.rest.issues.addAssignees({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                assignees: [process.env.QA_ASSIGNEE],
+              });
+            } catch (error) {
+              core.warning(`Could not assign ${process.env.QA_ASSIGNEE} to #${pr.number}: ${error.message}`);
+            }
+
+            // GitHub merges it as soon as the release ruleset is satisfied (approval + checks).
+            try {
+              await github.graphql(`
+                mutation($id: ID!) {
+                  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: MERGE}) {
+                    pullRequest { number }
+                  }
+                }`, {id: pr.node_id});
+            } catch (error) {
+              core.warning(`Could not enable auto-merge on #${pr.number}: ${error.message}`);
+            }
+
+  qa-approved-to-main:
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.label.name == 'qa-approved'
+      && github.event.pull_request.base.ref == 'release'
+      && github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            const pr = context.payload.pull_request;
+            const branch = pr.head.ref;
+
+            try {
+              await github.rest.issues.removeLabel({owner, repo, issue_number: pr.number, name: 'functional-qa'});
+            } catch (error) {
+              // The label was already gone.
+            }
+            await github.rest.issues.removeAssignees({owner, repo, issue_number: pr.number, assignees: [process.env.QA_ASSIGNEE]});
+
+            // The branch is deleted after the merge into release; bring it back from the PR's
+            // last commit so only this feature goes to main.
+            try {
+              await github.rest.git.getRef({owner, repo, ref: `heads/${branch}`});
+            } catch (error) {
+              await github.rest.git.createRef({owner, repo, ref: `refs/heads/${branch}`, sha: pr.head.sha});
+            }
+
+            const open = await github.rest.pulls.list({owner, repo, base: 'main', head: `${owner}:${branch}`, state: 'open'});
+            if (open.data.length) {
+              core.info(`#${open.data[0].number} already brings ${branch} to main.`);
+              return;
+            }
+
+            const created = await github.rest.pulls.create({
+              owner,
+              repo,
+              base: 'main',
+              head: branch,
+              title: pr.title,
+              body: `Brings #${pr.number} to \`main\` after functional QA (approved by @${context.actor}).\n\n`
+                + 'Only a maintainer on the `main` ruleset can merge this.',
+            });
+            core.info(`Opened #${created.data.number} for ${branch}.`);
