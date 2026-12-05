@@ -14,12 +14,15 @@ use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Data\Form\FormKey;
 use Magento\Framework\Serialize\Serializer\Json;
 use Magento\User\Model\User;
+use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Controller\Adminhtml\Chat\Reject;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use PHPUnit\Framework\Attributes\Test;
@@ -87,12 +90,25 @@ final class RejectTest extends TestCase
         self::assertStringContainsString('already been handled', (string)($this->responses[0]['error'] ?? ''));
     }
 
-    private function confirmationClaim(): ConfirmationClaim
+    #[Test]
+    public function itRefusesToRejectInAFrozenConversationAndLeavesTheCardPending(): void
     {
-        return new ConfirmationClaim($this->repository, new Json());
+        $policy = new FakeConversationPolicy(frozen: [$this->conversationId], message: 'This chat is archived.');
+
+        $this->controller($policy)->execute();
+
+        self::assertSame([['error' => 'This chat is archived.']], $this->responses);
+        self::assertSame(1, $this->repository->getMessageById($this->messageId)['pending_confirmation']);
+        // Only the proposal itself: no "rejected" note was added
+        self::assertCount(1, $this->repository->messagesWithRole($this->conversationId, 'assistant'));
     }
 
-    private function controller(): Reject
+    private function confirmationClaim(ConversationPolicyInterface ...$policies): ConfirmationClaim
+    {
+        return new ConfirmationClaim($this->repository, new Json(), new CompositePolicy($policies));
+    }
+
+    private function controller(ConversationPolicyInterface ...$policies): Reject
     {
         $request = $this->createStub(Http::class);
         $request->method('getContent')->willReturn((string)json_encode(['message_id' => $this->messageId]));
@@ -121,7 +137,7 @@ final class RejectTest extends TestCase
             new Json(),
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
             $this->createStub(FormKey::class),
-            $this->confirmationClaim()
+            $this->confirmationClaim(...$policies)
         );
     }
 }
