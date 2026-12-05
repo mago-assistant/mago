@@ -13,6 +13,7 @@ use MagoAssistant\Mago\Api\Conversation\ConversationNotWritableException;
 use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Controller\Adminhtml\Chat\Stream;
 use MagoAssistant\Mago\Logger\DebugLogger;
+use MagoAssistant\Mago\Model\Ai\PromptRequestContext;
 use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\Conversation\ConversationNotFoundException;
 use MagoAssistant\Mago\Model\Conversation\PageLocationRecorder;
@@ -109,7 +110,8 @@ final class StreamResolveConversationTest extends TestCase
             $this->createStub(PrivacyService::class),
             $this->createStub(EventStreamHeaders::class),
             new CompositePolicy($policies),
-            new ProposalSuperseder($this->repository, new Json())
+            new ProposalSuperseder($this->repository, new Json()),
+            new PromptRequestContext()
         );
 
         return (new \ReflectionMethod($stream, 'resolveConversation'))->invoke($stream, $conversationId, self::ADMIN_USER_ID);

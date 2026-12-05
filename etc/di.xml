@@ -71,6 +71,9 @@
 
     <preference for="MagoAssistant\Mago\Api\Privacy\VaultStorageInterface" type="MagoAssistant\Mago\Model\Privacy\DbVaultStorage"/>
 
+    <!-- What the browser sent under requestContext. One instance per request: the chat controller sets it, and contributors read it. -->
+    <preference for="MagoAssistant\Mago\Api\Ai\PromptRequestContextInterface" type="MagoAssistant\Mago\Model\Ai\PromptRequestContext"/>
+
     <!--
         Privacy mode (#97): every tool declares how its output fields cross to the LLM via
         getFieldClassification() on the @api tool/action interfaces. Undeclared is never public: a
