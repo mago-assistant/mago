@@ -1,23 +1,36 @@
 define([
     'MagoAssistant_Mago/js/chat/text',
     'MagoAssistant_Mago/js/chat/i18n',
-    'MagoAssistant_Mago/js/chat/navigate-intent',
     'MagoAssistant_Mago/js/chat/session-log',
     'MagoAssistant_Mago/js/chat/confirm-text',
     'MagoAssistant_Mago/js/chat/voice-input',
     'MagoAssistant_Mago/js/markdown',
     'MagoAssistant_Mago/js/vault-tokens'
-], function (text, createTranslator, navigateIntent, createSessionLog, createConfirmText, createVoiceInput, markdownRenderer, vaultTokens) {
+], function (text, createTranslator, createSessionLog, createConfirmText, createVoiceInput, markdownRenderer, vaultTokens) {
     'use strict';
+
+    /**
+     * The host of a chat that has no page to act on: it sees no form, cannot write to one and
+     * cannot navigate. See panel-host.js for what each member does for the admin side panel.
+     */
+    var NO_HOST = {
+        start: function () {},
+        formAccess: function () { return null; },
+        pageContext: function () { return null; },
+        whenSettled: function (callback) { callback(); },
+        applyDirective: function (directive, onOutcome) { onOutcome(null); }
+    };
 
     /**
      * Builds one chat: wires the conversation markup found under options.root to the endpoints in
      * options.config, using the widget builders in options.ui.
      *
-     * @param {{root: (Document|Element), config: Object, ui: Object}} options
+     * @param {{root: (Document|Element), config: Object, ui: Object, host: (Object|undefined)}} options
      *   root    where the chat's elements (#mago-messages, #mago-input, ...) are looked up
      *   config  what the server publishes as window.MAGO_CONFIG
      *   ui      the mago-ui module (window.MagoUI)
+     *   host    what the chat needs from the page it sits on (see NO_HOST, and panel-host.js for
+     *           the admin side panel's); omit it for a chat with no page to act on
      *
      * The body is not re-indented, so that the diff of the move from chat-panel.js stays
      * reviewable (git diff -w shows only the changes that matter).
@@ -25,7 +38,6 @@ define([
     return function createChat(options) {
     var root = options.root;
 
-    var isPlainObject = text.isPlainObject;
     var esc = text.esc;
     var skillTitle = text.skillTitle;
     var toolLabel = text.toolLabel;
@@ -36,15 +48,15 @@ define([
     var confirmValuePreviewLength = text.confirmValuePreviewLength;
 
     var config = options.config;
-    var storeNavigateIntent = navigateIntent.store;
-    var takeStoredNavigateIntent = navigateIntent.take;
-    var isExpiredNavigateIntent = navigateIntent.isExpired;
+    // What the chat needs from its page. No host means no page to act on: no form to describe or
+    // write to, and a navigate directive goes unanswered, so those capabilities report "not here".
+    var host = options.host || NO_HOST;
     var translator = createTranslator(config);
     var t = translator.t;
     var entityLabel = translator.entityLabel;
     var describeEntity = translator.describeEntity;
     var fieldCountText = translator.fieldCountText;
-    var confirmText = createConfirmText(function () { return formBridge; }, translator, text);
+    var confirmText = createConfirmText(function () { return host.formAccess(); }, translator, text);
     var findLiveField = confirmText.findLiveField;
     var liveForm = confirmText.liveForm;
     var isNavigatingWrite = confirmText.isNavigatingWrite;
@@ -101,86 +113,32 @@ define([
     var SS_KEY_OPEN = 'mago_open';
     var SS_KEY_CONV = 'mago_conv';
     var SS_KEY_FULL = 'mago_fullsize';
-    var DIRECTIVE_TYPE_FORM_WRITE = 'form_write';
-    var DIRECTIVE_TYPE_FORM_NAVIGATE = 'form_navigate';
-
-    // A form_navigate directive (task 009) is only good for the one navigation it was issued for;
-    // one minute is comfortably more than a real page load takes and short enough that nothing
-    // left behind by a crashed tab or an abandoned confirmation can plausibly fire later. The form
-    // itself is waited for separately, bounded by NAVIGATE_INTENT_FORM_TIMEOUT_MS below, since a UI
-    // component form registers well after the page's own load event.
-    var NAVIGATE_INTENT_FORM_TIMEOUT_MS = 8000;
-
-    /* Long enough for a Page Builder stage to register on a slow admin, short enough that a form
-       which never settles still sends promptly rather than appearing to hang. */
-    var FORM_SETTLE_TIMEOUT_MS = 3000;
     var NAVIGATE_STATUS_CLASS = 'mago-navigate-status';
     /* How close to the bottom, in pixels, still counts as reading the end of the conversation. */
     var END_OF_CONVERSATION_MARGIN = 40;
 
-    // send() is synchronous and cannot await a module load, so the bridge is requested once at
-    // startup and held here; a reference that is still null when send() runs means "no form",
-    // never an exception. A stored navigate intent (task 009) is only ever consumed here, once the
-    // bridge that can actually wait for the target form exists.
-    var formBridge = null;
-    require(['MagoAssistant_Mago/js/form-bridge'], function(bridge) {
-        formBridge = bridge;
-        applyStoredNavigateIntent();
-    });
+    // Everything below that touches the page the chat sits on goes through the host (see
+    // panel-host.js); the host reaches back into the chat only through these hooks.
+    var hostContext = {
+        t: t,
+        formatTargetDescription: formatTargetDescription,
+        showStatus: showNavigateStatus,
+        hideStatus: hideNavigateStatus,
+        addAssistantMessage: function (message) { addTextMsg('assistant', message); },
+        reportOutcome: reportApplyOutcome
+    };
 
-    // Every request the panel posts carries what form-bridge saw at that moment, so the backend
-    // can resolve "this page"/"this field" in the administrator's message. No detection happens
-    // here: a page without a form (or before the bridge has loaded) simply omits page_context. A
-    // denied form (task 003) is the one exception to "omit when there is nothing to report": its
-    // snapshot still carries no field, namespace or entity data, but the denied flag itself is
-    // still sent, which is what lets the backend explain the refusal instead of claiming no form
-    // is open at all.
+    // send() is synchronous and cannot await a module load, so the host is started once here and
+    // answers from what it has by then ("no form" until its bridge has loaded, never an exception).
+    host.start(hostContext);
+
+    // A request carries what the host saw of the page at that moment (null when there is nothing).
     function buildPageContext(settled) {
-        if (!formBridge) return null;
-        var snapshot = formBridge.snapshot();
-        if (!snapshot.hasForm && !snapshot.denied) return null;
-        snapshot.route = window.location.pathname;
-        // whenFieldsSettled reports settled === false when the field count never stopped moving
-        // within the timeout: the form was still registering fields, so this list may be short a
-        // few that had not appeared yet. Mark it truncated so the backend warns the model it cannot
-        // see the whole form, exactly as it does for a count-capped snapshot. Any other caller
-        // passes nothing (settled === undefined) and the snapshot stands as taken.
-        if (settled === false && snapshot.hasForm && snapshot.truncated) {
-            snapshot.truncated.fields = true;
-        }
-        return snapshot;
+        return host.pageContext(settled);
     }
 
-
-    // apply() itself waits on a real signal (its form's provider component, task 009) before
-    // writing a single field, so it reports its outcome through a callback rather than a return
-    // value; onOutcome is always invoked exactly once, with null for a directive this dispatches on
-    // nothing (an unknown type, or a form_navigate, whose outcome belongs to the page it navigates
-    // to rather than this one).
     function applyFormDirective(directive, onOutcome) {
-        if (!isPlainObject(directive) || !formBridge) {
-            onOutcome(null);
-
-            return;
-        }
-
-        if (directive.type === DIRECTIVE_TYPE_FORM_WRITE) {
-            if (typeof formBridge.apply === 'function') {
-                formBridge.apply(directive, onOutcome);
-            } else {
-                onOutcome(null);
-            }
-
-            return;
-        }
-
-        if (directive.type === DIRECTIVE_TYPE_FORM_NAVIGATE && directive.url) {
-            storeNavigateIntent(directive);
-            showNavigateStatus(t('Opening %1...', formatTargetDescription(directive.target)));
-            window.location.href = directive.url;
-        }
-
-        onOutcome(null);
+        host.applyDirective(directive, onOutcome, hostContext);
     }
 
     // The browser leaves for the target page the moment form_navigate arrives, but a product edit
@@ -248,49 +206,6 @@ define([
 
 
 
-    function formatNavigateTimeoutMessage(target) {
-        return t('Navigated to %1, but its form did not load in time. Nothing was changed. Ask me again now that the page is open.', formatTargetDescription(target));
-    }
-
-    // Runs once per page load (from the require() callback above, once form-bridge itself is
-    // ready). A stored intent only ever names the page the assistant sent the administrator to; it
-    // is proven against whatever form actually shows up here, not trusted, by replaying it as an
-    // ordinary form_write directive through the exact same apply()/isSameTarget guard task 008
-    // already built for a directive that arrives while its form is already open. A wrong-entity
-    // landing is refused the same way, not applied and then explained away.
-    function applyStoredNavigateIntent() {
-        var intent = takeStoredNavigateIntent();
-        if (!intent || !intent.target || !intent.target.entity_type) return;
-        if (isExpiredNavigateIntent(intent)) return;
-        if (!formBridge || typeof formBridge.whenFormReady !== 'function') return;
-
-        var entityType = intent.target.entity_type;
-
-        showNavigateStatus(t('Waiting for the form on %1...', formatTargetDescription(intent.target)));
-
-        formBridge.whenFormReady(entityType, NAVIGATE_INTENT_FORM_TIMEOUT_MS, function (found) {
-            if (!found) {
-                hideNavigateStatus();
-                addTextMsg('assistant', formatNavigateTimeoutMessage(intent.target));
-                return;
-            }
-
-            formBridge.apply({
-                type: DIRECTIVE_TYPE_FORM_WRITE,
-                target: {
-                    namespace: entityType + '_form',
-                    entity_type: entityType,
-                    entity_id: intent.target.entity_id || '',
-                    store_id: intent.target.store_id || '',
-                    is_new: intent.target.is_new === true
-                },
-                changes: intent.changes
-            }, function (result) {
-                hideNavigateStatus();
-                reportApplyOutcome(result);
-            });
-        });
-    }
 
 
 
@@ -1778,18 +1693,9 @@ define([
         var full = '';
         let tokens = {};
 
-        /* The form's fields register over several ticks, and a Page Builder field only once its
-           stage has initialised. Sending straight away describes a form that is genuinely missing
-           fields, and nothing downstream can tell that from a form that really has none, so the
-           request waits for the count to stop moving. Bounded, because a form that never settles
-           must not hold the message hostage: the snapshot is sent as-is and reports itself early. */
-        if (!formBridge) {
-            postMessage();
-
-            return;
-        }
-
-        formBridge.whenFieldsSettled(FORM_SETTLE_TIMEOUT_MS, postMessage);
+        // The host decides when the page is settled enough to describe (a form still registering
+        // its fields is waited for, bounded); a host without a page calls back at once.
+        host.whenSettled(postMessage);
 
         function postMessage(settled) {
         fetch(config.streamUrl, {
