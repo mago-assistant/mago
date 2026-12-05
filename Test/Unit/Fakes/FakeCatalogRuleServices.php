@@ -8,19 +8,26 @@ namespace MagoAssistant\Mago\Test\Unit\Fakes;
 
 use Magento\CatalogRule\Api\CatalogRuleRepositoryInterface;
 use Magento\CatalogRule\Model\Rule;
+use Magento\CatalogRule\Model\Rule\Job;
 use MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules\CatalogRuleServices;
 
 /**
- * Hands out a given repository, rule and active rule count instead of resolving them through the
- * object manager.
+ * Hands out a given repository, rule, active rule count and rule job instead of resolving them
+ * through the object manager.
  */
 class FakeCatalogRuleServices extends CatalogRuleServices
 {
     public function __construct(
         private readonly CatalogRuleRepositoryInterface $repository,
         private readonly ?Rule $rule = null,
-        private readonly int $activeRuleCount = 0
+        private readonly int $activeRuleCount = 0,
+        private readonly Job $job = new FakeCatalogRuleJob()
     ) {
+    }
+
+    public function getJob(): Job
+    {
+        return $this->job;
     }
 
     public function countActiveRules(): int
