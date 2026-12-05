@@ -25,12 +25,14 @@ define([
      * Builds one chat: wires the conversation markup found under options.root to the endpoints in
      * options.config, using the widget builders in options.ui.
      *
-     * @param {{root: (Document|Element), config: Object, ui: Object, host: (Object|undefined)}} options
+     * @param {{root: (Document|Element), config: Object, ui: Object, host: (Object|undefined),
+     *     requestContext: (Function|undefined)}} options
      *   root    where the chat's elements (#mago-messages, #mago-input, ...) are looked up
      *   config  what the server publishes as window.MAGO_CONFIG
      *   ui      the mago-ui module (window.MagoUI)
      *   host    what the chat needs from the page it sits on (see NO_HOST, and panel-host.js for
      *           the admin side panel's); omit it for a chat with no page to act on
+     *   requestContext  returns an object of namespaced data to send with every message; optional
      *
      * The body is not re-indented, so that the diff of the move from chat-panel.js stays
      * reviewable (git diff -w shows only the changes that matter).
@@ -84,6 +86,19 @@ define([
     // What the chat needs from its page. No host means no page to act on: no form to describe or
     // write to, and a navigate directive goes unanswered, so those capabilities report "not here".
     var host = options.host || NO_HOST;
+    // Extra, namespaced data a host sends with every message, e.g. {projects: {project_id: 5}}. The
+    // server hands each namespace to the prompt contributors that ask for it. A function that throws
+    // or returns something else is ignored: sending a message never depends on it.
+    function requestContext() {
+        if (typeof options.requestContext !== 'function') return {};
+        try {
+            var value = options.requestContext();
+            return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        } catch (e) {
+            setTimeout(function () { throw e; });
+            return {};
+        }
+    }
     var translator = createTranslator(config);
     var t = translator.t;
     var entityLabel = translator.entityLabel;
@@ -1672,7 +1687,7 @@ define([
         fetch(config.streamUrl, {
             method: 'POST',
             headers: {'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},
-            body: JSON.stringify({message:text, conversation_id:conversationId, form_key:formKey, page_context:buildPageContext(settled)}),
+            body: JSON.stringify({message:text, conversation_id:conversationId, form_key:formKey, page_context:buildPageContext(settled), context:requestContext()}),
             credentials: 'same-origin'
         }).then(function(r) {
             if (!r.ok) {

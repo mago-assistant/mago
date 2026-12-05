@@ -66,9 +66,17 @@ var chat = createChat({
     root: document,                 // where #mago-messages, #mago-input, ... are looked up
     config: window.MAGO_CONFIG,     // the server's settings; see "Config" below
     ui: window.MagoUI,              // the widget builders
-    host: myHost                    // optional
+    host: myHost,                   // optional
+    requestContext: function () {   // optional: namespaced data sent with every message
+        return {myModule: {projectId: 5}};
+    }
 });
 ```
+
+`requestContext` is read when a message is sent. Keep your data under your own key, so two modules never
+collide. The server gives each key to the prompt contributors that ask for it (see
+`PromptRequestContextInterface`), and treats it as untrusted input. A function that throws is ignored: sending
+a message never depends on it.
 
 `createChat` returns `null` when `root` has no `#mago-chat`. Render the conversation markup with the
 `chat/conversation.phtml` partial (the panel does the same), so the ids the core looks up exist.
