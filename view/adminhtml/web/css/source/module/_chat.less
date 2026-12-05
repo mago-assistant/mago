@@ -1155,6 +1155,22 @@ body.mago-active.mago-fullsize .page-wrapper {
     display: none !important;
 }
 
+// Embedded layout: the chat as part of a page of its own (a workspace), not the fixed side panel.
+// It sits in the page flow and fills the box its host gives it, so it needs no slide-in, border or
+// shadow. Nothing in core sets this class; a host that embeds the chat adds it to #mago-chat.
+// Its two classes outrank the panel's own rules, so the small-screen 100vw below does not apply.
+.mago-chat-panel.is-embedded {
+    position: static;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border-left: none;
+    box-shadow: none;
+    z-index: auto;
+    transform: none;
+    transition: none;
+}
+
 // Responsive - full width on small screens
 @media (max-width: @screen__m) {
     .mago-chat-panel {

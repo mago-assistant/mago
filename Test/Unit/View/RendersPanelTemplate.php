@@ -35,6 +35,9 @@ trait RendersPanelTemplate
             /** @var \Closure(object): string */
             public \Closure $renderBootstrap;
 
+            /** @var \Closure(object): string */
+            public \Closure $renderConversation;
+
             /**
              * @param array<string, mixed> $overrides
              */
@@ -63,6 +66,7 @@ trait RendersPanelTemplate
                         $this->values['textColor']
                     ),
                     'mago.bootstrap' => ($this->renderBootstrap)($this),
+                    'mago.conversation' => ($this->renderConversation)($this),
                     default => '',
                 };
             }
@@ -131,6 +135,11 @@ trait RendersPanelTemplate
         );
         $block->renderBootstrap = fn(object $self): string => $this->renderFile(
             $templates . 'bootstrap.phtml',
+            $self,
+            $escaper
+        );
+        $block->renderConversation = fn(object $self): string => $this->renderFile(
+            $templates . 'conversation.phtml',
             $self,
             $escaper
         );

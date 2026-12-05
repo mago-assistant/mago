@@ -5,6 +5,7 @@
             <block class="MagoAssistant\Mago\Block\Adminhtml\ChatPanel" name="mago.chat.panel" as="mago_chat_panel" template="MagoAssistant_Mago::chat/panel.phtml" cacheable="false">
                 <block class="MagoAssistant\Mago\Block\Adminhtml\ThemeTokens" name="mago.theme.tokens" template="MagoAssistant_Mago::chat/theme-tokens.phtml" cacheable="false"/>
                 <block class="MagoAssistant\Mago\Block\Adminhtml\ChatPanel" name="mago.bootstrap" template="MagoAssistant_Mago::chat/bootstrap.phtml" cacheable="false"/>
+                <block class="MagoAssistant\Mago\Block\Adminhtml\ChatPanel" name="mago.conversation" template="MagoAssistant_Mago::chat/conversation.phtml" cacheable="false"/>
             </block>
         </referenceContainer>
         <!-- header.inner.right is where the admin theme collects search, notifications and the

@@ -43,3 +43,100 @@ Mago follows semantic versioning for `@api` code:
 
 If the behaviour you need has no seam, open an issue instead of plugging an internal class: a plugin
 on a private detail breaks silently, a seam breaks loudly and is covered by a test.
+
+## The JavaScript contract
+
+The chat in the browser is built to be mounted by more than one page. Only what is listed here is
+`@api` for JavaScript; every other module under `js/chat/`, and every element id and CSS class not named
+here, is internal.
+
+| Piece | Where | What it is |
+| --- | --- | --- |
+| `createChat(options)` | `MagoAssistant_Mago/js/chat/create-chat` | Mounts one chat on the conversation markup it finds under `options.root` and returns its API |
+| Host object | `options.host` | What the chat needs from the page it sits on |
+| Events | `chat.on()` | What the chat tells its host |
+| `MagoUI.register()` | `MagoAssistant_Mago/js/mago-ui` | Adds an answer widget, see [widgets.md](widgets.md) |
+| `window.MAGO_CONFIG` | `chat/bootstrap.phtml` | The endpoints and settings the chat reads |
+| Theme tokens, `.is-embedded` | CSS | How a host themes and places the chat |
+
+### Mounting
+
+```js
+var chat = createChat({
+    root: document,                 // where #mago-messages, #mago-input, ... are looked up
+    config: window.MAGO_CONFIG,     // the server's settings; see "Config" below
+    ui: window.MagoUI,              // the widget builders
+    host: myHost                    // optional
+});
+```
+
+`createChat` returns `null` when `root` has no `#mago-chat`. Render the conversation markup with the
+`chat/conversation.phtml` partial (the panel does the same), so the ids the core looks up exist.
+
+The returned API:
+
+| Member | Does |
+| --- | --- |
+| `getConversationId()` | The id of the conversation on screen, or `null` |
+| `loadConversation(id, title)` | Shows a stored conversation |
+| `newChat()` | A blank conversation with the welcome state |
+| `clearConversation()` | Forgets the conversation on screen without the welcome state (it was deleted) |
+| `showGreetingIfEmpty()`, `focusInput()`, `hideSlashMenu()` | Small helpers for a shell around the chat |
+| `on(event, fn)`, `off(event, fn)` | Events; `on` returns the unsubscribe function |
+| `destroy()` | Unbinds everything the chat bound and drops its listeners. Requests already under way finish silently. The elements stay yours to remove |
+| `sessionLog` | The "changes this session" log (`read`, `render`, `hasEntries`) |
+
+### Events
+
+| Event | Payload | When |
+| --- | --- | --- |
+| `title` | `{title}` | A conversation was loaded (empty when the welcome state is shown) |
+| `stream-end` | `{conversationId}` | A turn finished, failed to connect, or a confirmed action finished |
+| `confirmation-pending` | `{messageId, conversationId}` | A confirmation card appeared |
+| `confirmation-resolved` | `{messageId, outcome}` | `outcome` is `confirmed`, `failed`, `rejected`, or `superseded` when a newer message replaced the card before it was answered |
+| `state` | `{}` | Something a shell stores across page loads may have changed |
+
+A listener that throws never changes what the chat does: each runs on its own, and the error is
+rethrown outside the chat's flow so it reaches `window.onerror`.
+
+### Host
+
+The host is what ties the chat to a page. A chat mounted without a
+host gets the "not available here" answers, so it sees no form, cannot write to one and cannot
+navigate. The admin side panel's host is `js/chat/panel-host.js`; read it as the reference.
+
+| Member | Purpose |
+| --- | --- |
+| `start(ctx)` | Called once; `ctx` has the hooks `addAssistantMessage(text)` and `reportOutcome(result)` |
+| `formAccess()` | The form bridge for the open form, or `null` |
+| `pageContext()` | A description of the page the admin is on, sent with their message, or `null` |
+| `whenSettled(callback)` | Calls back once the page is ready to be acted on |
+| `applyDirective(directive, onOutcome)` | Applies a `form_write` or `form_navigate` directive and reports the outcome |
+
+### Config
+
+`window.MAGO_CONFIG` holds Mago's endpoint urls, limits and translations, plus whatever other modules
+add through `Api\PanelConfigProviderInterface`. Core keys win: a provider can add keys but never
+replace one of Mago's. The keys the JavaScript reads:
+
+| Key | Effect |
+| --- | --- |
+| `expandUrl` | When set, the side panel's expand button goes there on the conversation on screen (`?chat=<id>` is added) instead of widening the panel. It must be on the same origin; anything else is ignored and the old full-size mode is used |
+
+### Loading order
+
+Magento applies requirejs mixins only to modules required after its `mixins` module has wrapped
+`require()`. `chat/bootstrap.phtml` therefore requires `mixins` first, then `mago-ui`, then the panel.
+Register widgets from a mixin on `MagoAssistant_Mago/js/mago-ui` (`MagoUI.register()`), never from a
+script that runs before it, or the mixin may not apply. A page that mounts the chat itself should
+render `bootstrap.phtml` (or follow the same order) so conversations reopened from history draw your
+widgets too.
+
+### CSS
+
+- The theme is a set of `--mago-*` custom properties (for example `--mago-ink`, `--mago-surface`,
+  `--mago-sunset`, `--mago-hairline`), emitted by `chat/theme-tokens.phtml`. A host may set them on a
+  wrapper to restyle the chat.
+- The side panel is `position: fixed` at 440px. To place the chat in the page flow, add
+  `is-embedded` to `#mago-chat`: it becomes static, fills the box its host gives it, and loses the
+  slide-in, border and shadow. Core never sets the class.
