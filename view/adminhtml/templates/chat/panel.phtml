@@ -181,26 +181,4 @@ $starterIcons = [
     </div>
 </aside>
 
-<script>
-window.MAGO_CONFIG = <?= /* @noEscape */ $block->getJsConfig() ?>;
-window.MAGO_CONFIG.adminUser = '<?= $escaper->escapeJs($adminName) ?>';
-window.MAGO_CONFIG.assistantName = '<?= $escaper->escapeJs($assistantName) ?>';
-window.MAGO_CONFIG.formKey = '<?= $escaper->escapeJs($block->getFormKey()) ?>';
-window.MAGO_CONFIG.skills = <?= /* @noEscape */ $block->getSkillsJson() ?>;
-window.MAGO_CONFIG.commands = <?= /* @noEscape */ $block->getCommandsJson() ?>;
-</script>
-<script>
-// Magento applies requirejs mixins only to modules required after its "mixins" module has
-// wrapped require(), and this inline script can run before that. Loading it first is what lets
-// another module extend mago-ui (MagoUI.register() from a mixin, see docs/widgets.md). Without a
-// "mixins" module the panel still loads, just without mixins.
-(function () {
-    function loadPanel() {
-        require(['MagoAssistant_Mago/js/mago-ui'], function(MagoUI) {
-            window.MagoUI = MagoUI;
-            require(['MagoAssistant_Mago/js/chat-panel']);
-        });
-    }
-    require(['mixins'], loadPanel, loadPanel);
-})();
-</script>
+<?= /* @noEscape */ $block->getChildHtml('mago.bootstrap') ?>

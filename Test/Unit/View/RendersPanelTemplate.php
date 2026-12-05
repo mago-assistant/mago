@@ -29,6 +29,9 @@ trait RendersPanelTemplate
             /** @var \Closure(string, string): string */
             public \Closure $renderChild;
 
+            /** @var \Closure(object): string */
+            public \Closure $renderBootstrap;
+
             /**
              * @param array<string, mixed> $overrides
              */
@@ -51,9 +54,14 @@ trait RendersPanelTemplate
 
             public function getChildHtml(string $alias): string
             {
-                return $alias === 'mago.theme.tokens'
-                    ? ($this->renderChild)($this->values['accentColor'], $this->values['textColor'])
-                    : '';
+                return match ($alias) {
+                    'mago.theme.tokens' => ($this->renderChild)(
+                        $this->values['accentColor'],
+                        $this->values['textColor']
+                    ),
+                    'mago.bootstrap' => ($this->renderBootstrap)($this),
+                    default => '',
+                };
             }
 
             public function getAccentColor(): string
@@ -117,6 +125,11 @@ trait RendersPanelTemplate
             $escaper,
             $accent,
             $text
+        );
+        $block->renderBootstrap = fn(object $self): string => $this->renderFile(
+            $templates . 'bootstrap.phtml',
+            $self,
+            $escaper
         );
 
         return $this->renderFile($templates . 'panel.phtml', $block, $escaper);
