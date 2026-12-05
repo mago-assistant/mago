@@ -13,6 +13,7 @@ use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\WebApi\ChatManagement;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\ListedConversations;
+use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
@@ -85,7 +86,8 @@ final class ChatManagementListTest extends TestCase
             new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
             new ConfirmationClaim($this->repository, new Json(), new CompositePolicy($policies)),
             new ListedConversations($this->repository, new CompositePolicy($policies)),
-            new CompositePolicy($policies)
+            new CompositePolicy($policies),
+            new ProposalSuperseder($this->repository, new Json())
         );
     }
 }

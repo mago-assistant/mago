@@ -19,6 +19,7 @@ use MagoAssistant\Mago\Model\Conversation\PageLocationRecorder;
 use MagoAssistant\Mago\Service\Ai\Client;
 use MagoAssistant\Mago\Service\Command\CommandRunner;
 use MagoAssistant\Mago\Service\Conversation\NavigationNoteInjector;
+use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
@@ -107,7 +108,8 @@ final class StreamResolveConversationTest extends TestCase
             $this->createStub(PageLocationRecorder::class),
             $this->createStub(PrivacyService::class),
             $this->createStub(EventStreamHeaders::class),
-            new CompositePolicy($policies)
+            new CompositePolicy($policies),
+            new ProposalSuperseder($this->repository, new Json())
         );
 
         return (new \ReflectionMethod($stream, 'resolveConversation'))->invoke($stream, $conversationId, self::ADMIN_USER_ID);

@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Ai;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Logger\DebugLogger;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Model\Ai\CompositePromptContributor;
 use MagoAssistant\Mago\Service\Ai\AnswerWidgets;
 use MagoAssistant\Mago\Service\Ai\ChatService;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
@@ -208,7 +209,8 @@ final class ChatServiceToolConfirmationTest extends TestCase
             new PageContextHolder(),
             new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $this->permissions)),
-            new ErrorLogger(new FakeLogger(), new Json())
+            new ErrorLogger(new FakeLogger(), new Json()),
+            new CompositePromptContributor()
         );
     }
 

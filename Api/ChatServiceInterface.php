@@ -8,6 +8,14 @@ namespace MagoAssistant\Mago\Api;
 
 /**
  * Chat service interface — orchestrates AI + tools
+ *
+ * processMessage() is the entry point for callers outside the admin panel (for example a workflow
+ * action). With a null conversation id it runs without a conversation: no privacy vault is bound
+ * and the caller owns any persistence. processMessageStreaming() is what the admin panel uses.
+ * executeConfirmedTools() and prepareToolConfirmation() belong to the confirmation card: call
+ * them only for a confirmation the administrator has actually seen.
+ *
+ * @see ../docs/extending.md
  * @api
  */
 interface ChatServiceInterface

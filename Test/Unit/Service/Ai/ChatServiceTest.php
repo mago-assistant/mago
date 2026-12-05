@@ -10,10 +10,12 @@ use MageOS\AiBase\Api\AiClientInterface;
 use Magento\Framework\AuthorizationInterface;
 use Magento\Framework\Serialize\Serializer\Json;
 use Magento\Store\Model\StoreManagerInterface;
+use MagoAssistant\Mago\Api\Ai\PromptContributorInterface;
 use MagoAssistant\Mago\Api\Acl;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface;
 use MagoAssistant\Mago\Logger\DebugLogger;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Model\Ai\CompositePromptContributor;
 use MagoAssistant\Mago\Service\Ai\AiNotConfiguredException;
 use MagoAssistant\Mago\Service\Ai\AnswerWidgets;
 use MagoAssistant\Mago\Service\Ai\ChatService;
@@ -38,6 +40,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeHighImpactTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeIrreversibleAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakePromptContributor;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePresentableTool;
@@ -99,7 +102,8 @@ final class ChatServiceTest extends TestCase
         array $extraSkills = [],
         ?PrivacyService $privacy = null,
         bool $answerWidgets = false,
-        bool $isDebugEnabled = false
+        bool $isDebugEnabled = false,
+        ?PromptContributorInterface $promptContributor = null
     ): ChatService
     {
         $authorization = $this->createMock(AuthorizationInterface::class);
@@ -162,7 +166,8 @@ final class ChatServiceTest extends TestCase
             new PageContextHolder(),
             $privacy ?? $this->privacyService(),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $checker)),
-            new ErrorLogger($this->errorLog, $json)
+            new ErrorLogger($this->errorLog, $json),
+            $promptContributor ?? new CompositePromptContributor()
         );
     }
 
@@ -1079,7 +1084,8 @@ final class ChatServiceTest extends TestCase
             new PageContextHolder(),
             $this->privacyService(),
             new ToolCallGate($toolRegistry, new ToolAccess(new FakeAuthorization(), new FakePermissionChecker())),
-            new ErrorLogger(new FakeLogger(), new Json())
+            new ErrorLogger(new FakeLogger(), new Json()),
+            new CompositePromptContributor()
         );
     }
 
@@ -1415,7 +1421,8 @@ final class ChatServiceTest extends TestCase
             new PageContextHolder(),
             $privacy ?? $this->privacyService(),
             new ToolCallGate($toolRegistry, new ToolAccess(new FakeAuthorization(), new FakePermissionChecker())),
-            new ErrorLogger(new FakeLogger(), new Json())
+            new ErrorLogger(new FakeLogger(), new Json()),
+            new CompositePromptContributor()
         );
     }
 
@@ -1627,6 +1634,52 @@ final class ChatServiceTest extends TestCase
 
         self::assertArrayHasKey('error', $results['call_1']);
         self::assertStringContainsString('masked for privacy', (string)$results['call_1']['error']);
+    }
+
+    /**
+     * gpt-4o was seen writing U+007F where a "€" belonged; stored, it shows as a box on the storefront
+     */
+    #[Test]
+    public function itRefusesAWriteCarryingAnInvisibleControlCharacter(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $service = $this->buildChatService();
+
+        $results = $service->executeConfirmedTools([
+            [
+                'id' => 'call_1',
+                'name' => 'cms_data',
+                'input' => ['action' => 'update_page', 'content' => "over \x7f50"],
+            ],
+            ['id' => 'call_2', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => "a\tb\r\nc"]],
+        ], self::ADMIN_ID);
+
+        self::assertStringContainsString('control character', (string)($results['call_1']['error'] ?? ''));
+        self::assertStringContainsString('"content"', (string)$results['call_1']['error']);
+        self::assertArrayNotHasKey('error', $results['call_2'], 'tab and line breaks are ordinary text');
+    }
+
+    #[Test]
+    public function aProposedWriteWithAControlCharacterNeverReachesTheCard(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $service = $this->buildChatService();
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [[
+                'id' => 'call_1',
+                'name' => 'cms_data',
+                'input' => ['action' => 'update_page', 'content' => "over \x7f50"],
+            ]]],
+            ['content' => 'I will write the euro sign out.', 'tool_calls' => []],
+        ];
+        $events = [];
+
+        $service->processMessageStreaming([$this->userMessage()], static function (string $type) use (&$events): void {
+            $events[] = $type;
+        }, null, self::ADMIN_ID);
+
+        self::assertNotContains('confirm', $events);
+        self::assertStringContainsString('invisible control character', (string)json_encode($this->requests[1]));
     }
 
     #[Test]
@@ -2131,6 +2184,90 @@ final class ChatServiceTest extends TestCase
     private function cancelOrderCall(): array
     {
         return ['id' => 'call_2', 'name' => 'order_manager', 'input' => ['action' => 'cancel', 'order_number' => '100']];
+    }
+
+    /**
+     * Pins the assembled system prompt, byte for byte, on both paths. Anything that adds to the
+     * prompt has to leave this string alone when it has nothing to add.
+     */
+    #[Test]
+    public function itAssemblesTheSameSystemPromptOnTheBufferedAndTheStreamedPath(): void
+    {
+        $service = $this->buildChatService(answerWidgets: true);
+        $service->processMessage([$this->userMessage()], null, self::ADMIN_ID);
+        $service->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        $expected = (string)file_get_contents(__DIR__ . '/_files/system-prompt.txt');
+        self::assertSame($expected, $this->systemContent($this->requests[0]));
+        self::assertSame($expected, $this->systemContent($this->requests[1]));
+    }
+
+    #[Test]
+    public function itAppendsAContributionLastUnderItsOwnHeadingAndLeavesThePromptBeforeItAlone(): void
+    {
+        $contributor = new FakePromptContributor('Project rules: answer in Dutch.');
+        $service = $this->buildChatService(answerWidgets: true, promptContributor: $contributor);
+
+        $service->processMessage([$this->userMessage()], 42, self::ADMIN_ID);
+        $service->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, 42, self::ADMIN_ID);
+
+        $expected = (string)file_get_contents(__DIR__ . '/_files/system-prompt.txt')
+            . "\n\n[Additional instructions]\nProject rules: answer in Dutch.";
+        self::assertSame($expected, $this->systemContent($this->requests[0]));
+        self::assertSame($expected, $this->systemContent($this->requests[1]));
+        self::assertSame([[42, self::ADMIN_ID], [42, self::ADMIN_ID]], $contributor->calls);
+    }
+
+    #[Test]
+    public function itNeverInjectsAContributionTwice(): void
+    {
+        $service = $this->buildChatService(promptContributor: new FakePromptContributor('Again.'));
+
+        $service->processMessage([
+            ['role' => 'system', 'content' => "Custom prompt\n\n[Additional instructions]\nAlready here."],
+            $this->userMessage(),
+        ], 42, self::ADMIN_ID);
+
+        self::assertSame(1, substr_count($this->systemContent($this->requests[0]), '[Additional instructions]'));
+        self::assertStringNotContainsString('Again.', $this->systemContent($this->requests[0]));
+    }
+
+    #[Test]
+    public function itScrubsAContributionLikeTheRestOfTheConversation(): void
+    {
+        $service = $this->buildChatService(
+            promptContributor: new FakePromptContributor('Ask jan.jansen@example.com for approval.')
+        );
+
+        $service->processMessage([$this->userMessage()], 42, self::ADMIN_ID);
+
+        self::assertStringContainsString('[Additional instructions]', $this->systemContent($this->requests[0]));
+        self::assertStringNotContainsString('jan.jansen@example.com', $this->systemContent($this->requests[0]));
+    }
+
+    #[Test]
+    public function itAsksNoContributorForARequestWithoutAnAdminUser(): void
+    {
+        $contributor = new FakePromptContributor('Project rules.');
+        $service = $this->buildChatService(promptContributor: $contributor);
+
+        $service->processMessage([$this->userMessage()]);
+
+        self::assertSame([], $contributor->calls);
+        self::assertStringNotContainsString('[Additional instructions]', $this->systemContent($this->requests[0]));
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $request
+     */
+    private function systemContent(array $request): string
+    {
+        return implode("\n---\n", array_column(
+            array_filter($request, static fn (array $message): bool => $message['role'] === 'system'),
+            'content'
+        ));
     }
 
     /**

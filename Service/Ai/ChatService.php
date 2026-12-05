@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Ai;
 
 use MageOS\AiBase\Api\AiClientInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
+use MagoAssistant\Mago\Api\Ai\PromptContributorInterface;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
@@ -44,6 +45,9 @@ class ChatService implements ChatServiceInterface
     /** Marker that opens the tool guidance section so it is never injected twice */
     private const TOOL_GUIDANCE_MARKER = '[Tool usage guidance]';
 
+    /** Marker that opens what prompt contributors add, so it is never injected twice */
+    private const CONTRIBUTIONS_MARKER = '[Additional instructions]';
+
     /**
      * A tool result carrying this key gets its value forwarded to the panel as a form_apply SSE
      * event and stripped from what the provider and the conversation history see. ChatService does
@@ -65,7 +69,8 @@ class ChatService implements ChatServiceInterface
         private readonly PageContextHolder $pageContextHolder,
         private readonly PrivacyService $privacyService,
         private readonly ToolCallGate $toolCallGate,
-        private readonly ErrorLogger $errorLogger
+        private readonly ErrorLogger $errorLogger,
+        private readonly PromptContributorInterface $promptContributor
     ) {
     }
 
@@ -129,7 +134,7 @@ class ChatService implements ChatServiceInterface
         if ($conversationId !== null) {
             $this->privacyService->beginConversation($conversationId);
         }
-        $messages = $this->privacyService->scrubMessages($this->prependSystemMessage($messages, $adminUserId));
+        $messages = $this->privacyService->scrubMessages($this->prependSystemMessage($messages, $adminUserId, $conversationId));
         $instructedTools = [];
         $this->injectFollowUpInstructions($messages, $adminUserId, $instructedTools);
         $nudged = false;
@@ -217,7 +222,7 @@ class ChatService implements ChatServiceInterface
         if ($conversationId !== null) {
             $this->privacyService->beginConversation($conversationId);
         }
-        $messages = $this->privacyService->scrubMessages($this->prependSystemMessage($messages, $adminUserId));
+        $messages = $this->privacyService->scrubMessages($this->prependSystemMessage($messages, $adminUserId, $conversationId));
         $instructedTools = [];
         $this->injectFollowUpInstructions($messages, $adminUserId, $instructedTools);
         $nudged = false;
@@ -451,7 +456,8 @@ class ChatService implements ChatServiceInterface
      * values they are approving, not opaque tokens; the persisted tool_calls stay tokenised and are
      * re-checked on the confirm round-trip. describeRisk() reads the same copy, because looking an
      * impact up by mago://order_1 finds nothing and the card then loses its list for precisely the
-     * irreversible actions it exists to spell out.
+     * irreversible actions it exists to spell out; the lines it returns echo those rehydrated
+     * values, so they are concealed back to tokens before they are folded onto the stored call.
      *
      * @param array<int, array<string, mixed>> $toolCalls
      * @param int|null $adminUserId
@@ -482,10 +488,33 @@ class ChatService implements ChatServiceInterface
                 $details['sensitive'] = true;
             }
             $confirmTools[] = $details;
-            $describedCalls[] = $tc + $details;
+            $describedCalls[] = $tc + $this->withConcealedImpacts($details);
         }
 
         return [$confirmTools, $describedCalls];
+    }
+
+    /**
+     * The details as they may be persisted: the impact and caution lines were built from rehydrated
+     * values the admin must see on the card, but the stored tool_calls stay tokenised (#97 decision
+     * 1), so any vaulted value in those lines is swapped back to its token first. Load and the panel
+     * put the values back when a reloaded conversation rebuilds the card.
+     *
+     * @param array<string, mixed> $details
+     * @return array<string, mixed>
+     */
+    private function withConcealedImpacts(array $details): array
+    {
+        if (!isset($details['impacts'])) {
+            return $details;
+        }
+
+        $details['impacts'] = array_map(
+            fn (string $line): string => $this->privacyService->concealText($line),
+            $details['impacts']
+        );
+
+        return $details;
     }
 
     /**
@@ -497,12 +526,23 @@ class ChatService implements ChatServiceInterface
         $refusals = [];
         foreach ($toolCalls as $toolCall) {
             $tool = $this->toolRegistry->getTool($toolCall['name'], $adminUserId);
-            if (!$tool instanceof ValidatingToolInterface || $tool->isReadOnlyAction($toolCall['input'] ?? [])) {
+            if (!$tool || $tool->isReadOnlyAction($toolCall['input'] ?? [])) {
                 continue;
             }
             // A denied call is answered with its denial when executed; its validation may already
             // reach the service the admin was not granted.
             if ($this->getDenialReason($tool, $toolCall['input'] ?? [], $adminUserId) !== null) {
+                continue;
+            }
+            // Before the card, for every write: the card would look right while a broken character is saved.
+            $controlCharacter = $this->toolCallGate->findControlCharacter(
+                $this->inputForAction($tool, $toolCall['input'] ?? [])
+            );
+            if ($controlCharacter !== null) {
+                $refusals[$toolCall['id']] = $this->toolCallGate->controlCharacterRefusal($controlCharacter);
+                continue;
+            }
+            if (!$tool instanceof ValidatingToolInterface) {
                 continue;
             }
             $refusal = $tool->findRefusal($toolCall['input'] ?? []);
@@ -946,6 +986,13 @@ class ChatService implements ChatServiceInterface
                 return ['error' => 'This action would write an admin URL into data. Ask the '
                     . 'administrator to enter it directly on the form or in the request.'];
             }
+            // Also on the paths without a pre-card refusal (REST, a confirmed call).
+            $controlCharacter = $tool->isReadOnlyAction($input)
+                ? null
+                : $this->toolCallGate->findControlCharacter($input);
+            if ($controlCharacter !== null) {
+                return $this->toolCallGate->controlCharacterRefusal($controlCharacter);
+            }
             if (!$tool->isReadOnlyAction($input) && $this->privacyService->containsCustomerWrittenToken($input)) {
                 return ['error' => 'This action would copy text a customer wrote (a review, its title or '
                     . 'the reviewer\'s nickname) into store data, which is never done. Ask the administrator '
@@ -1280,9 +1327,15 @@ class ChatService implements ChatServiceInterface
             'sales_data.revenue_summary' => 'Calculating revenue...',
             'product_data.search' => 'Searching products...',
             'product_data.low_stock' => 'Checking low stock...',
+            'product_data.missing_images' => 'Finding products without images...',
             'product_data.get_by_sku' => 'Fetching product...',
+            'product_data.attribute_fill_rate' => 'Checking attribute fill rates...',
             'category_data.empty_categories' => 'Finding empty categories...',
             'category_data.uncategorized_products' => 'Finding products without a category...',
+            'product_links.get_links' => 'Reading product links...',
+            'product_links.add_links' => 'Adding product links...',
+            'product_links.remove_links' => 'Removing product links...',
+            'product_links.set_positions' => 'Reordering product links...',
             'stock_level' => 'Checking stock...',
             'stock_level_msi' => 'Checking stock per source...',
             'dead_stock.obsolete' => 'Finding obsolete inventory...',
@@ -1358,7 +1411,7 @@ class ChatService implements ChatServiceInterface
      * on the default scope or on a specific website or store view. The widget guide tells it which
      * ```mago blocks the panel can render; it is skipped when answer widgets are switched off.
      */
-    private function prependSystemMessage(array $messages, ?int $adminUserId = null): array
+    private function prependSystemMessage(array $messages, ?int $adminUserId = null, ?int $conversationId = null): array
     {
         $systemPrompt = $this->configRepository->getSystemPrompt();
         $pageContextLine = $this->pageContextHolder->get()?->toPromptLine();
@@ -1366,6 +1419,7 @@ class ChatService implements ChatServiceInterface
         $hasStoreScope = false;
         $hasWidgetGuide = false;
         $hasToolGuidance = false;
+        $hasContributions = false;
         foreach ($messages as $index => $msg) {
             if (($msg['role'] ?? '') !== 'system') {
                 continue;
@@ -1381,6 +1435,9 @@ class ChatService implements ChatServiceInterface
             if (str_contains($content, self::TOOL_GUIDANCE_MARKER)) {
                 $hasToolGuidance = true;
             }
+            if (str_contains($content, self::CONTRIBUTIONS_MARKER)) {
+                $hasContributions = true;
+            }
         }
 
         $sections = [];
@@ -1392,6 +1449,13 @@ class ChatService implements ChatServiceInterface
         }
         if (!$hasToolGuidance) {
             $sections[] = $this->getToolGuidanceSection($adminUserId);
+        }
+        // Last, so everything above stays a stable prefix for the provider's prompt cache
+        if (!$hasContributions && $adminUserId !== null) {
+            $contributions = $this->promptContributor->contribute($conversationId, $adminUserId);
+            if ($contributions !== '') {
+                $sections[] = self::CONTRIBUTIONS_MARKER . "\n" . $contributions;
+            }
         }
         $extra = implode("\n\n", array_filter($sections, static fn (string $section): bool => $section !== ''));
 
