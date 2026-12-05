@@ -17,13 +17,16 @@ use MagoAssistant\Mago\Block\Adminhtml\ChatPanel;
 use MagoAssistant\Mago\Model\Voice\PanelConfig as VoicePanelConfig;
 use MagoAssistant\Mago\Service\Command\CommandRegistry;
 use MagoAssistant\Mago\Service\Command\CommandRunner;
+use MagoAssistant\Mago\Service\Form\BlockedFormFields;
 use MagoAssistant\Mago\Service\Form\FormPolicy;
+use MagoAssistant\Mago\Service\Skills\Configuration\BlockedConfigPaths;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 use MagoAssistant\Mago\Service\Url\AdminPath;
 use MagoAssistant\Mago\Service\Welcome\ExampleQuestions;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeDesignConfigMetadata;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLocaleResolver;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeObjectManager;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePanelConfigProvider;
@@ -42,7 +45,7 @@ class ChatPanelJsConfigTest extends TestCase
         $config = json_decode($this->panel()->getJsConfig(), true, 512, JSON_THROW_ON_ERROR);
 
         // The translations are the one key whose content is not pinned here: only where it sits
-        self::assertSame(20, array_search('i18n', array_keys($config), true));
+        self::assertSame(21, array_search('i18n', array_keys($config), true));
         self::assertNotSame([], $config['i18n']);
         unset($config['i18n']);
 
@@ -67,6 +70,7 @@ class ChatPanelJsConfigTest extends TestCase
             'formByteCap' => 200000,
             'formDenyNamespaces' => (new FormPolicy())->getDeniedNamespacePatterns(),
             'formDenyRoutes' => (new FormPolicy())->getDeniedRoutePatterns(),
+            'formBlockedFields' => $this->blockedFormFields()->getBlockedFieldPaths(),
             'voiceInput' => false,
         ], $config);
     }
@@ -125,6 +129,11 @@ class ChatPanelJsConfigTest extends TestCase
         ]));
     }
 
+    private function blockedFormFields(): BlockedFormFields
+    {
+        return new BlockedFormFields(new BlockedConfigPaths(), new FakeDesignConfigMetadata());
+    }
+
     private function panel(PanelConfigProviderInterface ...$providers): ChatPanel
     {
         $context = $this->createStub(Context::class);
@@ -139,6 +148,7 @@ class ChatPanelJsConfigTest extends TestCase
             commandRegistry: new CommandRegistry(),
             commandRunner: $this->createStub(CommandRunner::class),
             formPolicy: new FormPolicy(),
+            blockedFormFields: $this->blockedFormFields(),
             exampleQuestions: $this->createStub(ExampleQuestions::class),
             voicePanelConfig: new VoicePanelConfig(new FakeConfigRepository(), new FakeLocaleResolver()),
             adminPath: new AdminPath(new FakeBackendUrl()),
