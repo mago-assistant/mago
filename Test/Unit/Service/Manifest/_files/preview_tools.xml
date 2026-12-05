@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Mago Assistant
+ *
+ * Every way a write can differ from what the model sent: a text in the route, a store view, a
+ * wrapped body, fixed values, casts, defaults, and steps that gate later ones.
+ */
+-->
+<config version="1">
+    <tool name="things" acl="Vendor_Things::things" module="Vendor_Things" description="Handle things.">
+        <action name="note" description="Add a note" method="POST" path="things/{code}/notes">
+            <param name="code" type="string" required="true" in="path"/>
+            <param name="text" type="string" required="true"/>
+            <param name="visible" type="boolean" default="false"/>
+            <param name="priority" type="integer" default="3"/>
+            <param name="tags" type="array" items="string"/>
+            <param name="store" type="string" in="store"/>
+        </action>
+        <action name="sync" description="Sync a thing" result="{steps.save}">
+            <param name="id" type="integer" required="true" in="path"/>
+            <param name="name" type="string"/>
+            <param name="reason" type="string"/>
+            <param name="amount" type="number"/>
+            <param name="labels" type="array" items="string"/>
+            <param name="store" type="string" in="store"/>
+            <step name="load" method="GET" path="things/{id}"/>
+            <step name="save" method="PUT" path="things/{id}" body="thing">
+                <field name="id" value="{id}" as="int"/>
+                <field name="name" value="{name}"/>
+                <field name="status_id" value="5" as="int"/>
+                <field name="source" value="mago"/>
+                <field name="amount" value="{amount}" as="string"/>
+                <field name="labels" value="{labels}" as="list"/>
+                <field name="title" value="Thing {id} of {name}"/>
+            </step>
+            <step name="log" method="POST" path="things/{id}/log" when="{reason}">
+                <field name="reason" value="{reason}"/>
+            </step>
+            <step name="notify" method="POST" path="things/{id}/notify" when="{steps.load.notify}">
+                <field name="reason" value="{reason}"/>
+            </step>
+            <step name="unlock" method="DELETE" path="things/{id}/lock"/>
+        </action>
+    </tool>
+</config>

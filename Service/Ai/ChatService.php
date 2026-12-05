@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Ai;
 
 use MageOS\AiBase\Api\AiClientInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
+use MagoAssistant\Mago\Api\Tool\CallPreviewToolInterface;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
@@ -478,12 +479,16 @@ class ChatService implements ChatServiceInterface
                 'name' => $tc['name'],
                 'description' => $t->getDescription(),
                 'input' => $shownInput,
-            ] + $this->describeRisk($t, $shownInput, $adminUserId);
+            ] + $this->describeCalls($t, $shownInput) + $this->describeRisk($t, $shownInput, $adminUserId);
             if ($this->privacyService->containsPersonalToken($tc['input'] ?? [])) {
                 $details['sensitive'] = true;
             }
             $confirmTools[] = $details;
-            $describedCalls[] = $tc + $this->withConcealedImpacts($details);
+            // The stored row keeps its tokens, in the calls as in the input next to them. Set, not
+            // merged: the calls on the row are the tool's, whatever the call came in with.
+            $stored = $tc + $this->withConcealedImpacts($details);
+            unset($stored['calls']);
+            $describedCalls[] = $stored + $this->describeCalls($t, $this->inputForAction($t, $tc['input'] ?? []));
         }
 
         return [$confirmTools, $describedCalls];
@@ -581,6 +586,12 @@ class ChatService implements ChatServiceInterface
                     'skipped' => true,
                     'reason' => 'The user chose not to run this action.',
                 ];
+                continue;
+            }
+
+            $changed = $this->changedSinceShown($toolCall, $adminUserId);
+            if ($changed !== null) {
+                $results[$toolCall['id']] = $changed;
                 continue;
             }
 
@@ -717,6 +728,60 @@ class ChatService implements ChatServiceInterface
         }
 
         return ['name' => $toolName, 'status' => 'done', 'duration_ms' => $elapsedMs];
+    }
+
+    /**
+     * The card showed the calls a write comes down to, and that is what the admin allowed. When the
+     * tool would now send something else (its declaration changed between the card and the
+     * confirmation), the write does not run: the refusal to record instead, or null.
+     *
+     * Compared as the stored row holds them, so with their privacy tokens on both sides.
+     *
+     * @param array<string, mixed> $toolCall
+     * @return array{error: string}|null
+     */
+    private function changedSinceShown(array $toolCall, ?int $adminUserId): ?array
+    {
+        if (!is_array($toolCall['calls'] ?? null)) {
+            return null;
+        }
+        $tool = $this->toolRegistry->getTool((string)($toolCall['name'] ?? ''), $adminUserId);
+        if ($tool === null) {
+            return null;
+        }
+        $input = is_array($toolCall['input'] ?? null) ? $toolCall['input'] : [];
+        $now = $this->describeCalls($tool, $this->inputForAction($tool, $input))['calls'] ?? [];
+        if (json_encode($now) === json_encode($toolCall['calls'])) {
+            return null;
+        }
+
+        return ['error' => 'What this action sends has changed since it was shown, so nothing was done. '
+            . 'Propose the action again, so the admin can confirm what is sent now.'];
+    }
+
+    /**
+     * The calls a write comes down to, for a tool that can tell: the card then shows what is sent,
+     * with what the tool adds itself, and not only what the model asked for. Empty for any other tool.
+     *
+     * @param ToolInterface $tool
+     * @param array<string, mixed> $input
+     * @return array{calls?: list<array<string, mixed>>}
+     */
+    private function describeCalls(ToolInterface $tool, array $input): array
+    {
+        if (!$tool instanceof CallPreviewToolInterface) {
+            return [];
+        }
+
+        try {
+            $calls = array_values($tool->getCallPreview($input));
+        } catch (\Throwable $e) {
+            // The card still shows what the model sent; a broken preview must not block the ask
+            $this->errorReporter->log('Tool Call Preview ' . $tool->getName(), $e);
+            $calls = [];
+        }
+
+        return $calls === [] ? [] : ['calls' => $calls];
     }
 
     /**
