@@ -7,7 +7,10 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\View;
 
 use Magento\Framework\Escaper;
+use Magento\Framework\Math\Random;
 use Magento\Framework\Translate\InlineInterface;
+use Magento\Framework\View\Helper\SecureHtmlRender\HtmlRenderer;
+use Magento\Framework\View\Helper\SecureHtmlRenderer;
 use Magento\Framework\ZendEscaper;
 use MagoAssistant\Mago\Model\Theme\AccentTokens;
 
@@ -156,11 +159,18 @@ trait RendersPanelTemplate
 
     private function renderFile(string $file, object $block, Escaper $escaper): string
     {
-        return (static function (object $block, Escaper $escaper, string $file): string {
+        $secureRenderer = new SecureHtmlRenderer(new HtmlRenderer($escaper), new Random());
+
+        return (static function (
+            object $block,
+            Escaper $escaper,
+            SecureHtmlRenderer $secureRenderer,
+            string $file
+        ): string {
             ob_start();
             include $file;
             return (string)ob_get_clean();
-        })($block, $escaper, $file);
+        })($block, $escaper, $secureRenderer, $file);
     }
 
     /**

@@ -1,12 +1,37 @@
 <?php
 /** @var \MagoAssistant\Mago\Block\Adminhtml\ChatPanel $block */
 /** @var \Magento\Framework\Escaper $escaper */
+/** @var \Magento\Framework\View\Helper\SecureHtmlRenderer $secureRenderer */
 if (!$block->isVisible()) {
     return;
 }
 $assistantName = $block->getAssistantName();
 $adminName = $block->getAdminFirstName();
 $hasAccess = $block->canUseAssistant();
+// Only rendered for an admin without access, next to the locked launcher it opens
+$lockedScript = <<<JS
+(function () {
+    'use strict';
+    var launcher = document.getElementById('mago-launcher-locked');
+    var panel = document.getElementById('mago-locked');
+    var close = document.getElementById('mago-locked-close');
+    if (!launcher || !panel) {
+        return;
+    }
+    function setOpen(open) {
+        panel.hidden = !open;
+        launcher.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    launcher.addEventListener('click', function () {
+        setOpen(panel.hidden);
+    });
+    if (close) {
+        close.addEventListener('click', function () {
+            setOpen(false);
+        });
+    }
+})();
+JS;
 $exampleQuestions = $block->getExampleQuestions();
 $starterIcons = [
     'stock' => '<path d="M3 7l6 6 4-4 8 8"/><path d="M21 11v6h-6"/>',
@@ -49,29 +74,7 @@ $starterIcons = [
         <p><?= $escaper->escapeHtml(__('Your account is not allowed to use the assistant. Ask your store administrator to grant you access, then reload this page.')) ?></p>
     </div>
 </div>
-<script>
-(function () {
-    'use strict';
-    var launcher = document.getElementById('mago-launcher-locked');
-    var panel = document.getElementById('mago-locked');
-    var close = document.getElementById('mago-locked-close');
-    if (!launcher || !panel) {
-        return;
-    }
-    function setOpen(open) {
-        panel.hidden = !open;
-        launcher.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-    launcher.addEventListener('click', function () {
-        setOpen(panel.hidden);
-    });
-    if (close) {
-        close.addEventListener('click', function () {
-            setOpen(false);
-        });
-    }
-})();
-</script>
+<?= /* @noEscape */ $secureRenderer->renderTag('script', [], $lockedScript, false) ?>
 <?php return; ?>
 <?php endif; ?>
 
@@ -153,7 +156,9 @@ $starterIcons = [
             <div id="mago-addons" class="mago-addons-section" hidden></div>
 
             <div class="mago-welcome-hint">
-                <kbd>/</kbd> <?= $escaper->escapeHtml(__('for skills')) ?>
+                <button type="button" id="mago-skills-hint" class="mago-welcome-hint-button" title="<?= $escaper->escapeHtmlAttr(__('Show the skills you can use')) ?>">
+                    <kbd>/</kbd> <?= $escaper->escapeHtml(__('for skills')) ?>
+                </button>
             </div>
         </div>
         <div id="mago-loading" class="mago-thinking" style="display:none;">

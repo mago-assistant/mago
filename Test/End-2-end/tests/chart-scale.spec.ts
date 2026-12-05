@@ -220,3 +220,60 @@ test('Keeps fourteen labelled columns inside the widget and labels every other d
   ]);
   await expect(widget.locator('.mago-column').nth(4)).toHaveAttribute('aria-label', 'Oct 6 · €601.00');
 });
+
+const fillRate = {
+  type: 'rankedBars',
+  label: 'Least filled attributes',
+  max: 100,
+  items: [
+    {label: 'mageos_shopping_feed_skip_submit', value: 5.8, valueText: '5.8%'},
+    {label: 'collar', value: 0, valueText: '0%'},
+  ],
+};
+
+test('Scales ranked bars to the max they are given instead of to the largest value', async ({page}) => {
+  await chatMock.install(page, widgetAnswer(fillRate));
+  await chatPanel.openOnDashboard(page);
+
+  await chatPanel.askAndAwaitReply(page, 'Which attributes are populated for the least number of SKUs?');
+
+  const fill = chatPanel.lastAssistantMessage(page).locator('.mago-ranked .mago-bar-fill').first();
+  await expect(fill).toHaveAttribute('style', /width: 5\.8%/);
+});
+
+test('Reads a value written with a percent sign instead of drawing a full bar', async ({page}) => {
+  await chatMock.install(page, widgetAnswer({
+    ...fillRate,
+    items: [{label: 'style_general', value: '5.8%'}, {label: 'collar', value: '0%'}, {label: 'material', value: '41%'}],
+  }));
+  await chatPanel.openOnDashboard(page);
+
+  await chatPanel.askAndAwaitReply(page, 'Which attributes are populated for the least number of SKUs?');
+
+  const fills = chatPanel.lastAssistantMessage(page).locator('.mago-ranked .mago-bar-fill');
+  await expect(fills.nth(0)).toHaveAttribute('style', /width: 5\.8%/);
+  await expect(fills.nth(1)).toHaveAttribute('style', /width: 0%/);
+  await expect(fills.nth(2)).toHaveAttribute('style', /width: 41%/);
+});
+
+test('Reads a max written with a percent sign like a number', async ({page}) => {
+  await chatMock.install(page, widgetAnswer({...fillRate, max: '100%'}));
+  await chatPanel.openOnDashboard(page);
+
+  await chatPanel.askAndAwaitReply(page, 'Which attributes are populated for the least number of SKUs?');
+
+  const fill = chatPanel.lastAssistantMessage(page).locator('.mago-ranked .mago-bar-fill').first();
+  await expect(fill).toHaveAttribute('style', /width: 5\.8%/);
+});
+
+test('Shows a long ranked bar label in full',async ({page}) => {
+  await chatMock.install(page, widgetAnswer(fillRate));
+  await chatPanel.openOnDashboard(page);
+
+  await chatPanel.askAndAwaitReply(page, 'Which attributes are populated for the least number of SKUs?');
+
+  const label = chatPanel.lastAssistantMessage(page).locator('.mago-ranked-label').first();
+  await expect(label).toHaveText('mageos_shopping_feed_skip_submit');
+  expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textOverflow !== 'ellipsis'))
+    .toBe(true);
+});

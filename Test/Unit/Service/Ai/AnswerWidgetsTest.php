@@ -25,7 +25,7 @@ final class AnswerWidgetsTest extends TestCase
         'stackedColumns', 'heatmap', 'funnel', 'entityList', 'table', 'record', 'confirmWrite', 'toolTrace',
         'callout', 'suggestions', 'choices', 'answerFooter', 'empty', 'skeleton', 'skillAsk', 'skillRunning',
         'skillLine', 'skillFailed', 'readLine', 'skillIrreversible', 'skillBulk', 'skillPlan', 'paramPrompt',
-        'undoCallout', 'sessionLog', 'skillMenu',
+        'undoCallout', 'sessionLog', 'skillMenu', 'productForm',
     ];
 
     #[Test]
@@ -59,6 +59,21 @@ final class AnswerWidgetsTest extends TestCase
         foreach ($cards as $card) {
             self::assertNotContains($card, $types);
         }
+    }
+
+    #[Test]
+    public function itTellsTheModelToScalePercentagesToAHundred(): void
+    {
+        self::assertStringContainsString('"max":100', $this->answerWidgets()->toPromptSection());
+    }
+
+    #[Test]
+    public function itKeepsRatesComparedWithEachOtherOnTheDefaultScale(): void
+    {
+        $section = $this->answerWidgets()->toPromptSection();
+
+        self::assertStringContainsString('"valueText":"5.8%"', $section);
+        self::assertStringContainsString('keep the default scale', $section);
     }
 
     #[Test]

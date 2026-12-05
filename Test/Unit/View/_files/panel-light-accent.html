@@ -104,7 +104,9 @@
             <div id="mago-addons" class="mago-addons-section" hidden></div>
 
             <div class="mago-welcome-hint">
-                <kbd>/</kbd> for skills            </div>
+                <button type="button" id="mago-skills-hint" class="mago-welcome-hint-button" title="Show&#x20;the&#x20;skills&#x20;you&#x20;can&#x20;use">
+                    <kbd>/</kbd> for skills                </button>
+            </div>
         </div>
         <div id="mago-loading" class="mago-thinking" style="display:none;">
             <span class="mago-spinner"></span>
@@ -127,16 +129,13 @@
         This looks like personal data. It is filtered best-effort before reaching the AI provider; avoid pasting customer details.    </div>
 </aside>
 
-<script>
-window.MAGO_CONFIG = {"streamUrl":"https://admin.test/mago/chat/stream","i18n":{}};
+<script>window.MAGO_CONFIG = {"streamUrl":"https://admin.test/mago/chat/stream","i18n":{}};
 window.MAGO_CONFIG.adminUser = 'Ada';
 window.MAGO_CONFIG.assistantName = 'Mago';
 window.MAGO_CONFIG.formKey = 'form\u002Dkey\u002D123';
 window.MAGO_CONFIG.skills = [];
 window.MAGO_CONFIG.commands = [];
-</script>
-<script>
-// Magento applies requirejs mixins only to modules required after its "mixins" module has
+</script><script>// Magento applies requirejs mixins only to modules required after its "mixins" module has
 // wrapped require(), and this inline script can run before that. Loading it first is what lets
 // another module extend mago-ui (MagoUI.register() from a mixin, see docs/widgets.md). Without a
 // "mixins" module the panel still loads, just without mixins.
@@ -148,5 +147,4 @@ window.MAGO_CONFIG.commands = [];
         });
     }
     require(['mixins'], loadPanel, loadPanel);
-})();
-</script>
+})();</script>
