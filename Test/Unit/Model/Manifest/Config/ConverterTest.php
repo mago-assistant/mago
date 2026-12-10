@@ -59,10 +59,10 @@ final class ConverterTest extends TestCase
     #[Test]
     public function toolsAreKeyedByNameWithTheirHeaderAndInstructions(): void
     {
-        self::assertSame(['rma'], array_keys($this->tools));
-        $tool = $this->tools['rma'];
+        self::assertSame(['mageos_rma'], array_keys($this->tools));
+        $tool = $this->tools['mageos_rma'];
 
-        self::assertSame('rma', $tool['name']);
+        self::assertSame('mageos_rma', $tool['name']);
         self::assertSame('MageOS_RMA::rma', $tool['acl']);
         self::assertSame('MageOS_RMA', $tool['module']);
         self::assertSame('Returns', $tool['title']);
@@ -78,7 +78,7 @@ final class ConverterTest extends TestCase
     #[Test]
     public function anActionWithMethodAndPathBecomesItsOwnSingleStep(): void
     {
-        $search = $this->tools['rma']['actions']['search'];
+        $search = $this->tools['mageos_rma']['actions']['search'];
 
         self::assertTrue($search['readonly']);
         self::assertFalse($search['irreversible']);
@@ -99,7 +99,7 @@ final class ConverterTest extends TestCase
     #[Test]
     public function paramsCarryLocationCriteriaAndDefaults(): void
     {
-        $params = $this->tools['rma']['actions']['search']['params'];
+        $params = $this->tools['mageos_rma']['actions']['search']['params'];
 
         self::assertSame(['query', 'limit', 'store'], array_keys($params));
         self::assertSame([
@@ -124,7 +124,7 @@ final class ConverterTest extends TestCase
     #[Test]
     public function aParamWithoutLocationGoesInTheBodyAndAnEnumIsTrimmed(): void
     {
-        $create = $this->tools['rma']['actions']['create'];
+        $create = $this->tools['mageos_rma']['actions']['create'];
 
         self::assertSame('body', $create['params']['order_id']['in']);
         self::assertSame('integer', $create['params']['order_id']['type']);
@@ -139,7 +139,7 @@ final class ConverterTest extends TestCase
     #[Test]
     public function privacyFieldsPickAndLinksAreRead(): void
     {
-        $search = $this->tools['rma']['actions']['search'];
+        $search = $this->tools['mageos_rma']['actions']['search'];
 
         self::assertSame([
             'entity_id' => ['public'],
@@ -158,7 +158,7 @@ final class ConverterTest extends TestCase
     #[Test]
     public function explicitStepsKeepOrderConditionsAndCastFields(): void
     {
-        $publish = $this->tools['rma']['actions']['approve'];
+        $publish = $this->tools['mageos_rma']['actions']['approve'];
 
         self::assertTrue($publish['irreversible']);
         self::assertSame('RMA {entity_id} is approved and the customer is told.', $publish['impact']);
@@ -194,7 +194,7 @@ final class ConverterTest extends TestCase
         self::assertTrue($actions['save']['readonly_declared']);
         self::assertTrue($actions['load']['readonly']);
         self::assertFalse($actions['chain']['readonly'], 'one writing step makes the whole action a write');
-        self::assertFalse($this->tools['rma']['actions']['create']['readonly_declared']);
+        self::assertFalse($this->tools['mageos_rma']['actions']['create']['readonly_declared']);
     }
 
     #[Test]

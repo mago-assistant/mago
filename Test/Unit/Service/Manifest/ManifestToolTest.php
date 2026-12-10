@@ -60,7 +60,7 @@ final class ManifestToolTest extends TestCase
     {
         $tool = $this->tool();
 
-        self::assertSame('rma', $tool->getName());
+        self::assertSame('mageos_rma', $tool->getName());
         self::assertSame('Returns', $tool->getDisplayName());
         self::assertSame(
             'Search and handle return requests. Actions: "search" (Find RMAs by number), '

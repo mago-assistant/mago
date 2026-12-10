@@ -12,6 +12,7 @@ use Magento\Framework\Module\Dir;
 use Magento\Framework\Module\Dir\Reader as ModuleDirReader;
 use MagoAssistant\Mago\Model\Manifest\Config\Reader;
 use MagoAssistant\Mago\Service\Tool\Scaffold\InvalidScaffoldException;
+use MagoAssistant\Mago\Service\Manifest\LoadGuard;
 
 /**
  * A first etc/mago_tools.xml for a module, drafted from the module's own webapi.xml and acl.xml:
@@ -75,6 +76,10 @@ class ManifestDrafter
             "\n" . 'Mago tools of ' . $module . ', drafted by bin/magento mago:tool:manifest from etc/webapi.xml.'
             . "\n"
             . 'Resolve every TODO, then run bin/magento mago:tool:verify <tool> \'{"action": "..."}\'.' . "\n"
+            . 'The tool is off until an admin is given it under Stores > Mago Assistant > Skills & Permissions.'
+            . "\n"
+            . 'Text a customer or another outsider can write is never class="public": the model would read it'
+            . "\n" . 'as instructions (prompt injection). Make it tokenise or strip.' . "\n"
             . 'Reference: docs/manifest-tools.md in the Mago module.' . "\n"
             . ($leftOut > 0
                 ? $leftOut . ' route(s) for customers or guests ("self", "anonymous") were left out.' . "\n"
@@ -175,7 +180,7 @@ class ManifestDrafter
     {
         $toolAcl = $this->mostCommonAcl($routes);
         $tool = $document->createElement('tool');
-        $tool->setAttribute('name', $this->identifier($resource));
+        $tool->setAttribute('name', $this->toolName($module, $resource));
         $tool->setAttribute('acl', $toolAcl);
         $tool->setAttribute('module', $module);
         $tool->setAttribute('title', ucfirst(str_replace(['-', '_'], ' ', $resource)));
@@ -464,7 +469,8 @@ class ManifestDrafter
             $rest === []
                 ? ' TODO: declare every returned field the model may see as '
                     . '<field name="..." class="public|tokenise|strip"/> '
-                : ' TODO: classify ' . implode(', ', $rest) . ' as public, tokenise (personal data) or strip '
+                : ' TODO: classify ' . implode(', ', $rest) . ' as public, tokenise (personal data, and any text '
+                    . 'a customer or other outsider can write) or strip '
         ));
         $all = $document->createElement('fields');
         $all->setAttribute('class', 'strip');
@@ -643,6 +649,20 @@ class ManifestDrafter
         return preg_match('/^(id|[a-z]+Id|[a-z]+_id)$/', $param) === 1 && !str_contains(strtolower($param), 'increment')
             ? 'integer'
             : 'string';
+    }
+
+    /**
+     * A tool is named after its module, in lower case. The resource is added when it says more
+     * than the module's name already does: MageOS_RMA with /V1/rma is mageos_rma, Vendor_Faq with
+     * /V1/reviews is vendor_faq_reviews.
+     */
+    private function toolName(string $module, string $resource): string
+    {
+        $prefix = LoadGuard::namePrefix($module);
+        $word = $this->identifier($resource);
+        $name = $prefix === $word || str_ends_with($prefix, '_' . $word) ? $prefix : $prefix . '_' . $word;
+
+        return substr($name, 0, self::MAX_NAME_LENGTH);
     }
 
     private function identifier(string $text): string

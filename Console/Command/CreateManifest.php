@@ -89,6 +89,9 @@ class CreateManifest extends Command
             '  bin/magento cache:clean config',
             '  bin/magento mago:tool:verify <tool> \'{"action": "<action>"}\'',
             '',
+            'The tool is off until an admin is given it: Stores > Mago Assistant > Skills & Permissions.',
+            'Text a customer or another outsider can write is never class="public" (prompt injection).',
+            '',
             'Guide: docs/manifest-tools.md in the Mago module.',
         ]);
 

@@ -8,7 +8,7 @@
  */
 -->
 <config version="1">
-    <tool name="fixture_blocks" acl="Magento_Cms::block" module="MagoFixture_Manifest" title="Fixture blocks"
+    <tool name="magofixture_manifest" acl="Magento_Cms::block" module="MagoFixture_Manifest" title="Fixture blocks"
           description="Find and create CMS blocks through a manifest, for the End-2-end suite.">
         <action name="search" description="Find CMS blocks by identifier" method="GET" path="cmsBlock/search" readonly="true">
             <param name="identifier" type="string" description="Part of the block identifier" in="criteria" condition="like" wrap="%"/>

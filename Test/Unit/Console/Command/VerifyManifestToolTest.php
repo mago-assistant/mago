@@ -56,7 +56,7 @@ final class VerifyManifestToolTest extends TestCase
     {
         $tester = $this->tester();
 
-        $exitCode = $tester->execute(['tool' => 'rma']);
+        $exitCode = $tester->execute(['tool' => 'mageos_rma']);
         $display = $tester->getDisplay();
 
         self::assertSame(Command::SUCCESS, $exitCode, $display);
@@ -76,7 +76,7 @@ final class VerifyManifestToolTest extends TestCase
         ]);
         $tester = $this->tester();
 
-        $exitCode = $tester->execute(['tool' => 'rma', 'params' => '{"action": "search", "query": "R"}']);
+        $exitCode = $tester->execute(['tool' => 'mageos_rma', 'params' => '{"action": "search", "query": "R"}']);
         $display = $tester->getDisplay();
 
         self::assertSame(Command::SUCCESS, $exitCode, $display);
@@ -90,7 +90,7 @@ final class VerifyManifestToolTest extends TestCase
     {
         $tester = $this->tester();
 
-        self::assertSame(Command::FAILURE, $tester->execute(['tool' => 'rma', 'params' => '{"action": "serch"}']));
+        self::assertSame(Command::FAILURE, $tester->execute(['tool' => 'mageos_rma', 'params' => '{"action": "serch"}']));
         self::assertStringContainsString('[fail] There is no action "serch"', $tester->getDisplay());
 
         self::assertSame(Command::FAILURE, $tester->execute(['tool' => 'rmaa']));

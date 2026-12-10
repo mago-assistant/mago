@@ -21,6 +21,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeTool;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeOptInTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Service\Manifest\ManifestChecker;
 use MagoAssistant\Mago\Service\Manifest\ManifestTool;
@@ -116,6 +117,29 @@ final class ToolVerifierTest extends TestCase
 
         self::assertSame([], $this->messagesWith(CheckStatus::Failure, $checks));
         self::assertStringContainsString('Gated per user', implode("\n", $this->messagesWith(CheckStatus::Pass, $checks)));
+    }
+
+    /**
+     * A tool from another module passes and is still offered to nobody until it is switched on;
+     * verify says so. A tool of Mago's own gets no such line.
+     */
+    #[Test]
+    public function itSaysThatAToolFromAnotherModuleIsOffUntilSwitchedOn(): void
+    {
+        $fromAnotherModule = new FakeOptInTool('rma', ['search'], ['search'], self::ACL);
+
+        $passes = implode("\n", $this->messagesWith(
+            CheckStatus::Pass,
+            $this->verifier()->inspect($fromAnotherModule, ['action' => 'search'])
+        ));
+        $ownPasses = implode("\n", $this->messagesWith(
+            CheckStatus::Pass,
+            $this->verifier()->inspect($this->tool(), ['action' => 'check'])
+        ));
+
+        self::assertStringContainsString('Off until switched on', $passes);
+        self::assertStringContainsString('Skills & Permissions', $passes);
+        self::assertStringNotContainsString('Off until switched on', $ownPasses);
     }
 
     #[Test]

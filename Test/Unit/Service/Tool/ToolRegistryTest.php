@@ -19,6 +19,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAvailabilityAwareTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeOptInTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeTool;
@@ -452,6 +453,85 @@ final class ToolRegistryTest extends TestCase
                 return $this->tools;
             }
         };
+    }
+
+    /**
+     * A tool from another module is not offered to the model until the admin is given it: holding
+     * the assistant's own read and write grants leaves its name and actions out of every list.
+     */
+    #[Test]
+    public function aToolFromAnotherModuleIsLeftOutUntilTheAdminIsGivenIt(): void
+    {
+        $tool = new FakeOptInTool('rma', ['search', 'approve'], ['search']);
+        $blanket = (new FakePermissionChecker())
+            ->withDecision('rma', 'read', true)
+            ->withDecision('rma', 'write', true);
+        $registry = new ToolRegistry($blanket, [$tool]);
+
+        self::assertSame([], $registry->getEnabledTools(7));
+        self::assertSame([], $registry->getToolDefinitions(7));
+        self::assertNull($registry->getTool('rma', 7));
+        self::assertFalse($registry->isGranted($tool, 7));
+        self::assertFalse($registry->hasWriteAccess($tool, 7));
+        self::assertFalse($registry->isCallAllowed($tool, ['action' => 'search'], 7));
+        self::assertSame([$tool], $registry->getAllTools(), 'it is still listed on the Skills page');
+    }
+
+    #[Test]
+    public function aToolFromAnotherModuleIsOfferedAsFarAsItWasGiven(): void
+    {
+        $tool = new FakeOptInTool('rma', ['search', 'approve'], ['search']);
+        $read = new ToolRegistry((new FakePermissionChecker())->withExplicitGrant('rma', 'read'), [$tool]);
+        $write = new ToolRegistry(
+            (new FakePermissionChecker())->withExplicitGrant('rma', 'read')->withExplicitGrant('rma', 'write'),
+            [$tool]
+        );
+
+        self::assertSame(['search'], $read->getToolDefinitions(7)[0]['parameters']['properties']['action']['enum']);
+        self::assertTrue($read->isGranted($tool, 7));
+        self::assertTrue($read->isCallAllowed($tool, ['action' => 'search'], 7));
+        self::assertFalse($read->isCallAllowed($tool, ['action' => 'approve'], 7));
+        self::assertSame(
+            ['search', 'approve'],
+            $write->getToolDefinitions(7)[0]['parameters']['properties']['action']['enum']
+        );
+        self::assertTrue($write->isCallAllowed($tool, ['action' => 'approve'], 7));
+    }
+
+    /**
+     * The ways of not having it all leave it out: a Disabled row (no explicit grant), a call
+     * without an admin, and a read row on a tool that only writes.
+     */
+    #[Test]
+    public function aToolFromAnotherModuleStaysOutForADisabledRowNoAdminAndAReadRowOnAWriteOnlyTool(): void
+    {
+        $tool = new FakeOptInTool('rma', ['search', 'approve'], ['search']);
+        $writeOnly = new FakeOptInTool('rma_close', ['close'], []);
+        $disabled = (new FakePermissionChecker())->withDecision('rma', 'read', false);
+        $readRow = (new FakePermissionChecker())->withExplicitGrant('rma_close', 'read');
+        $granted = (new FakePermissionChecker())->withExplicitGrant('rma', 'read')->onlyForAdmin(7);
+
+        self::assertSame([], (new ToolRegistry($disabled, [$tool]))->getEnabledTools(7));
+        self::assertSame([], (new ToolRegistry($granted, [$tool]))->getEnabledTools(null));
+        self::assertSame([], (new ToolRegistry($granted, [$tool]))->getToolDefinitions(8));
+        self::assertCount(1, (new ToolRegistry($granted, [$tool]))->getEnabledTools(7));
+        self::assertSame([], (new ToolRegistry($readRow, [$writeOnly]))->getEnabledTools(7));
+        self::assertFalse((new ToolRegistry($readRow, [$writeOnly]))->isGranted($writeOnly, 7));
+    }
+
+    /**
+     * A registry built without a permission checker has nothing to give the tool with, so it stays
+     * out there too.
+     */
+    #[Test]
+    public function aToolFromAnotherModuleStaysOutWithoutAPermissionChecker(): void
+    {
+        $tool = new FakeOptInTool('rma', ['search'], ['search']);
+        $registry = new ToolRegistry(null, [$tool]);
+
+        self::assertSame([], $registry->getEnabledTools(7));
+        self::assertFalse($registry->isGranted($tool, 7));
+        self::assertFalse($registry->isCallAllowed($tool, ['action' => 'search'], 7));
     }
 
     /**

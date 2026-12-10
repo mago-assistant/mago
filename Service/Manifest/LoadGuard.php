@@ -8,7 +8,8 @@ namespace MagoAssistant\Mago\Service\Manifest;
 
 /**
  * What a manifest may not declare, however well-formed it is. A tool that does is left out when
- * the manifests are read, so it never reaches the chat.
+ * the manifests are read, so it never reaches the chat. That starts with its name: a tool is named
+ * after the module that declares it.
  *
  * @phpstan-import-type ToolDef from \MagoAssistant\Mago\Model\Manifest\Config\Converter
  * @phpstan-import-type ActionDef from \MagoAssistant\Mago\Model\Manifest\Config\Converter
@@ -34,6 +35,14 @@ class LoadGuard
      */
     public function refusal(array $tool): ?string
     {
+        if (!$this->isNamedAfterItsModule($tool['name'], $tool['module'])) {
+            $prefix = self::namePrefix($tool['module']);
+
+            return 'its name has to be "' . $prefix . '", the name of its module in lower case, or start with "'
+                . $prefix . '_". What an admin is given is stored under the name of the tool, so the name says '
+                . 'whose tool it is and no other module can take it';
+        }
+
         foreach ($tool['actions'] as $action) {
             foreach ($action['steps'] as $step) {
                 $label = 'action "' . $action['name'] . '"'
@@ -52,6 +61,23 @@ class LoadGuard
         }
 
         return null;
+    }
+
+    /**
+     * What the name of every tool of a module starts with: the module's name in lower case
+     * (MageOS_RMA gives mageos_rma). A module with one tool names it just that; with more, each
+     * adds a word of its own (mageos_rma_items).
+     */
+    public static function namePrefix(string $module): string
+    {
+        return strtolower($module);
+    }
+
+    private function isNamedAfterItsModule(string $name, string $module): bool
+    {
+        $prefix = self::namePrefix($module);
+
+        return $prefix !== '' && ($name === $prefix || str_starts_with($name, $prefix . '_'));
     }
 
     /**

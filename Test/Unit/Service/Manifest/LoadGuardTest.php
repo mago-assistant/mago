@@ -97,12 +97,12 @@ final class LoadGuardTest extends TestCase
     {
         $document = new \DOMDocument();
         $document->loadXML(
-            '<config version="1"><tool name="t" acl="V::a" module="Vendor_Module" description="d">'
+            '<config version="1"><tool name="vendor_module" acl="V::a" module="Vendor_Module" description="d">'
             . $action . '</tool></config>'
         );
         $tools = (new Converter())->convert($document);
 
-        $refusal = (new LoadGuard(new Placeholders()))->refusal($tools['t']);
+        $refusal = (new LoadGuard(new Placeholders()))->refusal($tools['vendor_module']);
 
         if ($expected === null) {
             self::assertNull($refusal);
@@ -124,5 +124,51 @@ final class LoadGuardTest extends TestCase
         self::assertTrue($guard->isOwnRoute('mago'));
         self::assertFalse($guard->isOwnRoute('rma/mago'));
         self::assertFalse($guard->isOwnRoute('mago-things/5'));
+    }
+
+    /**
+     * What an admin is given is stored under the tool's name, so the name is the module's: just
+     * that, or that and a word of the module's own. Letters the module's name merely starts with,
+     * another module's name and a free name are all refused, with the name to use.
+     *
+     * @return iterable<string, array{0: string, 1: string, 2: bool}>
+     */
+    public static function names(): iterable
+    {
+        yield 'the name of the module' => ['mageos_rma', 'MageOS_RMA', true];
+        yield 'the name of the module and a word' => ['mageos_rma_labels', 'MageOS_RMA', true];
+        yield 'a free name' => ['rma', 'MageOS_RMA', false];
+        yield 'the vendor alone' => ['mageos', 'MageOS_RMA', false];
+        yield 'another module of the same vendor' => ['mageos_rmaplus', 'MageOS_RMA', false];
+        yield 'another module' => ['vendor_returns', 'MageOS_RMA', false];
+        yield 'the module name somewhere else in it' => ['my_mageos_rma', 'MageOS_RMA', false];
+        yield 'digits in the module name' => ['acme_shop2_orders', 'Acme_Shop2', true];
+    }
+
+    #[Test]
+    #[DataProvider('names')]
+    public function aToolIsNamedAfterItsModule(string $name, string $module, bool $allowed): void
+    {
+        $document = new \DOMDocument();
+        $document->loadXML(
+            '<config version="1"><tool name="' . $name . '" acl="V::a" module="' . $module . '" description="d">'
+            . '<action name="list" description="d" method="GET" path="x"/></tool></config>'
+        );
+        $tool = (new Converter())->convert($document)[$name];
+
+        $refusal = (new LoadGuard(new Placeholders()))->refusal($tool);
+
+        if ($allowed) {
+            self::assertNull($refusal);
+
+            return;
+        }
+        $prefix = strtolower($module);
+        self::assertSame(
+            'its name has to be "' . $prefix . '", the name of its module in lower case, or start with "'
+            . $prefix . '_". What an admin is given is stored under the name of the tool, so the name says '
+            . 'whose tool it is and no other module can take it',
+            $refusal
+        );
     }
 }

@@ -40,18 +40,18 @@ final class ManifestDrafterTest extends TestCase
     {
         $tools = $this->tools();
 
-        self::assertSame(['faq', 'reviews'], array_keys($tools));
-        self::assertSame('Vendor_Faq::faq_manage', $tools['faq']['acl']);
-        self::assertSame('Vendor_Faq', $tools['faq']['module']);
-        self::assertSame('Faq', $tools['faq']['title']);
-        self::assertStringStartsWith('TODO:', $tools['faq']['description']);
-        self::assertSame('Vendor_Faq::reviews', $tools['reviews']['acl']);
+        self::assertSame(['vendor_faq', 'vendor_faq_reviews'], array_keys($tools));
+        self::assertSame('Vendor_Faq::faq_manage', $tools['vendor_faq']['acl']);
+        self::assertSame('Vendor_Faq', $tools['vendor_faq']['module']);
+        self::assertSame('Faq', $tools['vendor_faq']['title']);
+        self::assertStringStartsWith('TODO:', $tools['vendor_faq']['description']);
+        self::assertSame('Vendor_Faq::reviews', $tools['vendor_faq_reviews']['acl']);
     }
 
     #[Test]
     public function everyRouteBecomesAnActionNamedByVerbAndResource(): void
     {
-        $actions = $this->tools()['faq']['actions'];
+        $actions = $this->tools()['vendor_faq']['actions'];
 
         self::assertSame(
             ['list_questions', 'get_questions', 'create_questions', 'update_questions', 'delete_questions',
@@ -67,7 +67,7 @@ final class ManifestDrafterTest extends TestCase
     #[Test]
     public function readsAreReadonlyDeletesIrreversibleAndADifferingResourceIsNamed(): void
     {
-        $actions = $this->tools()['faq']['actions'];
+        $actions = $this->tools()['vendor_faq']['actions'];
 
         self::assertTrue($actions['list_questions']['readonly']);
         self::assertTrue($actions['get_questions']['readonly']);
@@ -82,7 +82,7 @@ final class ManifestDrafterTest extends TestCase
     #[Test]
     public function aListGetsTextCriteriaAndAPageSizeAndAGetItsPathParameter(): void
     {
-        $actions = $this->tools()['faq']['actions'];
+        $actions = $this->tools()['vendor_faq']['actions'];
 
         $list = $actions['list_questions']['params'];
         self::assertSame(['query', 'limit'], array_keys($list));
@@ -103,7 +103,7 @@ final class ManifestDrafterTest extends TestCase
     #[Test]
     public function aWriteTakesItsBodyFromTheDataInterfaceWithoutIdsAndTimestamps(): void
     {
-        $actions = $this->tools()['faq']['actions'];
+        $actions = $this->tools()['vendor_faq']['actions'];
 
         $create = $actions['create_questions'];
         self::assertSame('entity', $create['steps'][0]['body']);
@@ -126,7 +126,7 @@ final class ManifestDrafterTest extends TestCase
     #[Test]
     public function scalarServiceArgumentsBecomeBodyParametersRequiredWhenTheMethodRequiresThem(): void
     {
-        $publish = $this->tools()['faq']['actions']['create_questions_publish'];
+        $publish = $this->tools()['vendor_faq']['actions']['create_questions_publish'];
 
         self::assertNull($publish['steps'][0]['body']);
         self::assertSame(['faq_id', 'note', 'notify'], array_keys($publish['params']));
@@ -140,12 +140,12 @@ final class ManifestDrafterTest extends TestCase
     public function idsArePublicAndEveryOtherFieldIsStrippedUntilClassified(): void
     {
         $xml = $this->drafter()->draft('Vendor_Faq');
-        $get = $this->tools()['faq']['actions']['get_questions'];
+        $get = $this->tools()['vendor_faq']['actions']['get_questions'];
 
         self::assertSame(['faq_id' => ['public'], '*' => ['strip']], $get['fields']);
         self::assertStringContainsString(
             'TODO: classify question, answer, is_active, product_skus, created_at, vat_id, note as public, tokenise '
-            . '(personal data) '
+            . '(personal data, and any text a customer or other outsider can write) '
             . 'or strip',
             $xml
         );
@@ -155,7 +155,7 @@ final class ManifestDrafterTest extends TestCase
     public function aServiceThatCannotBeLoadedLeavesATodoInsteadOfBodyParameters(): void
     {
         $xml = $this->drafter()->draft('Vendor_Faq');
-        $topics = $this->tools()['faq']['actions']['create_topics'];
+        $topics = $this->tools()['vendor_faq']['actions']['create_topics'];
 
         self::assertSame([], $topics['params']);
         self::assertNull($topics['steps'][0]['body']);
@@ -198,12 +198,16 @@ final class ManifestDrafterTest extends TestCase
         $tools = $this->tools('Vendor_Mixed');
 
         self::assertTrue($this->validates($xml), 'long and colliding names must not break the schema');
-        self::assertSame(['rma', 'rma_lines'], array_keys($tools), 'rma-lines and rma_lines are one tool');
-        self::assertSame(['list', 'get'], array_keys($tools['rma_lines']['actions']));
-        foreach (array_keys($tools['rma']['actions']) as $name) {
+        self::assertSame(
+            ['vendor_mixed_rma', 'vendor_mixed_rma_lines'],
+            array_keys($tools),
+            'rma-lines and rma_lines are one tool'
+        );
+        self::assertSame(['list', 'get'], array_keys($tools['vendor_mixed_rma_lines']['actions']));
+        foreach (array_keys($tools['vendor_mixed_rma']['actions']) as $name) {
             self::assertLessThanOrEqual(64, strlen((string)$name));
         }
-        self::assertCount(8, $tools['rma']['actions'], 'the two long names stay apart');
+        self::assertCount(8, $tools['vendor_mixed_rma']['actions'], 'the two long names stay apart');
     }
 
     /**
@@ -212,7 +216,7 @@ final class ManifestDrafterTest extends TestCase
     #[Test]
     public function aPathParameterIsTypedByTheContractAndAnIncrementIdIsText(): void
     {
-        $actions = $this->tools('Vendor_Mixed')['rma']['actions'];
+        $actions = $this->tools('Vendor_Mixed')['vendor_mixed_rma']['actions'];
 
         self::assertSame('string', $actions['get_increment_id']['params']['increment_id']['type']);
         self::assertSame('integer', $actions['create_invoice']['params']['order_id']['type']);
@@ -225,7 +229,7 @@ final class ManifestDrafterTest extends TestCase
     public function aMixedSignatureGetsItsScalarsAndATodoInsteadOfAGuessedWrapper(): void
     {
         $xml = $this->drafter()->draft('Vendor_Mixed');
-        $invoice = $this->tools('Vendor_Mixed')['rma']['actions']['create_invoice'];
+        $invoice = $this->tools('Vendor_Mixed')['vendor_mixed_rma']['actions']['create_invoice'];
 
         self::assertNull($invoice['steps'][0]['body']);
         self::assertSame(['order_id', 'capture'], array_keys($invoice['params']));
@@ -240,7 +244,7 @@ final class ManifestDrafterTest extends TestCase
     public function theDraftDoesNotDecideWhatItCannotKnow(): void
     {
         $xml = $this->drafter()->draft('Vendor_Mixed');
-        $actions = $this->tools('Vendor_Mixed')['rma']['actions'];
+        $actions = $this->tools('Vendor_Mixed')['vendor_mixed_rma']['actions'];
 
         $reasons = $actions['get_reasons'];
         self::assertSame('query', $reasons['params']['store_id']['in']);

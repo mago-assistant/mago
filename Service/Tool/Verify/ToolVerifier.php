@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Tool\Verify;
 
 use MagoAssistant\Mago\Api\Acl;
 use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
+use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
 use MagoAssistant\Mago\Service\Manifest\ManifestChecker;
@@ -52,6 +53,7 @@ class ToolVerifier
             ...$this->checkAcls($tool, [], 'without input'),
             ...($params === [] ? $this->checkInputNeeded($tool) : $this->checkAcls($tool, $params, 'for this call')),
             $this->checkAccess($tool, $params),
+            ...$this->checkOptIn($tool),
             ...$this->checkOwnClassification($tool, $params),
             ...$this->checkManifest($tool, $params),
         ];
@@ -256,6 +258,22 @@ class ToolVerifier
         return $isReadCall
             ? ToolCheck::pass('This call reads: it runs without confirmation')
             : ToolCheck::pass('This call writes: the admin confirms it in the panel');
+    }
+
+    /**
+     * A tool that is off until granted passes every check and still answers nobody: say so, or the
+     * author looks for a fault that is not there.
+     *
+     * @return ToolCheck[]
+     */
+    private function checkOptIn(ToolInterface $tool): array
+    {
+        return $tool instanceof OptInToolInterface
+            ? [ToolCheck::pass(
+                'Off until switched on: the chat offers it only to an admin given it under '
+                . 'Stores > Mago Assistant > Skills & Permissions, on top of the ACL above'
+            )]
+            : [];
     }
 
     /**

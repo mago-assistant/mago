@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Ai;
 
 use MageOS\AiBase\Api\AiClientInterface;
+use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Api\Tool\CallPreviewToolInterface;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
@@ -480,6 +481,10 @@ class ChatService implements ChatServiceInterface
                 'description' => $t->getDescription(),
                 'input' => $shownInput,
             ] + $this->describeCalls($t, $shownInput) + $this->describeRisk($t, $shownInput, $adminUserId);
+            if ($t instanceof OptInToolInterface) {
+                // A write Mago did not define says on its card which module did
+                $details['origin'] = $t->getDeclaringModule();
+            }
             if ($this->privacyService->containsPersonalToken($tc['input'] ?? [])) {
                 $details['sensitive'] = true;
             }

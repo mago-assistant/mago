@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Tool;
 use MagoAssistant\Mago\Api\Acl;
 use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
 use MagoAssistant\Mago\Api\Tool\AvailabilityAwareToolInterface;
+use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Api\Tool\ToolProviderInterface;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
@@ -213,16 +214,20 @@ class ToolRegistry
     public function isCallAllowed(ToolInterface $tool, array $input, ?int $adminUserId): bool
     {
         if ($this->permissionChecker === null) {
-            return true;
+            return !$tool instanceof OptInToolInterface;
         }
         $action = $tool->isReadOnlyAction($input) ? 'read' : 'write';
+        if ($tool instanceof OptInToolInterface) {
+            return $this->permissionChecker->isExplicitlyAllowed($adminUserId ?? 0, $tool->getName(), $action);
+        }
         return $this->permissionChecker->isAllowed($adminUserId ?? 0, $tool->getName(), $action);
     }
 
     /**
-     * Whether the admin user holds a write grant for the tool. For a per-user tool only an explicit
-     * row counts, so an ungranted one is advertised with its read actions alone when it has any; a
-     * write-only one keeps its actions so the refusal can be relayed (#220).
+     * Whether the admin user holds a write grant for the tool. For a per-user tool and for one that
+     * is off until granted only an explicit row counts. An ungranted per-user tool is advertised
+     * with its read actions alone when it has any; a write-only one keeps its actions so the
+     * refusal can be relayed (#220).
      *
      * @param ToolInterface $tool
      * @param int|null $adminUserId
@@ -231,9 +236,9 @@ class ToolRegistry
     public function hasWriteAccess(ToolInterface $tool, ?int $adminUserId): bool
     {
         if ($this->permissionChecker === null) {
-            return true;
+            return !$tool instanceof OptInToolInterface;
         }
-        if ($this->isPerUser($tool)) {
+        if ($this->needsARow($tool)) {
             return $this->permissionChecker->isExplicitlyAllowed($adminUserId ?? 0, $tool->getName(), 'write');
         }
         return $this->permissionChecker->isAllowed($adminUserId ?? 0, $tool->getName(), 'write');
@@ -250,8 +255,11 @@ class ToolRegistry
      */
     public function isGranted(ToolInterface $tool, ?int $adminUserId): bool
     {
-        if ($this->permissionChecker === null || !$this->isPerUser($tool)) {
+        if (!$this->needsARow($tool)) {
             return true;
+        }
+        if ($this->permissionChecker === null) {
+            return !$tool instanceof OptInToolInterface;
         }
         return $this->permissionChecker->isExplicitlyAllowed(
             $adminUserId ?? 0,
@@ -260,18 +268,33 @@ class ToolRegistry
         );
     }
 
-    private function isPerUser(ToolInterface $tool): bool
+    /**
+     * Whether only a row of the admin's own under Skills & Permissions gives the tool, and the
+     * module-wide assistant grant does not stand in for it.
+     */
+    private function needsARow(ToolInterface $tool): bool
     {
-        return $tool->getMagentoAcl() === Acl::MAGO_PER_USER;
+        return $tool instanceof OptInToolInterface || $tool->getMagentoAcl() === Acl::MAGO_PER_USER;
     }
 
     /**
      * A tool gated per user (Acl::MAGO_PER_USER) stays in the list without a grant: ToolAccess
      * refuses the call and the model relays that. Hidden, the model answers the question with
      * whatever other tool comes close and presents a guess as the result.
+     *
+     * A tool that is off until granted (OptInToolInterface) is the other way round: without a row
+     * it is left out, so its name, actions and descriptions never reach the model. Without a
+     * permission checker there is nothing to grant it with, and it stays out.
      */
     private function isToolAvailable(ToolInterface $tool, ?int $adminUserId): bool
     {
+        if ($tool instanceof OptInToolInterface) {
+            return $this->permissionChecker !== null && $this->permissionChecker->isExplicitlyAllowed(
+                $adminUserId ?? 0,
+                $tool->getName(),
+                $this->lowestAction($tool)
+            );
+        }
         if ($this->permissionChecker === null) {
             return true;
         }

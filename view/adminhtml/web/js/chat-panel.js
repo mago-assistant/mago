@@ -2208,6 +2208,14 @@ define([
         if (tools.some(function(t) { return t.sensitive; })) {
             actions.parentNode.insertBefore(UI.callout({tone: 'warn', text: t('This writes values that were masked for privacy: personal or customer data, such as a name, an email address or an order number. Check them before you allow it.')}), actions);
         }
+        // A write that comes from another module's manifest names that module: Mago shows the call, the
+        // module decided what it does.
+        var origins = tools.map(function(tool) { return tool.origin; }).filter(function(origin, index, all) {
+            return origin && all.indexOf(origin) === index;
+        });
+        if (origins.length) {
+            actions.parentNode.insertBefore(UI.callout({tone: 'info', text: t('From the module %1, not verified by Mago.', origins.join(', '))}), actions);
+        }
         msgEl.appendChild(card);
         msgs.scrollTop = msgs.scrollHeight;
 

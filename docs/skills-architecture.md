@@ -674,9 +674,11 @@ Magento_Backend::admin
 
 A tool declaring `Acl::MAGO_PER_USER` runs only for an admin with an explicit row for it under Stores > Mago Assistant > Skills & Permissions, whatever the role holds. Without one it stays in the model's tool list, with its read actions only when it has any (a write-only tool keeps its actions), so the model relays the refusal instead of answering with another tool; it is left out of the slash legend and the command menu. An explicit Disabled row hides it from the model as well. Declare `MAGO_PER_USER` for the whole tool, not for single actions: the legend, the menu and the advertised actions read the tool-level answer.
 
+A tool implementing `OptInToolInterface` is off until granted in the same way, with two differences. It keeps its Magento resource: the row comes on top of the ACL instead of replacing it. And without a row it is left out of the model's tool list altogether, so nothing about it reaches the AI provider. It is for a tool Mago did not write, which a manifest tool always is (see [manifest-tools.md](manifest-tools.md), section 4); the tool's page on the Skills screen names the module it comes from, and the first grant is stored only with that notice confirmed.
+
 ### Per-User Skill Permissions
 
-On top of role ACL, the **Skills** admin screen (Stores > Mago Assistant > Skills & Permissions) stores a per-admin-user permission per skill in the `mago_skill_permission` table: `disabled`, `read`, or `write`. `PermissionChecker` resolves these; when a user has no row for a skill, the role ACL above is the fallback. Unknown values in a row are treated as `disabled` (fail closed).
+On top of role ACL, the **Skills** admin screen (Stores > Mago Assistant > Skills & Permissions) stores a per-admin-user permission per skill in the `mago_skill_permission` table: `disabled`, `read`, or `write`. `PermissionChecker` resolves these; when a user has no row for a skill, the role ACL above is the fallback, except for a per-user tool and a tool that is off until granted: those need a row of their own. Unknown values in a row are treated as `disabled` (fail closed).
 
 Enforcement happens at three points, all keyed on the acting admin user id, which the chat controllers pass through `ChatService` into `ToolRegistry`:
 
@@ -707,6 +709,7 @@ The parts a review of what the model can reach has to read are classes of their 
 enum and items), `RouteGuard` (a value may not move a call to another route), `StepRequest` (the body and store view of a call) and `CallPreview` (the calls
 shown on the confirmation card, built from the same `ParamResolver` and `StepRequest` as the calls themselves).
 The module keeps no dependency on Mago, so it installs on stores without it; see [manifest-tools.md](manifest-tools.md).
+A manifest tool implements `OptInToolInterface`: it is off until an admin is given it under Skills & Permissions (see Permissions below).
 `ToolRegistry` takes these from `ToolProviderInterface` implementations after the tools `di.xml` lists, and a provided
 tool whose name a listed tool already has is left out.
 

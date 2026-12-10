@@ -14,6 +14,7 @@ use MagoAssistant\Mago\Api\Tool\AvailabilityAwareToolInterface;
 use MagoAssistant\Mago\Api\Tool\CallPreviewToolInterface;
 use MagoAssistant\Mago\Api\Tool\CategorisedToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
+use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\PresentableToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
@@ -43,7 +44,8 @@ class ManifestTool implements
     AvailabilityAwareToolInterface,
     CategorisedToolInterface,
     ValidatingToolInterface,
-    CallPreviewToolInterface
+    CallPreviewToolInterface,
+    OptInToolInterface
 {
     private const DEFAULT_PAGE_SIZE = 20;
     private const ERROR_KEY = 'error';
@@ -274,6 +276,11 @@ class ManifestTool implements
     public function isAvailable(): bool
     {
         return $this->moduleManager->isEnabled($this->definition['module']);
+    }
+
+    public function getDeclaringModule(): string
+    {
+        return $this->definition['module'];
     }
 
     /**

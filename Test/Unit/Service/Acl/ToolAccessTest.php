@@ -11,6 +11,7 @@ use MagoAssistant\Mago\Service\Acl\ToolAccess;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAclAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeOptInTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeTool;
@@ -69,6 +70,58 @@ final class ToolAccessTest extends TestCase
             'Access denied: the forgotten tool declares no ACL resource for this call, so it cannot be used',
             (new ToolAccess(new FakeAuthorization(), $everything))
                 ->denialReason($tool, ['action' => 'read'], self::ADMIN_USER_ID)
+        );
+    }
+
+    /**
+     * A tool from another module is off until the admin is given it. Holding the Magento resource
+     * the manifest names, and the assistant itself, does not switch it on.
+     */
+    #[Test]
+    public function aToolFromAnotherModuleIsRefusedUntilTheAdminIsGivenIt(): void
+    {
+        $tool = new FakeOptInTool('rma', ['search', 'approve'], ['search']);
+
+        self::assertSame(
+            'Access denied: the rma tool comes from the Vendor_Returns module and has not been switched on for you '
+                . 'under Skills & Permissions',
+            $this->access(['Vendor_Returns::rma'])->denialReason($tool, ['action' => 'search'], self::ADMIN_USER_ID)
+        );
+    }
+
+    #[Test]
+    public function aToolFromAnotherModuleRunsOnceGivenAndOnlyAsFarAsGiven(): void
+    {
+        $tool = new FakeOptInTool('rma', ['search', 'approve'], ['search']);
+        $read = (new FakePermissionChecker())->withExplicitGrant('rma', 'read');
+        $write = (new FakePermissionChecker())->withExplicitGrant('rma', 'read')->withExplicitGrant('rma', 'write');
+
+        $readOnly = $this->access(['Vendor_Returns::rma'], $read);
+        self::assertNull($readOnly->denialReason($tool, ['action' => 'search'], self::ADMIN_USER_ID));
+        self::assertSame(
+            'Access denied: you have been given the rma tool of the Vendor_Returns module read-only under '
+                . 'Skills & Permissions, and this call writes',
+            $readOnly->denialReason($tool, ['action' => 'approve'], self::ADMIN_USER_ID),
+            'a read grant is not "off"'
+        );
+        self::assertNull(
+            $this->access(['Vendor_Returns::rma'], $write)
+                ->denialReason($tool, ['action' => 'approve'], self::ADMIN_USER_ID)
+        );
+    }
+
+    /**
+     * Being given the tool comes on top of the Magento resource, never instead of it.
+     */
+    #[Test]
+    public function aToolFromAnotherModuleStillNeedsItsMagentoResource(): void
+    {
+        $tool = new FakeOptInTool('rma', ['search'], ['search']);
+        $given = (new FakePermissionChecker())->withExplicitGrant('rma', 'read');
+
+        self::assertSame(
+            'Access denied: you do not have the required Magento permission (Vendor_Returns::rma) to use the rma tool',
+            $this->access([], $given)->denialReason($tool, ['action' => 'search'], self::ADMIN_USER_ID)
         );
     }
 
