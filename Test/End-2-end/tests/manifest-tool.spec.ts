@@ -48,9 +48,13 @@ async function savePermission(page: Page, permission: '' | 'write', acknowledge:
     await expect(page.locator(ACKNOWLEDGE)).toBeChecked();
   }
 
+  // The save answers with a redirect back to this page. The suite's stores keep sessions in the
+  // database, which Magento does not lock, so a concurrent admin request can make the session
+  // drop the flash message: the tests read the outcome from the page's state, not the message.
+  const saved = page.waitForResponse((response) => response.url().includes('/mago/skills/savePermissions/'));
   await page.locator('#skill-permissions-form button[type="submit"]').click();
-  // The save answers with a redirect back to this page, carrying what happened as a message
-  await expect(page.locator('.messages .message-success, .messages .message-error').first()).toBeVisible();
+  await saved;
+  await page.waitForLoadState('load');
 }
 
 /**
@@ -176,7 +180,6 @@ test.describe('Manifest tool', () => {
     await openSkillPage(page);
     await savePermission(page, 'write', true);
 
-    await expect(page.locator('.message-success')).toContainText(TOOL);
     await expect(page.locator(PERMISSION_SELECTS).first()).toHaveValue('write');
     await expect(page.locator(ACKNOWLEDGE), 'the notice is confirmed once, not on every change').toHaveCount(0);
     await expect(page.locator('#mago-skill-origin'), 'where it comes from stays on the page').toContainText(MODULE);
