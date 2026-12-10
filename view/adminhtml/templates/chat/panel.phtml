@@ -1,75 +1,40 @@
 <?php
 /** @var \MagoAssistant\Mago\Block\Adminhtml\ChatPanel $block */
 /** @var \Magento\Framework\Escaper $escaper */
+/** @var \Magento\Framework\View\Helper\SecureHtmlRenderer $secureRenderer */
 if (!$block->isVisible()) {
     return;
-}
-// Both are validated as #RRGGBB by the config repository
-$accentColor = $block->getAccentColor();
-$accentText = $block->getTextColor();
-// Compute derived colors from accent
-$hex = ltrim($accentColor, '#');
-$r = hexdec(substr($hex, 0, 2));
-$g = hexdec(substr($hex, 2, 2));
-$b = hexdec(substr($hex, 4, 2));
-// Tint: the accent at ~15% over white. Carries the user's own messages and the
-// "working" pill, so the panel stays light whatever accent is configured.
-$accentColorLight = sprintf('#%02x%02x%02x', (int)(255 - (255 - $r) * 0.15), (int)(255 - (255 - $g) * 0.15), (int)(255 - (255 - $b) * 0.15));
-$accentRgb = "$r,$g,$b";
-// Hover: lighten dark colors, darken light colors
-$luminance = 0.2126 * ($r / 255) + 0.7152 * ($g / 255) + 0.0722 * ($b / 255);
-if ($luminance < 0.3) {
-    $accentColorHover = sprintf('#%02x%02x%02x', min(255, (int)($r + (255 - $r) * 0.25)), min(255, (int)($g + (255 - $g) * 0.25)), min(255, (int)($b + (255 - $b) * 0.25)));
-} else {
-    $accentColorHover = sprintf('#%02x%02x%02x', (int)($r * 0.8), (int)($g * 0.8), (int)($b * 0.8));
 }
 $assistantName = $block->getAssistantName();
 $adminName = $block->getAdminFirstName();
 $hasAccess = $block->canUseAssistant();
-$exampleQuestions = $block->getExampleQuestions();
-$starterIcons = [
-    'stock' => '<path d="M3 7l6 6 4-4 8 8"/><path d="M21 11v6h-6"/>',
-    'chart' => '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
-    'orders' => '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
-    'bestseller' => '<circle cx="12" cy="9" r="6"/><path d="M8.5 14L7 22l5-3 5 3-1.5-8"/>',
-    'sparkle' => '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17l.7 1.8L21.5 19.5l-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z"/>',
-];
+// Only rendered for an admin without access, next to the locked launcher it opens
+$lockedScript = <<<JS
+(function () {
+    'use strict';
+    var launcher = document.getElementById('mago-launcher-locked');
+    var panel = document.getElementById('mago-locked');
+    var close = document.getElementById('mago-locked-close');
+    if (!launcher || !panel) {
+        return;
+    }
+    function setOpen(open) {
+        panel.hidden = !open;
+        launcher.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    launcher.addEventListener('click', function () {
+        setOpen(panel.hidden);
+    });
+    if (close) {
+        close.addEventListener('click', function () {
+            setOpen(false);
+        });
+    }
+})();
+JS;
 ?>
 
-<style>
-:root {
-    --mago-accent: <?= /* @noEscape */ $accentColor ?>;
-    --mago-accent-hover: <?= /* @noEscape */ $accentColorHover ?>;
-    --mago-accent-light: <?= /* @noEscape */ $accentColorLight ?>;
-    --mago-accent-rgb: <?= /* @noEscape */ $accentRgb ?>;
-    --mago-accent-text: <?= /* @noEscape */ $accentText ?>;
-
-    /* Mago brand palette — see brand-guidelines.md */
-    --mago-sunset: #FF7A33;
-    --mago-deep: #E65000;
-    --mago-obsidian: #2A2624;
-    --mago-void: #373330;
-    --mago-tint: #FFE9DC;
-    /* Orange for text: Deep Orange itself is too light to read on the panel surfaces */
-    --mago-accent-ink: #B84000;
-
-    /* Light panel surfaces: white panel, warm hairlines, Void as ink. The
-       accent only appears as the mark, the user's bubble, links and the
-       active step — everything else is neutral chrome. */
-    --mago-panel: #FFFFFF;
-    --mago-surface: #F7F5F3;
-    --mago-hairline: #E9E5E1;
-    --mago-control-border: #928983;
-    --mago-ink: #373330;
-    --mago-ink-soft: #6B645F;
-    --mago-ink-muted: #736B65;
-
-    /* Inter ships self-hosted with the admin theme and Open Sans with stock
-       Magento, so this stack loads nothing extra on either. */
-    --mago-font: 'Inter', 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-    --mago-tracking: -0.01em;
-}
-</style>
+<?= /* @noEscape */ $block->getChildHtml('mago.theme.tokens') ?>
 
 <?php if (!$hasAccess): ?>
 <style>
@@ -101,29 +66,7 @@ $starterIcons = [
         <p><?= $escaper->escapeHtml(__('Your account is not allowed to use the assistant. Ask your store administrator to grant you access, then reload this page.')) ?></p>
     </div>
 </div>
-<script>
-(function () {
-    'use strict';
-    var launcher = document.getElementById('mago-launcher-locked');
-    var panel = document.getElementById('mago-locked');
-    var close = document.getElementById('mago-locked-close');
-    if (!launcher || !panel) {
-        return;
-    }
-    function setOpen(open) {
-        panel.hidden = !open;
-        launcher.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-    launcher.addEventListener('click', function () {
-        setOpen(panel.hidden);
-    });
-    if (close) {
-        close.addEventListener('click', function () {
-            setOpen(false);
-        });
-    }
-})();
-</script>
+<?= /* @noEscape */ $secureRenderer->renderTag('script', [], $lockedScript, false) ?>
 <?php return; ?>
 <?php endif; ?>
 
@@ -172,89 +115,94 @@ $starterIcons = [
     </div>
     <div id="mago-history-list" class="mago-history-list" style="display:none;"></div>
     <div id="mago-log-view" class="mago-log-view" style="display:none;"></div>
-    <div id="mago-messages" class="mago-messages" tabindex="0" role="region" aria-label="<?= $escaper->escapeHtmlAttr(__('Conversation')) ?>">
-        <!-- Welcome state: shown while the conversation is empty, hidden via .is-empty as soon as a message lands -->
-        <div id="mago-welcome" class="mago-welcome">
-            <div class="mago-welcome-mark">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="34 30 188 188" fill="currentColor" aria-hidden="true">
-                    <polygon points="128,40 160,72 128,104 96,72" opacity="0.55"/>
-                    <polygon points="44,208 96,104 128,136 160,104 212,208 152,208 128,160 104,208"/>
-                </svg>
-            </div>
-            <h2 class="mago-welcome-title">
-                <?= $escaper->escapeHtml($adminName !== '' ? __('Hi %1, what needs doing?', $adminName) : __('What needs doing?')) ?>
-            </h2>
-            <p class="mago-welcome-text">
-                <?= $escaper->escapeHtml(__('Ask about your catalog, orders or settings. I read anything, and I ask before I change something.')) ?>
-            </p>
-            <?php if ($exampleQuestions): ?>
-                <div class="mago-welcome-label" id="mago-starters-label"><?= $escaper->escapeHtml(__('Try one')) ?></div>
-                <div class="mago-starters" role="group" aria-labelledby="mago-starters-label">
-                    <?php foreach ($exampleQuestions as $example): ?>
-                        <button type="button" class="mago-starter" data-question="<?= $escaper->escapeHtmlAttr($example['question']) ?>">
-                            <span class="mago-starter-icon">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><?= /* @noEscape */ $starterIcons[$example['icon']] ?? $starterIcons['sparkle'] ?></svg>
-                            </span>
-                            <span class="mago-starter-text"><?= $escaper->escapeHtml($example['question']) ?></span>
-                            <svg class="mago-starter-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
-                        </button>
-                    <?php endforeach; ?>
-                </div>
-            <?php endif; ?>
-            <!-- Filled by chat-panel.js after the screen is up: the feed is never fetched while a page renders -->
-            <div id="mago-addons" class="mago-addons-section" hidden></div>
-
-            <div class="mago-welcome-hint">
-                <button type="button" id="mago-skills-hint" class="mago-welcome-hint-button" title="<?= $escaper->escapeHtmlAttr(__('Show the skills you can use')) ?>">
-                    <kbd>/</kbd> <?= $escaper->escapeHtml(__('for skills')) ?>
-                </button>
-            </div>
-        </div>
-        <div id="mago-loading" class="mago-thinking" style="display:none;">
-            <span class="mago-spinner"></span>
-            <span><?= $escaper->escapeHtml(__('Thinking…')) ?></span>
-        </div>
+    <?= /* @noEscape */ $block->getChildHtml('mago.conversation') ?>
+<?php if ($block->isChatBarEnabled()): ?>
+    <?php /* Shown when the chat bar sends while a reply is coming in and the panel's field holds a draft */ ?>
+    <div id="mago-dock-wait-hint" class="mago-privacy-hint" hidden>
+        <?= $escaper->escapeHtml(__('Your question is still in the chat bar, so the draft here is kept. Send it from there once this reply is done.')) ?>
     </div>
-    <div id="mago-input-area" class="mago-input-wrapper">
-        <div id="mago-slash-menu" class="mago-slash-menu"></div>
-        <label for="mago-input" class="mago-sr-only"><?= $escaper->escapeHtml(__('Message %1', $assistantName)) ?></label>
-        <textarea id="mago-input" class="mago-input" placeholder="<?= $escaper->escapeHtmlAttr(__('Ask anything…')) ?>" rows="1" aria-autocomplete="list"></textarea>
-        <?php /* Voice input (#141): hidden until voice-input.js finds speech recognition in the browser. */ ?>
-        <button type="button" id="mago-mic" class="mago-mic-btn" hidden title="<?= $escaper->escapeHtmlAttr(__('Speak your message')) ?>" aria-label="<?= $escaper->escapeHtmlAttr(__('Speak your message')) ?>" aria-pressed="false">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>
-        </button>
-        <button type="button" id="mago-send" class="mago-send-btn is-idle" title="<?= $escaper->escapeHtmlAttr(__('Send')) ?>">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/><polyline points="13 5 20 12 13 19"/></svg>
-        </button>
-    </div>
-    <div id="mago-announcer" class="mago-sr-only" role="status"></div>
-    <?php /* Privacy mode (#97 decision 3): non-blocking hint for FP-prone patterns the silent scrub
-           does not cover; certain classes (email, IBAN, BSN, VAT, phone) are tokenised server-side. */ ?>
-    <div id="mago-privacy-hint" class="mago-privacy-hint" hidden>
-        <?= $escaper->escapeHtml(__('This looks like personal data. It is filtered best-effort before reaching the AI provider; avoid pasting customer details.')) ?>
-    </div>
+<?php endif; ?>
 </aside>
 
-<script>
-window.MAGO_CONFIG = <?= /* @noEscape */ $block->getJsConfig() ?>;
-window.MAGO_CONFIG.adminUser = '<?= $escaper->escapeJs($adminName) ?>';
-window.MAGO_CONFIG.assistantName = '<?= $escaper->escapeJs($assistantName) ?>';
-window.MAGO_CONFIG.formKey = '<?= $escaper->escapeJs($block->getFormKey()) ?>';
-window.MAGO_CONFIG.skills = <?= /* @noEscape */ $block->getSkillsJson() ?>;
-window.MAGO_CONFIG.commands = <?= /* @noEscape */ $block->getCommandsJson() ?>;
-</script>
-<script>
-// Magento applies requirejs mixins only to modules required after its "mixins" module has
-// wrapped require(), and this inline script can run before that. Loading it first is what lets
-// another module extend mago-ui (MagoUI.register() from a mixin, see docs/widgets.md). Without a
-// "mixins" module the panel still loads, just without mixins.
-(function () {
-    function loadPanel() {
-        require(['MagoAssistant_Mago/js/mago-ui'], function(MagoUI) {
-            window.MagoUI = MagoUI;
-            require(['MagoAssistant_Mago/js/chat-panel']);
-        });
-    }
-    require(['mixins'], loadPanel, loadPanel);
-})();
-</script>
+<?php /* Chat bar (Chat Settings > Display Mode): a message typed here opens the panel and is sent there.
+       Hidden until chat-panel.js wires it, so it never submits as a plain form, and hidden by CSS while
+       the panel is open. */ ?>
+<?php if ($block->isChatBarEnabled()): ?>
+<form
+    id="mago-dock"
+    class="mago-dock mago-kit"
+    aria-label="<?= $escaper->escapeHtmlAttr(__('Ask %1', $assistantName)) ?>"
+    hidden
+>
+    <?php /* The slash menu (commands and skills) opens here, above the bar, when the field starts with "/" */ ?>
+    <div id="mago-dock-slash-menu" class="mago-slash-menu mago-dock-slash-menu"></div>
+    <?php /* The mark is the panel header's gradient tile, and opens the panel like the button at the end */ ?>
+    <button
+        type="button"
+        id="mago-dock-mark"
+        class="mago-dock-mark"
+        title="<?= $escaper->escapeHtmlAttr(__('Open %1', $assistantName)) ?>"
+        aria-label="<?= $escaper->escapeHtmlAttr(__('Open %1', $assistantName)) ?>"
+        aria-controls="mago-chat"
+        aria-expanded="false"
+    >
+        <span class="mago-dock-tile" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="34 30 188 188" fill="currentColor">
+                <polygon points="128,40 160,72 128,104 96,72"/>
+                <polygon points="44,208 96,104 128,136 160,104 212,208 152,208 128,160 104,208"/>
+            </svg>
+        </span>
+    </button>
+    <label for="mago-dock-input" class="mago-sr-only">
+        <?= $escaper->escapeHtml(__('Message %1', $assistantName)) ?>
+    </label>
+    <input
+        type="text"
+        id="mago-dock-input"
+        class="mago-dock-input"
+        placeholder="<?= $escaper->escapeHtmlAttr(__('Ask %1 anything…', $assistantName)) ?>"
+        data-placeholder-short="<?= $escaper->escapeHtmlAttr(__('Ask %1', $assistantName)) ?>"
+        autocomplete="off"
+        aria-autocomplete="list"
+        aria-describedby="mago-dock-hint"
+        enterkeyhint="send"
+    >
+    <?php /* Shown while the field is empty, so the slash menu can be found */ ?>
+    <span id="mago-dock-hint" class="mago-dock-hint">
+        <kbd>/</kbd> <?= $escaper->escapeHtml(__('for skills')) ?>
+    </span>
+    <?php /* Voice input (#141): hidden until voice-input.js finds speech recognition and the setting is on */ ?>
+    <button
+        type="button"
+        id="mago-dock-mic"
+        class="mago-dock-btn mago-dock-square mago-dock-mic"
+        hidden
+        title="<?= $escaper->escapeHtmlAttr(__('Speak your message')) ?>"
+        aria-label="<?= $escaper->escapeHtmlAttr(__('Speak your message')) ?>"
+        aria-pressed="false"
+    >
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>
+    </button>
+    <button
+        type="submit"
+        class="mago-dock-btn mago-dock-square mago-dock-send"
+        title="<?= $escaper->escapeHtmlAttr(__('Send')) ?>"
+        aria-label="<?= $escaper->escapeHtmlAttr(__('Send')) ?>"
+    >
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/><polyline points="13 5 20 12 13 19"/></svg>
+    </button>
+    <span class="mago-dock-divider" aria-hidden="true"></span>
+    <button
+        type="button"
+        id="mago-dock-open"
+        class="mago-dock-btn"
+        title="<?= $escaper->escapeHtmlAttr(__('Open %1', $assistantName)) ?>"
+        aria-label="<?= $escaper->escapeHtmlAttr(__('Open the %1 panel', $assistantName)) ?>"
+        aria-controls="mago-chat"
+        aria-expanded="false"
+    >
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+    </button>
+</form>
+<?php endif; ?>
+<?= /* @noEscape */ $block->getChildHtml('mago.bootstrap') ?>

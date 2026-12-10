@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Catalog\CategoryData;
 
+use Magento\Store\Api\Data\StoreInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
@@ -138,14 +139,10 @@ class UncategorizedProductsAction implements ActionInterface
         $isCut = count($rows) > $limit || $this->hasUnlistedProducts($storeTotals, $byProduct);
         $rows = array_slice($rows, 0, $limit);
 
-        // Names and status as the first checked store view shows them.
-        $details = $rows === [] ? [] : $this->report->details(
-            array_values(array_unique(array_column($rows, 'product_id'))),
-            (int)$stores[0]->getId()
-        );
+        $details = $this->details($rows, $stores);
         $shown = [];
-        foreach ($rows as $row) {
-            $product = $details[$row['product_id']] ?? null;
+        foreach ($rows as $i => $row) {
+            $product = $details[$i];
             if ($product === null) {
                 continue;
             }
@@ -165,6 +162,36 @@ class UncategorizedProductsAction implements ActionInterface
             'is_partial' => $isCut || count($shown) < count($rows),
             'products' => $shown,
         ];
+    }
+
+    /**
+     * Name, status and visibility of each row's product as the first store view the row is listed
+     * for shows them (#393): another checked store view can have it disabled or named differently.
+     *
+     * @param list<array{product_id:int,reason:string,stores:list<string>}> $rows
+     * @param list<StoreInterface> $stores The checked store views
+     * @return list<array<string,string>|null> Per row, null when the product is gone
+     */
+    private function details(array $rows, array $stores): array
+    {
+        $storeIds = [];
+        foreach ($stores as $store) {
+            $storeIds[(string)$store->getCode()] = (int)$store->getId();
+        }
+
+        $productIds = [];
+        foreach ($rows as $row) {
+            $productIds[$storeIds[$row['stores'][0]]][] = $row['product_id'];
+        }
+        $details = [];
+        foreach ($productIds as $storeId => $ids) {
+            $details[$storeId] = $this->report->details(array_values(array_unique($ids)), $storeId);
+        }
+
+        return array_map(
+            static fn (array $row): ?array => $details[$storeIds[$row['stores'][0]]][$row['product_id']] ?? null,
+            $rows
+        );
     }
 
     /**

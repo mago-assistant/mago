@@ -15,6 +15,7 @@ use Magento\Framework\Exception\AuthorizationException;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\Phrase;
+use MagoAssistant\Mago\Api\Conversation\ConversationNotWritableException;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Model\Conversation\ConfirmationUnavailableException;
 use MagoAssistant\Mago\Model\Conversation\ConversationNotFoundException;
@@ -54,6 +55,7 @@ class ErrorReporter
         AuthorizationException::class,
         ConfirmationUnavailableException::class,
         ConversationNotFoundException::class,
+        ConversationNotWritableException::class,
     ];
 
     public function __construct(

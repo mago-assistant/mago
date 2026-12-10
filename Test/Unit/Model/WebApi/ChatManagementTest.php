@@ -7,9 +7,12 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Model\WebApi;
 
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\WebApi\ChatManagement;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
+use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
@@ -17,6 +20,7 @@ use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeChatService;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUserContext;
@@ -46,7 +50,9 @@ final class ChatManagementTest extends TestCase
             new Json(),
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
             new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
-            new ConfirmationClaim($this->repository, new Json()),
+            new ConfirmationClaim($this->repository, new Json(), new CompositePolicy()),
+            new ListedConversations($this->repository, new CompositePolicy()),
+            new CompositePolicy(),
             new ProposalSuperseder($this->repository, new Json())
         );
         $this->conversationId = $this->repository->create(self::ADMIN_USER_ID);
@@ -161,6 +167,40 @@ final class ChatManagementTest extends TestCase
 
         self::assertStringContainsString('already been handled', (string)($response['error'] ?? ''));
         self::assertSame([], $this->chatService->toolCalls);
+    }
+
+    #[Test]
+    public function itRunsNothingAndKeepsTheCardPendingInAFrozenConversation(): void
+    {
+        $this->chatManagement = $this->chatManagementWith(
+            new FakeConversationPolicy(frozen: [$this->conversationId], message: 'This chat is archived.')
+        );
+
+        $confirmed = $this->decode($this->chatManagement->confirmAction($this->messageId));
+        $rejected = $this->decode($this->chatManagement->rejectAction($this->messageId));
+
+        self::assertSame(['error' => 'This chat is archived.'], $confirmed);
+        self::assertSame(['error' => 'This chat is archived.'], $rejected);
+        self::assertSame([], $this->chatService->toolCalls);
+        self::assertSame(1, $this->repository->getMessageById($this->messageId)['pending_confirmation']);
+    }
+
+    private function chatManagementWith(ConversationPolicyInterface $policy): ChatManagement
+    {
+        $vault = new ConversationVault();
+
+        return new ChatManagement(
+            $this->chatService,
+            $this->repository,
+            new FakeUserContext(self::ADMIN_USER_ID),
+            new Json(),
+            new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
+            new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
+            new ConfirmationClaim($this->repository, new Json(), new CompositePolicy([$policy])),
+            new ListedConversations($this->repository, new CompositePolicy([$policy])),
+            new CompositePolicy([$policy]),
+            new ProposalSuperseder($this->repository, new Json())
+        );
     }
 
     /**

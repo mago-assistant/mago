@@ -20,6 +20,7 @@ use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\Phrase;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Api\Conversation\ConversationNotWritableException;
 use MagoAssistant\Mago\Model\Conversation\ConversationNotFoundException;
 use MagoAssistant\Mago\Service\Ai\AiNotConfiguredException;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
@@ -88,6 +89,7 @@ final class ErrorReporterTest extends TestCase
             'no AI service configured' => [new AiNotConfiguredException(__('No AI service configured.'))],
             'not an admin token' => [new AuthorizationException(__('This endpoint requires an admin user token.'))],
             'conversation not found' => [new ConversationNotFoundException('Conversation not found: 12')],
+            'conversation not writable' => [new ConversationNotWritableException('This chat is archived.')],
             'no such entity' => [new NoSuchEntityException(__('No such entity.'))],
         ];
     }

@@ -315,6 +315,13 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
         return m;
     }
 
+    // A number, or a number with a trailing percent sign ("5.8%"). Anything else counts as 0, as
+    // maxOf does, so a unit or a thousands separator is never guessed at.
+    function numberOf(value) {
+        var n = Number(String(value).replace(/\s*%$/, ''));
+        return isFinite(n) ? n : 0;
+    }
+
     function pctOf(value, total) {
         return total > 0 ? Math.max(0, Math.min(100, (value / total) * 100)) : 0;
     }
@@ -589,15 +596,20 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
     }
 
     // W07 Ranked bars: the default for "which / how many".
-    // {label, items: [{label, value, valueText}]}
+    // {label, max, items: [{label, value, valueText}]}
+    // Without max the bars scale to the largest value; with max (100 for percentages) the track
+    // is the whole range, so 5.8% does not fill it (#365). A value above max still fits the track.
     function rankedBars(opts) {
         var items = opts.items || [];
-        var max = maxOf(items.map(function (i) { return i.value; }));
+        var values = items.map(function (i) { return numberOf(i.value); });
+        var largest = maxOf(values);
+        var given = numberOf(opts.max);
+        var max = isFinite(given) && given > 0 ? Math.max(given, largest) : largest;
         return card('mago-ranked', [
             caption(opts.label),
             el('div', 'mago-ranked-rows', items.map(function (it, i) {
                 var fill = el('div', 'mago-bar-fill');
-                fill.style.width = pctOf(it.value, max).toFixed(1) + '%';
+                fill.style.width = pctOf(values[i], max).toFixed(1) + '%';
                 fill.style.background = safeColor(it.color, rampColor(i, items.length));
                 var row = el('div', 'mago-ranked-row', [
                     el('div', 'mago-ranked-label', it.label),

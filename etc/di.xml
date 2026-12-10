@@ -36,6 +36,24 @@
     <!-- Conversation Repository -->
     <preference for="MagoAssistant\Mago\Api\ConversationRepositoryInterface" type="MagoAssistant\Mago\Model\Conversation\Repository"/>
 
+    <!-- Prompt contributors: extra instructions appended to the system prompt. Other modules add
+         MagoAssistant\Mago\Api\Ai\PromptContributorInterface items here. -->
+    <preference for="MagoAssistant\Mago\Api\Ai\PromptContributorInterface" type="MagoAssistant\Mago\Model\Ai\CompositePromptContributor"/>
+    <type name="MagoAssistant\Mago\Model\Ai\CompositePromptContributor">
+        <arguments>
+            <argument name="contributors" xsi:type="array"/>
+        </arguments>
+    </type>
+
+    <!-- Conversation policies: which conversations are listed and which may be continued. Other
+         modules add MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface items here. -->
+    <preference for="MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface" type="MagoAssistant\Mago\Model\Conversation\CompositePolicy"/>
+    <type name="MagoAssistant\Mago\Model\Conversation\CompositePolicy">
+        <arguments>
+            <argument name="policies" xsi:type="array"/>
+        </arguments>
+    </type>
+
     <!-- WebApi -->
     <preference for="MagoAssistant\Mago\Api\WebApi\ChatManagementInterface" type="MagoAssistant\Mago\Model\WebApi\ChatManagement"/>
     <preference for="MagoAssistant\Mago\Api\WebApi\IndexerManagementInterface" type="MagoAssistant\Mago\Model\WebApi\IndexerManagement"/>
@@ -52,6 +70,9 @@
     <preference for="MagoAssistant\Mago\Api\ModuleInfo\InstalledPackagesInterface" type="MagoAssistant\Mago\Model\ModuleInfo\ComposerInstalledPackages"/>
 
     <preference for="MagoAssistant\Mago\Api\Privacy\VaultStorageInterface" type="MagoAssistant\Mago\Model\Privacy\DbVaultStorage"/>
+
+    <!-- What the browser sent under requestContext. One instance per request: the chat controller sets it, and contributors read it. -->
+    <preference for="MagoAssistant\Mago\Api\Ai\PromptRequestContextInterface" type="MagoAssistant\Mago\Model\Ai\PromptRequestContext"/>
 
     <!--
         Privacy mode (#97): every tool declares how its output fields cross to the LLM via
@@ -117,6 +138,7 @@
                 <item name="url_rewrite_manager" xsi:type="object">MagoAssistant\Mago\Service\Skills\Seo\UrlRewriteManager</item>
                 <item name="review_manager" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ReviewManager</item>
                 <item name="product_management" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement</item>
+                <item name="layered_navigation" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation</item>
                 <item name="product_links" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks</item>
                 <item name="order_manager" xsi:type="object">MagoAssistant\Mago\Service\Skills\Sales\OrderManager</item>
                 <item name="cron_status" xsi:type="object">MagoAssistant\Mago\Service\Skills\System\CronStatus</item>
@@ -251,6 +273,22 @@
             <argument name="actions" xsi:type="array">
                 <item name="empty_categories" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\EmptyCategoriesAction</item>
                 <item name="uncategorized_products" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\UncategorizedProductsAction</item>
+                <item name="search_categories" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\SearchCategoriesAction</item>
+            </argument>
+        </arguments>
+    </type>
+
+    <!-- Skill Actions: LayeredNavigation -->
+    <type name="MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation">
+        <arguments>
+            <argument name="actions" xsi:type="array">
+                <item name="list_filters" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\ListFiltersAction</item>
+                <item name="audit_filters" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\AuditFiltersAction</item>
+                <item name="update_filter" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\UpdateFilterAction</item>
+                <item name="rename_filter" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\RenameFilterAction</item>
+                <item name="cleanup_options" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\CleanupOptionsAction</item>
+                <item name="delete_options" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\DeleteOptionsAction</item>
+                <item name="merge_options" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\MergeOptionsAction</item>
             </argument>
         </arguments>
     </type>
@@ -407,6 +445,8 @@
             <argument name="formPolicy" xsi:type="object">MagoAssistant\Mago\Service\Form\FormPolicy\Proxy</argument>
             <argument name="blockedFormFields" xsi:type="object">MagoAssistant\Mago\Service\Form\BlockedFormFields\Proxy</argument>
             <argument name="exampleQuestions" xsi:type="object">MagoAssistant\Mago\Service\Welcome\ExampleQuestions\Proxy</argument>
+            <!-- Other modules add MagoAssistant\Mago\Api\PanelConfigProviderInterface items here -->
+            <argument name="panelConfigProviders" xsi:type="array"/>
         </arguments>
     </type>
 
@@ -443,6 +483,7 @@
                 <item name="count" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\ProductData\CountAction</item>
                 <item name="low_stock" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\ProductData\LowStockAction</item>
                 <item name="attribute_fill_rate" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\ProductData\AttributeFillRateAction</item>
+                <item name="missing_images" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\ProductData\MissingImagesAction</item>
             </argument>
         </arguments>
     </type>

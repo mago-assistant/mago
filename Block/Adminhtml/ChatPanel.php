@@ -66,6 +66,7 @@ class ChatPanel extends Template
         private readonly ExampleQuestions $exampleQuestions,
         private readonly VoicePanelConfig $voicePanelConfig,
         private readonly AdminPath $adminPath,
+        private readonly array $panelConfigProviders = [],
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -92,7 +93,29 @@ class ChatPanel extends Template
 
     public function getJsConfig(): string
     {
-        return (string)$this->json->serialize(array_merge([
+        // Core keys come first and win: a provider can add keys, never replace one of ours
+        return (string)$this->json->serialize($this->getCoreJsConfig() + $this->getProvidedJsConfig());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function getProvidedJsConfig(): array
+    {
+        $provided = [];
+        foreach ($this->panelConfigProviders as $provider) {
+            $provided = array_merge($provided, $provider->getConfig());
+        }
+
+        return $provided;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function getCoreJsConfig(): array
+    {
+        return array_merge([
             'streamUrl' => $this->getUrl('mago/chat/stream'),
             'historyUrl' => $this->getUrl('mago/chat/history'),
             'loadUrl' => $this->getUrl('mago/chat/load'),
@@ -117,7 +140,7 @@ class ChatPanel extends Template
             'formDenyRoutes' => $this->formPolicy->getDeniedRoutePatterns(),
             'formBlockedFields' => $this->blockedFormFields->getBlockedFieldPaths(),
             'i18n' => $this->getPanelTranslations(),
-        ], $this->voicePanelConfig->getJsConfig()));
+        ], $this->voicePanelConfig->getJsConfig());
     }
 
     /**
@@ -163,6 +186,11 @@ class ChatPanel extends Template
             'This writes values that were masked for privacy: personal or customer data, such as a name, an email address or an order number. Check them before you allow it.',
             'I understand what this changes',
             'From the module %1, not verified by Mago.',
+            'Asked for',
+            'Sent',
+            'fields of',
+            'store view',
+            'only if',
             'I understand what these change',
             'I understand what these change, and that some cannot be undone',
             'Check these before you run them, and run only what you asked for yourself:',
@@ -322,6 +350,22 @@ class ChatPanel extends Template
             return '';
         }
         return $user->getFirstName() ?: $user->getUserName();
+    }
+
+    /**
+     * Whether to show the chat bar at the bottom of admin pages (Chat Settings > Display Mode)
+     */
+    public function isChatBarEnabled(): bool
+    {
+        return $this->configRepository->getDisplayMode() !== ConfigRepository::DISPLAY_MODE_BUTTON;
+    }
+
+    /**
+     * Whether to show the button in the admin header (Chat Settings > Display Mode)
+     */
+    public function isHeaderButtonEnabled(): bool
+    {
+        return $this->configRepository->getDisplayMode() !== ConfigRepository::DISPLAY_MODE_CHAT_BAR;
     }
 
     public function getAccentColor(): string

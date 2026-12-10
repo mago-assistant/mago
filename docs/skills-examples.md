@@ -68,7 +68,7 @@ Show orders above 500 euro from last month
 ```
 
 ### product_data (read-only)
-Search products, check stock, get product details, and check how well attributes are filled.
+Search products, check stock, get product details, check how well attributes are filled, and find products without images.
 
 ```
 How many products do I have?
@@ -79,6 +79,9 @@ Show products under 10 stock
 Find all disabled products
 Which attributes are populated for the least number of SKUs?
 How complete are the attributes of the Bag attribute set, including Magento's own attributes?
+Which products have no image?
+Which configurable products are missing a base image in the nl store view?
+Which products have no small image for the category listings?
 ```
 
 ### category_data (read-only)

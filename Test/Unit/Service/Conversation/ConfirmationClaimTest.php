@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Conversation;
 
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Api\Conversation\ConversationNotWritableException;
+use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\Conversation\ConfirmationAlreadyHandledException;
 use MagoAssistant\Mago\Model\Conversation\ConfirmationExpiredException;
 use MagoAssistant\Mago\Model\Conversation\ConfirmationNotAcknowledgedException;
@@ -15,6 +17,7 @@ use MagoAssistant\Mago\Model\Conversation\ConfirmationSelectionRequiredException
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
 use MagoAssistant\Mago\Model\Conversation\ConversationNotFoundException;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -32,11 +35,53 @@ final class ConfirmationClaimTest extends TestCase
     protected function setUp(): void
     {
         $this->repository = new FakeConversationRepository();
-        $this->claim = new ConfirmationClaim($this->repository, new Json());
+        $this->claim = new ConfirmationClaim($this->repository, new Json(), new CompositePolicy());
         $this->conversationId = $this->repository->create(self::ADMIN_USER_ID);
         $this->messageId = $this->proposal(
             ['id' => 'call_1', 'name' => 'order_manager', 'input' => ['action' => 'create_credit_memo']]
         );
+    }
+
+    #[Test]
+    public function aFrozenConversationRefusesTheConfirmAndLeavesTheCardPending(): void
+    {
+        $claim = $this->claimFrozen('This chat is archived.');
+
+        try {
+            $claim->claimToConfirm(new ConfirmRequest($this->messageId, true, null), self::ADMIN_USER_ID);
+            self::fail('The frozen conversation accepted the confirmation');
+        } catch (ConversationNotWritableException $e) {
+            self::assertSame('This chat is archived.', $e->getMessage());
+        }
+
+        self::assertSame(1, $this->repository->getMessageById($this->messageId)['pending_confirmation']);
+        // Once the conversation is writable again the same card can still be confirmed
+        $this->claim->claimToConfirm(new ConfirmRequest($this->messageId, true, null), self::ADMIN_USER_ID);
+    }
+
+    #[Test]
+    public function aFrozenConversationRefusesTheRejectAndLeavesTheCardPending(): void
+    {
+        $claim = $this->claimFrozen('This chat is archived.');
+
+        $this->expectException(ConversationNotWritableException::class);
+
+        try {
+            $claim->claimToReject($this->messageId, self::ADMIN_USER_ID);
+        } finally {
+            self::assertSame(1, $this->repository->getMessageById($this->messageId)['pending_confirmation']);
+        }
+    }
+
+    #[Test]
+    public function aFrozenConversationIsRefusedBeforeTheAcknowledgementIsChecked(): void
+    {
+        $messageId = $this->proposal($this->creditMemoCall() + ['irreversible' => true]);
+
+        $this->expectException(ConversationNotWritableException::class);
+
+        $this->claimFrozen('This chat is archived.')
+            ->claimToConfirm(new ConfirmRequest($messageId, false, null), self::ADMIN_USER_ID);
     }
 
     #[Test]
@@ -286,6 +331,15 @@ final class ConfirmationClaimTest extends TestCase
 
         self::assertInstanceOf(ConversationNotFoundException::class, $failure);
         self::assertSame(1, $this->repository->getMessageById($this->messageId)['pending_confirmation']);
+    }
+
+    private function claimFrozen(string $message): ConfirmationClaim
+    {
+        return new ConfirmationClaim(
+            $this->repository,
+            new Json(),
+            new CompositePolicy([new FakeConversationPolicy(frozen: [$this->conversationId], message: $message)])
+        );
     }
 
     /**

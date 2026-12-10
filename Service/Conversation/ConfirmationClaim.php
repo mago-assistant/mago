@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Conversation;
 
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Api\Conversation\ConversationNotWritableException;
+use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Model\Conversation\ConfirmationAlreadyHandledException;
 use MagoAssistant\Mago\Model\Conversation\ConfirmationExpiredException;
@@ -42,7 +44,8 @@ class ConfirmationClaim
 
     public function __construct(
         private readonly ConversationRepositoryInterface $conversationRepository,
-        private readonly Json $json
+        private readonly Json $json,
+        private readonly ConversationPolicyInterface $conversationPolicy
     ) {
     }
 
@@ -62,6 +65,7 @@ class ConfirmationClaim
     {
         $messageId = $request->messageId;
         $message = $this->conversationRepository->getMessageForUser($messageId, $adminUserId);
+        $this->assertConversationWritable($message, $adminUserId);
         // "No ids" may not mean "run them all" on a tick list: the card says nothing is ticked for
         // you, so a request without a selection ran actions nobody chose (#332). Checked before the
         // claim, like the acknowledgement, so the proposal stays pending for a retry that picks.
@@ -103,6 +107,7 @@ class ConfirmationClaim
     public function claimToReject(int $messageId, int $adminUserId): array
     {
         $message = $this->conversationRepository->getMessageForUser($messageId, $adminUserId);
+        $this->assertConversationWritable($message, $adminUserId);
         if ($this->conversationRepository->claimPendingConfirmation($messageId, $adminUserId)) {
             return $message;
         }
@@ -189,6 +194,17 @@ class ConfirmationClaim
         }
 
         return is_array($toolCalls) ? $toolCalls : [];
+    }
+
+    /**
+     * Asked before the claim, so a refusal leaves the card pending instead of consuming it
+     *
+     * @param array<string, mixed> $message
+     * @throws ConversationNotWritableException when a conversation policy refuses the conversation
+     */
+    private function assertConversationWritable(array $message, int $adminUserId): void
+    {
+        $this->conversationPolicy->assertWritable((int)$message['conversation_id'], $adminUserId);
     }
 
     /**

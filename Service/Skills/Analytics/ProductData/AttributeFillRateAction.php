@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 use MagoAssistant\Mago\Api\Data\ExportColumn;
 use MagoAssistant\Mago\Api\Skill\ExportableActionInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
+use MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\ActiveStores;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
 use Magento\Store\Api\Data\StoreInterface;
@@ -55,8 +56,7 @@ class AttributeFillRateAction implements ExportableActionInterface
             ],
             'store' => [
                 'type' => 'string',
-                'description' => 'attribute_fill_rate: store view code to read its values with the default as fallback, for the products in '
-                    . 'its website. Omit for the default scope values of every product.',
+                'description' => ProductData::STORE_DESCRIPTION,
             ],
             'include_system' => [
                 'type' => 'boolean',

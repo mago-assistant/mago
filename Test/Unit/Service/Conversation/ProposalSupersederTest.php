@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Conversation;
 
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\Conversation\ConfirmationSupersededException;
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
@@ -89,7 +90,7 @@ final class ProposalSupersederTest extends TestCase
     public function itMakesTheClaimRefuseASupersededProposal(): void
     {
         $proposalId = $this->proposal(['id' => 'call_1', 'name' => 'cache_manager', 'input' => ['action' => 'clean']]);
-        $claim = new ConfirmationClaim($this->repository, new Json());
+        $claim = new ConfirmationClaim($this->repository, new Json(), new CompositePolicy());
 
         $this->superseder->supersedePendingProposals($this->conversationId, self::ADMIN_USER_ID);
 

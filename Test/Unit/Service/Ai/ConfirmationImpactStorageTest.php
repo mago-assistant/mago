@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Ai;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Logger\DebugLogger;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Model\Ai\CompositePromptContributor;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
 use MagoAssistant\Mago\Service\Ai\AnswerWidgets;
 use MagoAssistant\Mago\Service\Ai\ChatService;
@@ -157,7 +158,8 @@ final class ConfirmationImpactStorageTest extends TestCase
             new PageContextHolder(),
             new PrivacyService(new PrivacyFilter($this->vault, new PiiHeuristic()), $this->vault, new PiiHeuristic()),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $permissions)),
-            new ErrorLogger(new FakeLogger(), $json)
+            new ErrorLogger(new FakeLogger(), $json),
+            new CompositePromptContributor()
         );
     }
 }

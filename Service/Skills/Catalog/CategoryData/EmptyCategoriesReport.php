@@ -72,10 +72,20 @@ class EmptyCategoriesReport
                 $categories,
                 $counts['live'],
                 $counts['shown'],
-                $this->assignedCounts[$rootCategoryId] ??= $this->assignedProductCounts($rootCategoryId),
+                $this->assignedCountsUnderRoot($rootCategoryId),
                 $rootCategoryId
             ),
         ];
+    }
+
+    /**
+     * Products assigned to each category under the root itself, in any status
+     *
+     * @return array<int,int> Category id => product count
+     */
+    public function assignedCountsUnderRoot(int $rootCategoryId): array
+    {
+        return $this->assignedCounts[$rootCategoryId] ??= $this->assignedProductCounts($rootCategoryId);
     }
 
     /**

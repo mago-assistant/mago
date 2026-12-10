@@ -15,8 +15,10 @@ use Magento\Framework\Data\Form\FormKey;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
+use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Logger\DebugLogger;
+use MagoAssistant\Mago\Model\Ai\PromptRequestContext;
 use MagoAssistant\Mago\Model\Conversation\PageLocationRecorder;
 use MagoAssistant\Mago\Service\Ai\Client;
 use MagoAssistant\Mago\Service\Command\CommandRunner;
@@ -54,7 +56,9 @@ class Stream extends Action implements HttpPostActionInterface
         private readonly PageLocationRecorder $pageLocationRecorder,
         private readonly PrivacyService $privacyService,
         private readonly EventStreamHeaders $eventStreamHeaders,
-        private readonly ProposalSuperseder $proposalSuperseder
+        private readonly ConversationPolicyInterface $conversationPolicy,
+        private readonly ProposalSuperseder $proposalSuperseder,
+        private readonly PromptRequestContext $promptRequestContext
     ) {
         parent::__construct($context);
     }
@@ -79,6 +83,8 @@ class Stream extends Action implements HttpPostActionInterface
             $rawPageContext = $postData['page_context'] ?? null;
             $pageContext = $this->pageContextNormalizer->normalize($rawPageContext);
             $this->pageContextHolder->set($pageContext, $this->pageContextNormalizer->isDenied($rawPageContext));
+            // What the host sent under requestContext, for the prompt contributors that ask for it
+            $this->promptRequestContext->set($postData['context'] ?? null);
 
             // Debug-gated AND masked: the raw typed message is exactly what decision 1 keeps out of
             // persistence, and this log has no conversation to tokenise into, so values are masked
@@ -389,6 +395,10 @@ class Stream extends Action implements HttpPostActionInterface
 
         // Reject posting into another admin's conversation
         $this->conversationRepository->getByIdForUser($conversationId, $adminUserId);
+
+        // Before any write: a refused turn adds no message and changes no title. Slash commands
+        // pass through here too, so they are held to the same rule.
+        $this->conversationPolicy->assertWritable($conversationId, $adminUserId);
 
         return $conversationId;
     }

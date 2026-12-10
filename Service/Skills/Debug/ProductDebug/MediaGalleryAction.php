@@ -14,9 +14,13 @@ use Magento\Store\Api\StoreRepositoryInterface;
 use Magento\Store\Model\Store;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
+use MagoAssistant\Mago\Service\Store\ThemeImageRoles;
 
 class MediaGalleryAction implements ActionInterface
 {
+    /**
+     * Names for Magento's own roles in the issues; a role a theme adds is named by its attribute code
+     */
     private const IMAGE_ROLE_LABELS = [
         'image' => 'Base image',
         'small_image' => 'Small image',
@@ -28,6 +32,7 @@ class MediaGalleryAction implements ActionInterface
     public function __construct(
         private readonly ProductRepositoryInterface $productRepository,
         private readonly StoreRepositoryInterface $storeRepository,
+        private readonly ThemeImageRoles $imageRoles,
     ) {
     }
 
@@ -38,8 +43,8 @@ class MediaGalleryAction implements ActionInterface
 
     public function getDescription(): string
     {
-        return 'Inspect a product\'s media gallery — image count, hidden/disabled images, '
-            . 'and per-store-view overrides';
+        return 'Inspect a product\'s media gallery — image count, hidden/disabled images, the image roles '
+            . 'the theme of each store view shows, and per-store-view overrides';
     }
 
     public function getParameterSchema(): array
@@ -120,8 +125,23 @@ INSTRUCTIONS;
             return ['error' => 'Product not found: ' . $sku];
         }
 
+        // #394: a store view is checked on the image roles its theme shows, read from its view.xml. The
+        // default scope values feed every store view, so they are checked on each role one of them shows.
+        $stores = $this->storeRepository->getList();
+        $storeRoles = [];
+        foreach ($stores as $store) {
+            $storeId = (int)$store->getId();
+            if ($storeId !== Store::DEFAULT_STORE_ID) {
+                $storeRoles[$storeId] = $this->imageRoles->forStore($storeId);
+            }
+        }
+        $globalRoles = $storeRoles === []
+            ? $this->imageRoles->forStore(Store::DEFAULT_STORE_ID)
+            : array_values(array_unique(array_merge(...array_values($storeRoles))));
+        sort($globalRoles);
+
         $globalEntries = $this->mapEntries($globalProduct);
-        $globalImageRoles = $this->imageRoles($globalProduct);
+        $globalImageRoles = $this->imageRoles($globalProduct, $globalRoles);
 
         $result = [
             'sku' => $sku,
@@ -135,7 +155,6 @@ INSTRUCTIONS;
             'store_views' => [],
         ];
 
-        $stores = $this->storeRepository->getList();
         foreach ($stores as $store) {
             $storeId = (int)$store->getId();
             if ($storeId === Store::DEFAULT_STORE_ID) {
@@ -155,7 +174,7 @@ INSTRUCTIONS;
             }
 
             $storeEntries = $this->mapEntries($storeProduct, $globalEntries);
-            $storeImageRoles = $this->imageRoles($storeProduct, $globalImageRoles);
+            $storeImageRoles = $this->imageRoles($storeProduct, $storeRoles[$storeId], $globalImageRoles);
 
             $result['store_views'][] = [
                 'store_id' => $storeId,
@@ -201,12 +220,13 @@ INSTRUCTIONS;
     }
 
     /**
+     * @param list<string> $attributeCodes The image roles to read
      * @return array<string, array{value: ?string, overridden: bool}>
      */
-    private function imageRoles(ProductInterface $product, array $globalImageRoles = []): array
+    private function imageRoles(ProductInterface $product, array $attributeCodes, array $globalImageRoles = []): array
     {
         $roles = [];
-        foreach (self::IMAGE_ROLE_LABELS as $attributeCode => $label) {
+        foreach ($attributeCodes as $attributeCode) {
             $rawValue = $product->getData($attributeCode);
             $value = in_array($rawValue, self::UNSET_IMAGE_ROLE_VALUES, true) ? null : $rawValue;
 
@@ -238,11 +258,11 @@ INSTRUCTIONS;
             $issues[] = 'Image "' . ($entry['file'] ?? $entry['value_id']) . '" is disabled' . $label;
         }
 
-        foreach (self::IMAGE_ROLE_LABELS as $attributeCode => $label) {
-            $role = $imageRoles[$attributeCode];
+        foreach ($imageRoles as $attributeCode => $role) {
             if ($role['value'] !== null) {
                 continue;
             }
+            $label = self::IMAGE_ROLE_LABELS[$attributeCode] ?? sprintf('Image role "%s"', $attributeCode);
             $overrideLabel = $role['overridden'] ? ' (overridden on this store view)' : '';
             $issues[] = $label . ' is not set' . $overrideLabel;
         }

@@ -10,11 +10,13 @@ use Magento\Authorization\Model\UserContextInterface;
 use Magento\Framework\Exception\AuthorizationException;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
+use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Api\WebApi\ChatManagementInterface;
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
 use MagoAssistant\Mago\Service\Ai\ChatService;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
+use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
@@ -29,6 +31,8 @@ class ChatManagement implements ChatManagementInterface
         private readonly ErrorReporter $errorReporter,
         private readonly PrivacyService $privacyService,
         private readonly ConfirmationClaim $confirmationClaim,
+        private readonly ListedConversations $listedConversations,
+        private readonly ConversationPolicyInterface $conversationPolicy,
         private readonly ProposalSuperseder $proposalSuperseder
     ) {
     }
@@ -44,6 +48,8 @@ class ChatManagement implements ChatManagementInterface
             } else {
                 // Reject posting into another admin's conversation
                 $this->conversationRepository->getByIdForUser($conversationId, $adminUserId);
+                // Before anything is written: no message, no title
+                $this->conversationPolicy->assertWritable($conversationId, $adminUserId);
             }
 
             // Same treatment as the Stream controller (#97 decision 1): the stored copy is
@@ -101,7 +107,7 @@ class ChatManagement implements ChatManagementInterface
     {
         try {
             $adminUserId = $this->requireAdminUserId();
-            $conversations = $this->conversationRepository->getListByUser($adminUserId);
+            $conversations = $this->listedConversations->forUser($adminUserId);
             return $this->toJson(['conversations' => $conversations]);
         } catch (\Throwable $e) {
             return $this->toJson(['error' => $this->errorReporter->report('ChatManagement::getConversations', $e)]);

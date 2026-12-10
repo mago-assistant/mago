@@ -1,0 +1,46 @@
+<?php
+/**
+ * Bootstraps the Mago chat on a page: assembles window.MAGO_CONFIG and loads mago-ui, then the
+ * chat panel script. Included by chat/panel.phtml; any other page can render it with a
+ * ChatPanel block (template MagoAssistant_Mago::chat/bootstrap.phtml).
+ *
+ * Reads from $block (a ChatPanel):
+ *   getJsConfig()          JSON object with the endpoint urls, limits and translations
+ *   getAdminFirstName()    shown in the welcome text
+ *   getAssistantName()     the configured name of the assistant
+ *   getFormKey()           CSRF form key for the chat requests
+ *   getSkillsJson()        JSON list of the skills this admin may invoke
+ *   getCommandsJson()      JSON list of the slash commands this admin may run
+ *
+ * @var \MagoAssistant\Mago\Block\Adminhtml\ChatPanel $block
+ * @var \Magento\Framework\Escaper $escaper
+ * @var \Magento\Framework\View\Helper\SecureHtmlRenderer $secureRenderer
+ */
+$assistantName = $block->getAssistantName();
+$adminName = $block->getAdminFirstName();
+// Rendered through the secure renderer so a page with an enforced CSP (Sales > Create New Order)
+// gets a hash for each script instead of blocking it and leaving MAGO_CONFIG undefined (#364).
+$configScript = 'window.MAGO_CONFIG = ' . /* @noEscape */ $block->getJsConfig() . ";\n"
+    . "window.MAGO_CONFIG.adminUser = '" . $escaper->escapeJs($adminName) . "';\n"
+    . "window.MAGO_CONFIG.assistantName = '" . $escaper->escapeJs($assistantName) . "';\n"
+    . "window.MAGO_CONFIG.formKey = '" . $escaper->escapeJs($block->getFormKey()) . "';\n"
+    . 'window.MAGO_CONFIG.skills = ' . /* @noEscape */ $block->getSkillsJson() . ";\n"
+    . 'window.MAGO_CONFIG.commands = ' . /* @noEscape */ $block->getCommandsJson() . ";\n";
+$loaderScript = <<<JS
+// Magento applies requirejs mixins only to modules required after its "mixins" module has
+// wrapped require(), and this inline script can run before that. Loading it first is what lets
+// another module extend mago-ui (MagoUI.register() from a mixin, see docs/widgets.md). Without a
+// "mixins" module the panel still loads, just without mixins.
+(function () {
+    function loadPanel() {
+        require(['MagoAssistant_Mago/js/mago-ui'], function(MagoUI) {
+            window.MagoUI = MagoUI;
+            require(['MagoAssistant_Mago/js/chat-panel']);
+        });
+    }
+    require(['mixins'], loadPanel, loadPanel);
+})();
+JS;
+?>
+<?= /* @noEscape */ $secureRenderer->renderTag('script', [], $configScript, false) ?>
+<?= /* @noEscape */ $secureRenderer->renderTag('script', [], $loaderScript, false) ?>

@@ -25,6 +25,9 @@ final class UncategorizedProductsActionTest extends TestCase
     /** @var list<array{list<int>,int}> product ids and store id per details call */
     private array $detailCalls = [];
 
+    /** @var list<int> Store views the details stub shows every product as disabled in */
+    private array $disabledIn = [];
+
     #[Test]
     public function aProductMissingInSeveralStoreViewsIsListedOnce(): void
     {
@@ -57,6 +60,33 @@ final class UncategorizedProductsActionTest extends TestCase
             ],
             array_map(static fn (array $row): array => [$row['reason'], $row['missing_in_stores']], $result['products'])
         );
+    }
+
+    /**
+     * #393: enabled in nl, disabled in default. A row listed for nl only shows the product the way nl
+     * does, not the way the first checked store view does.
+     */
+    #[Test]
+    public function aRowShowsTheProductTheWayTheFirstStoreViewItIsListedForDoes(): void
+    {
+        $this->disabledIn = [1];
+
+        $result = $this->action([
+            1 => [8 => UncategorizedProductsReport::REASON_NO_CATEGORY],
+            2 => [
+                7 => UncategorizedProductsReport::REASON_NO_CATEGORY,
+                8 => UncategorizedProductsReport::REASON_NO_CATEGORY,
+            ],
+        ])->execute(['action' => 'uncategorized_products'], 1);
+
+        self::assertSame(
+            [['SKU-8', 'default, nl', 'disabled'], ['SKU-7', 'nl', 'enabled']],
+            array_map(
+                static fn (array $row): array => [$row['sku'], $row['missing_in_stores'], $row['status']],
+                $result['products']
+            )
+        );
+        self::assertSame([[[8], 1], [[7], 2]], $this->detailCalls);
     }
 
     /**
@@ -208,7 +238,7 @@ final class UncategorizedProductsActionTest extends TestCase
                     'sku' => 'SKU-' . $id,
                     'name' => 'Product ' . $id,
                     'type' => 'simple',
-                    'status' => 'enabled',
+                    'status' => in_array($storeId, $this->disabledIn, true) ? 'disabled' : 'enabled',
                     'visibility' => 'Catalog, Search',
                 ];
             }
