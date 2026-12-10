@@ -81,6 +81,11 @@ jobs:
       - name: Add the extension
         working-directory: ${{ steps.setup-magento.outputs.path }}
         run: |
+          # Magento's own dependencies carry open security advisories (predis at the moment),
+          # and recent Composer refuses to resolve those. This install is a throwaway test
+          # project, and the module cannot fix Magento's dependencies. The config key was
+          # renamed between the Composer versions in the matrix, hence the fallback.
+          composer config policy.advisories.block false || composer config audit.block-insecure false
           composer config repositories.local path "$GITHUB_WORKSPACE/mago"
           composer require --no-install "mago-assistant/magento2-mago:@dev"
 
