@@ -905,6 +905,7 @@ define([
                     }
                 }
             });
+            lockAnsweredForms();
             saveState();
         })
         .catch(function() {
@@ -1438,11 +1439,31 @@ define([
             return;
         }
         if (!answer.text) return;
+        lockForm(form);
+        askFromWidget(answer.text);
+    }
+
+    function lockForm(form) {
         form.classList.add('is-sent');
         Array.prototype.forEach.call(form.querySelectorAll('input, textarea, button'), function(control) {
             control.disabled = true;
         });
-        askFromWidget(answer.text);
+    }
+
+    // A form is answered by the message that follows it, so a reloaded conversation derives the sent
+    // state from the order of the bubbles instead of storing it. Any later user message counts as the
+    // answer: no link between answer and form is stored, and a stale form that could still send old
+    // values is worse than a locked one.
+    function lockAnsweredForms() {
+        var answered = false;
+        var bubbles = msgs.querySelectorAll('.mago-message');
+        for (var i = bubbles.length - 1; i >= 0; i--) {
+            if (bubbles[i].classList.contains('is-user')) {
+                answered = true;
+            } else if (answered) {
+                Array.prototype.forEach.call(bubbles[i].querySelectorAll('[' + UI.formAttr + ']:not(.is-sent)'), lockForm);
+            }
+        }
     }
 
     listen(msgs, 'click', function(e) {
