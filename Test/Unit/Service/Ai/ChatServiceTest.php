@@ -34,6 +34,7 @@ use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 use MagoAssistant\Mago\Service\Usage\UsageLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\BuildsStoreLayouts;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAction;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminAwareAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeExportableAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCautionedAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
@@ -1929,6 +1930,32 @@ final class ChatServiceTest extends TestCase
 
         self::assertSame(0, $tool->getRefusalChecks());
         self::assertStringContainsString('you have not been given it', (string)json_encode($this->requests[1]));
+    }
+
+    #[Test]
+    public function aRefusalThatNeedsTheAdminIsAskedWithTheAdminAndAnsweredBeforeTheCard(): void
+    {
+        $this->grants['product_management'] = 'write';
+        $action = new FakeAdminAwareAction('create_product', ['not_created' => true, 'ask_fields' => ['price']]);
+        $authorization = $this->createMock(AuthorizationInterface::class);
+        $authorization->method('isAllowed')->willReturn(true);
+        $service = $this->buildChatService([new FakeSkill('product_management', $authorization, ['create_product' => $action])]);
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [[
+                'id' => 'call_1',
+                'name' => 'product_management',
+                'input' => ['action' => 'create_product', 'sku' => 'ABC-1', 'name' => 'Mug'],
+            ]]],
+            ['content' => 'Fill this in', 'tool_calls' => []],
+        ];
+
+        $result = $service->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertCount(1, $action->refusalChecks);
+        self::assertSame(self::ADMIN_ID, $action->refusalChecks[0]['adminUserId']);
+        self::assertArrayNotHasKey('pending_confirmation', $result);
+        self::assertStringContainsString('ask_fields', (string)json_encode($this->requests[1]));
     }
 
     #[Test]

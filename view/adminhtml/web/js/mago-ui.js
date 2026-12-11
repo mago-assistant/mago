@@ -114,6 +114,8 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
             website: 'Website'
         },
         formRequired: 'required',
+        formConfirmSimilar: 'Create anyway',
+        formYes: 'yes',
         formNote: 'Fill in what you know, the rest can wait.',
         formSubmit: 'Send'
     };
@@ -1146,6 +1148,7 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
     var FORM_ATTR = 'data-mago-form';
     var FORM_KEY_ATTR = 'data-mago-form-key';
     var FORM_REQUIRED_ATTR = 'data-mago-form-required';
+    var FORM_CHECK_ATTR = 'data-mago-form-check';
     var FORM_VALUE_MAX = 2000;
     var FORM_PREFILL_MAX = 300;
 
@@ -1201,6 +1204,14 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
                 ])
             ]);
         });
+        // The one yes/no the form can carry: go ahead although a product with a similar name exists. Its
+        // label is the panel's; the model only switches the box on.
+        if (opts.confirmSimilar === true) {
+            var check = el('input', 'mago-form-check-input');
+            check.setAttribute('type', 'checkbox');
+            check.setAttribute(FORM_CHECK_ATTR, L.formConfirmSimilar);
+            rows.push(el('label', 'mago-form-check', [check, el('span', 'mago-form-check-label', L.formConfirmSimilar)]));
+        }
         var node = el('div', 'mago-widget mago-form', [
             el('div', 'mago-form-rows', rows),
             el('div', 'mago-form-actions', [
@@ -1223,6 +1234,11 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
                 lines.push(input.getAttribute(FORM_KEY_ATTR) + ': ' + value.replace(/\s*\n\s*/g, ' '));
             } else if (input.hasAttribute(FORM_REQUIRED_ATTR)) {
                 missing.push(input);
+            }
+        });
+        Array.prototype.forEach.call(form.querySelectorAll('[' + FORM_CHECK_ATTR + ']'), function (box) {
+            if (box.checked) {
+                lines.push(box.getAttribute(FORM_CHECK_ATTR) + ': ' + (labels().formYes || 'yes'));
             }
         });
         return {text: lines.join('\n'), missing: missing};

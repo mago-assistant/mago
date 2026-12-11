@@ -150,6 +150,8 @@ define([
         website: t('Website')
     };
     UI.labels.formRequired = t('required');
+    UI.labels.formConfirmSimilar = t('Create anyway');
+    UI.labels.formYes = t('yes');
     UI.labels.formNote = t('Fill in what you know, the rest can wait.');
     UI.labels.formSubmit = t('Send');
     // A ```mago fenced block holds a widget spec ({"type": "stat", ...} or a
