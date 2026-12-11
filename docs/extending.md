@@ -88,6 +88,7 @@ The returned API:
 | `getConversationId()` | The id of the conversation on screen, or `null` |
 | `loadConversation(id, title)` | Shows a stored conversation |
 | `newChat()` | A blank conversation with the welcome state |
+| `ask(text)` | Sends `text` as the admin's next message, as if typed. Ignored while an answer is still arriving |
 | `clearConversation()` | Forgets the conversation on screen without the welcome state (it was deleted) |
 | `showGreetingIfEmpty()`, `focusInput()`, `hideSlashMenu()` | Small helpers for a shell around the chat |
 | `on(event, fn)`, `off(event, fn)` | Events; `on` returns the unsubscribe function |
