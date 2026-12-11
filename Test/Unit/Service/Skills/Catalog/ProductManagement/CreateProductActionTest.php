@@ -88,6 +88,70 @@ final class CreateProductActionTest extends TestCase
     }
 
     #[Test]
+    public function aFormRefusalForAnAdminCarriesTheSimilarProductsSoBothQuestionsComeInOneReply(): void
+    {
+        $apiClient = (new FakeInternalApiClient())
+            ->withPagedItems('GET', 'products', [['sku' => 'boots-old', 'name' => 'Laarzen oud', 'type_id' => 'simple']]);
+
+        $refusal = $this->action($apiClient)->findRefusalFor(
+            ['sku' => 'boots-1', 'name' => 'Laarzen', 'product_type' => 'simple'],
+            self::ADMIN_USER_ID
+        );
+
+        self::assertNotNull($refusal);
+        self::assertContains('price', $refusal['ask_fields']);
+        self::assertTrue($refusal['confirm_similar']);
+        self::assertSame('boots-old', $refusal['similar_products'][0]['sku']);
+        self::assertStringContainsString('confirmSimilar', $refusal['hint']);
+        self::assertStringContainsString('ignore_similar: true', $refusal['hint']);
+    }
+
+    #[Test]
+    public function aFormRefusalWithoutSimilarProductsIsTheSameAsWithoutTheLookup(): void
+    {
+        $apiClient = (new FakeInternalApiClient())->withPagedItems('GET', 'products', []);
+        $params = ['sku' => 'boots-1', 'name' => 'Laarzen', 'product_type' => 'simple'];
+        $action = $this->action($apiClient);
+
+        self::assertSame($action->findRefusal($params), $action->findRefusalFor($params, self::ADMIN_USER_ID));
+    }
+
+    #[Test]
+    public function theSimilarLookupForAFormRefusalRunsOncePerNameWithinARequest(): void
+    {
+        $apiClient = (new FakeInternalApiClient())
+            ->withPagedItems('GET', 'products', [['sku' => 'boots-old', 'name' => 'Laarzen oud', 'type_id' => 'simple']]);
+        $action = $this->action($apiClient);
+        $params = ['sku' => 'boots-1', 'name' => 'Laarzen', 'product_type' => 'simple'];
+
+        $action->findRefusalFor($params, self::ADMIN_USER_ID);
+        $action->findRefusalFor($params, self::ADMIN_USER_ID);
+
+        self::assertCount(1, $apiClient->callsOf('GET'));
+    }
+
+    #[Test]
+    public function noSimilarLookupWhenThereIsNoFormToShowOrTheAdminAlreadyConfirmed(): void
+    {
+        $apiClient = (new FakeInternalApiClient())
+            ->withPagedItems('GET', 'products', [['sku' => 'boots-old', 'name' => 'Laarzen', 'type_id' => 'simple']]);
+        $action = $this->action($apiClient);
+
+        $confirmed = $action->findRefusalFor(
+            ['sku' => 'boots-1', 'name' => 'Laarzen', 'product_type' => 'simple', 'ignore_similar' => true],
+            self::ADMIN_USER_ID
+        );
+        $answeredWithPrice = $action->findRefusalFor(
+            ['sku' => 'boots-1', 'name' => 'Laarzen', 'product_type' => 'simple', 'price' => 5, 'details_asked' => true],
+            self::ADMIN_USER_ID
+        );
+
+        self::assertArrayNotHasKey('confirm_similar', (array)$confirmed);
+        self::assertNull($answeredWithPrice);
+        self::assertSame([], $apiClient->calls());
+    }
+
+    #[Test]
     public function aNameOnlyRequestAsksForThePriceAndEveryRelevantFieldInOneForm(): void
     {
         $refusal = $this->action(new FakeInternalApiClient())->findRefusal(

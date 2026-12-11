@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Ai;
 
 use MageOS\AiBase\Api\AiClientInterface;
+use MagoAssistant\Mago\Api\Tool\AdminAwareValidatingToolInterface;
 use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Api\Tool\CallPreviewToolInterface;
@@ -552,10 +553,13 @@ class ChatService implements ChatServiceInterface
                 $refusals[$toolCall['id']] = $this->toolCallGate->controlCharacterRefusal($controlCharacter);
                 continue;
             }
-            if (!$tool instanceof ValidatingToolInterface) {
+            if ($tool instanceof AdminAwareValidatingToolInterface && $adminUserId) {
+                $refusal = $tool->findRefusalFor($toolCall['input'] ?? [], $adminUserId);
+            } elseif ($tool instanceof ValidatingToolInterface) {
+                $refusal = $tool->findRefusal($toolCall['input'] ?? []);
+            } else {
                 continue;
             }
-            $refusal = $tool->findRefusal($toolCall['input'] ?? []);
             if ($refusal !== null) {
                 $refusals[$toolCall['id']] = $refusal;
             }

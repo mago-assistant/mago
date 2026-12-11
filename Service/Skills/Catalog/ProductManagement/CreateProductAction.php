@@ -7,15 +7,19 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Skill\AdminAwareValidatingActionInterface;
 use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\DownloadableLinkUrl;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
-class CreateProductAction implements ActionInterface, ValidatingActionInterface
+class CreateProductAction implements ActionInterface, ValidatingActionInterface, AdminAwareValidatingActionInterface
 {
     private const TYPES = ['simple', 'virtual', 'downloadable', 'configurable', 'grouped', 'bundle'];
+
+    /** @var array<string, array<int, array{sku: string, name: string, type: string}>> */
+    private array $similarForRefusal = [];
 
     public function __construct(
         private readonly InternalApiClientInterface $apiClient,
@@ -164,6 +168,7 @@ class CreateProductAction implements ActionInterface, ValidatingActionInterface
             'missing_required' => [PiiClass::PUBLIC],
             'ask_fields' => [PiiClass::PUBLIC],
             'sku_exists' => [PiiClass::PUBLIC],
+            'confirm_similar' => [PiiClass::PUBLIC],
             'next_step' => [PiiClass::PUBLIC],
             'hint' => [PiiClass::PUBLIC],
             'not_created' => [PiiClass::PUBLIC],
@@ -187,7 +192,9 @@ and price, the call returns "ask_fields" instead of creating anything: ask for a
 with the productForm widget the hint spells out (one short sentence, then the form; never a text
 list and never one field per turn). The user's answer arrives as one message with a line per field;
 then call create_product again with every value from it and details_asked: true, and do not ask for
-details again. Past that point, a SKU that already exists and a similar product name are checked
+details again. When the form is asked while the name looks like an existing product, the hint adds the
+similar products and a "Create anyway" checkbox to the form: follow it, so both questions are one round.
+Past that point, a SKU that already exists and a similar product name are checked
 and returned together ("sku_exists" / "similar_products"); ask about those in ONE message and call
 again with every answer at once (a different sku if needed, ignore_similar: true if they confirmed).
 Grouped products and dynamic bundles derive price from children — child products must exist first
@@ -268,6 +275,38 @@ TEXT;
                 . 'answers, call create_product again with every value they gave and details_asked: true; resolve '
                 . 'a category name with list_categories first.',
         ];
+    }
+
+    /**
+     * The form refusal of findRefusal(), with the similar products when the name looks like an existing
+     * one, so the form and the "create anyway?" question reach the admin in the same reply.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    public function findRefusalFor(array $params, int $adminUserId): ?array
+    {
+        $refusal = $this->findRefusal($params);
+        $name = trim((string)($params['name'] ?? ''));
+        if ($refusal === null || empty($refusal['ask_fields']) || $name === '' || !empty($params['ignore_similar'])) {
+            return $refusal;
+        }
+
+        $key = $adminUserId . '|' . mb_strtolower($name);
+        $similar = $this->similarForRefusal[$key] ??= $this->findSimilar($name, $adminUserId);
+        if ($similar === []) {
+            return $refusal;
+        }
+
+        $refusal['similar_products'] = $similar;
+        $refusal['confirm_similar'] = true;
+        $refusal['hint'] = (string)($refusal['hint'] ?? '') . ' Products with a similar name already exist (see '
+            . 'similar_products): name them in that same sentence and add "confirmSimilar":true to the form block, '
+            . 'which adds a "Create anyway" checkbox. Only when the answer has a "Create anyway: yes" line (the '
+            . 'label may be translated) call create_product again with ignore_similar: true as well; without it '
+            . 'ask in one short sentence whether to go ahead or use another name.';
+
+        return $refusal;
     }
 
     /**
