@@ -517,8 +517,8 @@ The module ships with these tools, grouped by skill area:
 
 | Tool | Class | Read-only | Description |
 |------|-------|-----------|-------------|
-| `stock_level` | `Service\Skills\Inventory\StockLevel` | Yes | Stock of one SKU from the catalog stock item: quantity, in-stock status, manage stock, backorders. Stores without MSI only. |
-| `stock_level_msi` | `Service\Skills\Inventory\StockLevelMsi` | Yes | Quantity and status per inventory source, salable quantity per stock. Stores with MSI only; MSI services are resolved at run time so disabling or removing the Inventory modules does not break the registry. |
+| `stock_level` | `Service\Skills\Inventory\StockLevel` | Yes | Stock of up to 50 SKUs from the catalog stock item: quantity, in-stock status, manage stock, backorders. One row per SKU; an unknown SKU gets an `error` in its row. Products and stock items are each read in one query. Stores without MSI only. |
+| `stock_level_msi` | `Service\Skills\Inventory\StockLevelMsi` | Yes | Quantity and status per inventory source, salable quantity per stock, for up to 50 SKUs with one row per SKU. Products, source items, sources and stocks are each read once per call; the salable quantity is per SKU and stock. Stores with MSI only; MSI services are resolved at run time so disabling or removing the Inventory modules does not break the registry. |
 | `dead_stock` | `Service\Skills\Inventory\DeadStock` | Yes | Obsolete inventory (in stock, no net sales in N months) and slow-moving inventory (stock lasts at least N days at the current sales rate). Returns totals and the products with the highest stock value; the full list downloads as CSV or Excel from the row under the answer (`mago/chat/export`). Requires `Magento_Reports::report_products`. |
 
 ### Store Configuration
