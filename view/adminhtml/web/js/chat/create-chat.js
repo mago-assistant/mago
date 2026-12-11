@@ -2437,7 +2437,8 @@ define([
             if (imageAttachments) imageAttachments.clear();
         },
         showGreetingIfEmpty: function () {
-            if (msgs.children.length <= 1 && !conversationId) {
+            // No message on screen: the welcome and the "thinking" line are always in the region
+            if (!msgs.querySelector('.mago-message') && !conversationId) {
                 showGreeting();
             }
         },
