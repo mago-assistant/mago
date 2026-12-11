@@ -141,6 +141,11 @@ trait RendersPanelTemplate
                 return 'form-key-123';
             }
 
+            public function getData(string $key): mixed
+            {
+                return $this->values[$key] ?? null;
+            }
+
             public function getSkillsJson(): string
             {
                 return $this->values['skills'];
