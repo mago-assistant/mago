@@ -1422,17 +1422,29 @@ define([
 
     // W22: an empty required field is pointed at instead of sent; a sent form locks, so the same
     // answer cannot go out twice.
+    var formErrorSeq = 0;
+
     function submitForm(form) {
         if (!form || busy || form.classList.contains('is-sent')) return;
         var answer = UI.formAnswer(form);
         Array.prototype.forEach.call(form.querySelectorAll('.mago-form-input'), function(field) {
             field.removeAttribute('aria-invalid');
+            field.removeAttribute('aria-describedby');
             field.parentNode.classList.remove('is-invalid');
+        });
+        Array.prototype.forEach.call(form.querySelectorAll('.mago-form-error'), function(message) {
+            message.parentNode.removeChild(message);
         });
         if (answer.missing.length) {
             answer.missing.forEach(function(field) {
                 field.setAttribute('aria-invalid', 'true');
                 field.parentNode.classList.add('is-invalid');
+                var message = UI.el('span', 'mago-form-error', t('%1 is required', field.getAttribute('data-mago-form-key')));
+                message.id = 'mago-form-error-' + (++formErrorSeq);
+                message.setAttribute('role', 'alert');
+                field.setAttribute('aria-describedby', message.id);
+                var row = field.closest('.mago-form-row');
+                row.parentNode.insertBefore(message, row.nextSibling);
             });
             answer.missing[0].focus();
             return;
