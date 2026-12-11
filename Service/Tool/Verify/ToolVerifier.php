@@ -8,8 +8,11 @@ namespace MagoAssistant\Mago\Service\Tool\Verify;
 
 use MagoAssistant\Mago\Api\Acl;
 use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
+use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
+use MagoAssistant\Mago\Service\Manifest\ManifestChecker;
+use MagoAssistant\Mago\Service\Manifest\ManifestTool;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 
@@ -31,7 +34,8 @@ class ToolVerifier
     public function __construct(
         private readonly PrivacyFilter $privacyFilter,
         private readonly AclResourceIndex $aclResources,
-        private readonly ToolAccess $toolAccess
+        private readonly ToolAccess $toolAccess,
+        private readonly ?ManifestChecker $manifestChecker = null
     ) {
     }
 
@@ -49,8 +53,39 @@ class ToolVerifier
             ...$this->checkAcls($tool, [], 'without input'),
             ...($params === [] ? $this->checkInputNeeded($tool) : $this->checkAcls($tool, $params, 'for this call')),
             $this->checkAccess($tool, $params),
-            ...$this->checkClassification($tool->getFieldClassification($this->actionOf($params))),
+            ...$this->checkOptIn($tool),
+            ...$this->checkOwnClassification($tool, $params),
+            ...$this->checkManifest($tool, $params),
         ];
+    }
+
+    /**
+     * A manifest tool classifies per action, and its checker reports on each of them; without an
+     * action named there is no classification to judge here.
+     *
+     * @param array<string,mixed> $params
+     * @return ToolCheck[]
+     */
+    private function checkOwnClassification(ToolInterface $tool, array $params): array
+    {
+        if ($tool instanceof ManifestTool && $this->manifestChecker !== null) {
+            return [];
+        }
+
+        return $this->checkClassification($tool->getFieldClassification($this->actionOf($params)));
+    }
+
+    /**
+     * A manifest tool's routes, when the verifier was given the checker for them.
+     *
+     * @param array<string,mixed> $params
+     * @return ToolCheck[]
+     */
+    private function checkManifest(ToolInterface $tool, array $params): array
+    {
+        return $tool instanceof ManifestTool && $this->manifestChecker !== null
+            ? $this->manifestChecker->check($tool, $params)
+            : [];
     }
 
     /**
@@ -223,6 +258,22 @@ class ToolVerifier
         return $isReadCall
             ? ToolCheck::pass('This call reads: it runs without confirmation')
             : ToolCheck::pass('This call writes: the admin confirms it in the panel');
+    }
+
+    /**
+     * A tool that is off until granted passes every check and still answers nobody: say so, or the
+     * author looks for a fault that is not there.
+     *
+     * @return ToolCheck[]
+     */
+    private function checkOptIn(ToolInterface $tool): array
+    {
+        return $tool instanceof OptInToolInterface
+            ? [ToolCheck::pass(
+                'Off until switched on: the chat offers it only to an admin given it under '
+                . 'Stores > Mago Assistant > Skills & Permissions, on top of the ACL above'
+            )]
+            : [];
     }
 
     /**

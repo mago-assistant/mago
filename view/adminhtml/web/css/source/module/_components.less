@@ -1789,6 +1789,31 @@
     }
 }
 
+// What the model asked for and what is sent are two lists in one table; a caption opens each
+.mago-param.is-section {
+    display: block;
+    padding-bottom: @mago-size__6;
+    background: var(--mago-accent-chip);
+}
+
+// The call a write comes down to: one line across the table, above the fields of its body
+.mago-param.is-heading {
+    display: block;
+    overflow-wrap: anywhere;
+    font-size: @font-size__s;
+
+    .mago-mono {
+        font-size: @font-size__s;
+        font-weight: 600;
+        color: var(--mago-ink, #373330);
+    }
+}
+
+// A value is approved as it is sent, line breaks included
+.mago-param-value .mago-mono {
+    white-space: pre-wrap;
+}
+
 .mago-param-key {
     color: var(--mago-ink-muted, #736B65);
     width: @mago-size__104;

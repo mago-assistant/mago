@@ -4,6 +4,7 @@
  */
 
 /** @var \MagoAssistant\Mago\Block\Adminhtml\SkillEdit $block */
+/** @var \Magento\Framework\View\Helper\SecureHtmlRenderer $secureRenderer */
 $skill = $block->getSkill();
 if (!$skill) {
     return;
@@ -15,6 +16,15 @@ $saveUrl = $block->getSaveUrl();
 $backUrl = $block->getBackUrl();
 $canEdit = $block->canEdit();
 $defaultLabel = $block->getDefaultPermissionLabel();
+$declaringModule = $block->getDeclaringModule();
+$needsConfirmation = $block->needsConfirmation();
+$consentSummary = $block->getConsentSummary();
+$findings = $block->getSwitchOnFindings();
+$kindLabels = [
+    'read' => __('Reads'),
+    'write' => __('Changes the store'),
+    'irreversible' => __('Changes the store, cannot be undone'),
+];
 ?>
 
 <div class="admin__page-section">
@@ -38,6 +48,93 @@ $defaultLabel = $block->getDefaultPermissionLabel();
         </table>
     </div>
 </div>
+
+<?php if ($declaringModule !== null): ?>
+    <div class="admin__page-section" id="mago-skill-origin">
+        <div class="admin__page-section-title">
+            <span class="title"><?= $block->escapeHtml(__('From another module')) ?></span>
+        </div>
+        <div class="admin__page-section-content">
+            <div class="message message-warning">
+                <?= $block->escapeHtml(__(
+                    'This skill comes from the module %1 and is not verified by Mago. It is off for every user you '
+                    . 'have not given it to below. A user who has it can let the assistant call this module, and '
+                    . 'what the module answers is then sent to your AI provider as far as the module allows.',
+                    $declaringModule
+                )) ?>
+            </div>
+            <?php if ($findings['failures'] !== []): ?>
+                <div class="message message-error" id="mago-skill-faults">
+                    <?= $block->escapeHtml($needsConfirmation
+                        ? __('This skill cannot be switched on until the module fixes this:')
+                        : __(
+                            'This skill has a fault. No user can be given more of it until the module fixes this; '
+                            . 'users who have it keep it until you take it away:'
+                        )) ?>
+                    <ul style="margin: 6px 0 0 18px;">
+                        <?php foreach ($findings['failures'] as $finding): ?>
+                            <li><?= $block->escapeHtml($finding) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            <?php endif; ?>
+            <?php if ($findings['warnings'] !== []): ?>
+                <div class="message message-notice" id="mago-skill-warnings">
+                    <?= $block->escapeHtml(__('Worth knowing before you switch it on:')) ?>
+                    <ul style="margin: 6px 0 0 18px;">
+                        <?php foreach ($findings['warnings'] as $finding): ?>
+                            <li><?= $block->escapeHtml($finding) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            <?php endif; ?>
+            <?php if ($consentSummary !== []): ?>
+                <table class="data-grid" style="width: auto; min-width: 500px;">
+                    <thead>
+                        <tr>
+                            <th class="data-grid-th"><?= $block->escapeHtml(__('Action')) ?></th>
+                            <th class="data-grid-th"><?= $block->escapeHtml(__('What it does')) ?></th>
+                            <th class="data-grid-th">
+                                <?= $block->escapeHtml(__('Sent to the AI provider as readable text')) ?>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($consentSummary as $action): ?>
+                            <tr>
+                                <td class="data-grid-td">
+                                    <?= $block->escapeHtml($action['name']) ?>
+                                    <?php if ($action['description'] !== ''): ?>
+                                        <div style="color:#777;"><?= $block->escapeHtml($action['description']) ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="data-grid-td">
+                                    <?= $block->escapeHtml($kindLabels[$action['kind']] ?? $action['kind']) ?>
+                                </td>
+                                <td class="data-grid-td">
+                                    <?php if ($action['all_readable']): ?>
+                                        <strong><?= $block->escapeHtml(__('Every field of the answer')) ?></strong>
+                                    <?php elseif ($action['readable'] === []): ?>
+                                        <?= $block->escapeHtml(__('Nothing')) ?>
+                                    <?php else: ?>
+                                        <?= $block->escapeHtml(implode(', ', $action['readable'])) ?>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+                <p style="margin-top: 8px; color: #777;">
+                    <?= $block->escapeHtml(__(
+                        'The fields are named as the module names them. Other fields of an answer are left out or '
+                        . 'replaced by a placeholder. Also sent as the module wrote them: the name, descriptions '
+                        . 'and instructions of the skill, and the message of a call that fails.'
+                    )) ?>
+                </p>
+            <?php endif; ?>
+        </div>
+    </div>
+<?php endif; ?>
 
 <form id="skill-permissions-form" action="<?= $block->escapeUrl($saveUrl) ?>" method="post">
     <?= /* @noEscape */ $block->getBlockHtml('formkey') ?>
@@ -93,6 +190,45 @@ $defaultLabel = $block->getDefaultPermissionLabel();
             <?php endif; ?>
         </div>
     </div>
+
+    <?php if ($needsConfirmation && $canEdit && $findings['failures'] === []): ?>
+        <div class="admin__field admin__field-option" style="margin-top: 20px;">
+            <input type="checkbox" class="admin__control-checkbox" id="mago-skill-acknowledged"
+                   name="acknowledged" value="1"/>
+            <label class="admin__field-label" for="mago-skill-acknowledged">
+                <span><?= $block->escapeHtml(__(
+                    'I understand that this skill comes from the module %1, is not verified by Mago and can send '
+                    . 'data from my store to my AI provider.',
+                    $declaringModule
+                )) ?></span>
+            </label>
+        </div>
+        <?php
+        // Giving the skill to a user makes the box a required field, so the browser stops the save
+        // at the box and keeps what was selected. Without a grant in the form (a Disabled row) it
+        // is not required. The server refuses an unconfirmed first grant either way.
+        $acknowledgeScript = <<<'JS'
+(function () {
+    var form = document.getElementById('skill-permissions-form');
+    var box = document.getElementById('mago-skill-acknowledged');
+    if (!form || !box) {
+        return;
+    }
+    var selects = form.querySelectorAll('select[name^="permissions["]');
+    function requireWhenGiven() {
+        box.required = Array.prototype.some.call(selects, function (select) {
+            return select.value === 'read' || select.value === 'write';
+        });
+    }
+    Array.prototype.forEach.call(selects, function (select) {
+        select.addEventListener('change', requireWhenGiven);
+    });
+    requireWhenGiven();
+})();
+JS;
+        ?>
+        <?= /* @noEscape */ $secureRenderer->renderTag('script', [], $acknowledgeScript, false) ?>
+    <?php endif; ?>
 
     <div class="admin__page-actions" style="margin-top: 20px;">
         <button type="button" class="action-default" onclick="window.location.href='<?= $block->escapeJs($backUrl) ?>'">

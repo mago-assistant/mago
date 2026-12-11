@@ -113,10 +113,14 @@
         </arguments>
     </type>
 
-    <!-- Tool Registry: inject all tools -->
+    <!-- Tool Registry: inject all tools; providers add tools other modules declare in etc/mago_tools.xml -->
     <type name="MagoAssistant\Mago\Service\Tool\ToolRegistry">
         <arguments>
             <argument name="permissionChecker" xsi:type="object">MagoAssistant\Mago\Service\Skills\PermissionChecker</argument>
+            <argument name="errorReporter" xsi:type="object">MagoAssistant\Mago\Service\Error\ErrorReporter</argument>
+            <argument name="providers" xsi:type="array">
+                <item name="manifest" xsi:type="object">MagoAssistant\Mago\Service\Manifest\ManifestToolProvider</item>
+            </argument>
             <argument name="tools" xsi:type="array">
                 <item name="config_reader" xsi:type="object">MagoAssistant\Mago\Service\Skills\Configuration\ConfigReader</item>
                 <item name="config_writer" xsi:type="object">MagoAssistant\Mago\Service\Skills\Configuration\ConfigWriter</item>
@@ -134,6 +138,7 @@
                 <item name="url_rewrite_manager" xsi:type="object">MagoAssistant\Mago\Service\Skills\Seo\UrlRewriteManager</item>
                 <item name="review_manager" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ReviewManager</item>
                 <item name="product_management" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement</item>
+                <item name="layered_navigation" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation</item>
                 <item name="product_links" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks</item>
                 <item name="order_manager" xsi:type="object">MagoAssistant\Mago\Service\Skills\Sales\OrderManager</item>
                 <item name="cron_status" xsi:type="object">MagoAssistant\Mago\Service\Skills\System\CronStatus</item>
@@ -146,6 +151,23 @@
                 <item name="stock_level_msi" xsi:type="object">MagoAssistant\Mago\Service\Skills\Inventory\StockLevelMsi</item>
                 <item name="dead_stock" xsi:type="object">MagoAssistant\Mago\Service\Skills\Inventory\DeadStock</item>
             </argument>
+        </arguments>
+    </type>
+
+    <!-- Tool manifests: every module's etc/mago_tools.xml, each read on its own and cached with the configuration -->
+    <type name="MagoAssistant\Mago\Model\Manifest\Config">
+        <arguments>
+            <argument name="reader" xsi:type="object">MagoAssistant\Mago\Model\Manifest\Config\Reader</argument>
+            <argument name="cache" xsi:type="object">Magento\Framework\App\Cache\Type\Config</argument>
+            <argument name="cacheId" xsi:type="const">MagoAssistant\Mago\Model\Manifest\Config::CACHE_ID</argument>
+        </arguments>
+    </type>
+    <!-- Config\Data reads and validates the manifests in its constructor; the proxy defers that to the
+         provider's getTools(), where a malformed manifest is caught and logged instead of taking the
+         registry down -->
+    <type name="MagoAssistant\Mago\Service\Manifest\ManifestToolProvider">
+        <arguments>
+            <argument name="config" xsi:type="object">MagoAssistant\Mago\Model\Manifest\Config\Proxy</argument>
         </arguments>
     </type>
 
@@ -252,6 +274,21 @@
                 <item name="empty_categories" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\EmptyCategoriesAction</item>
                 <item name="uncategorized_products" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\UncategorizedProductsAction</item>
                 <item name="search_categories" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\SearchCategoriesAction</item>
+            </argument>
+        </arguments>
+    </type>
+
+    <!-- Skill Actions: LayeredNavigation -->
+    <type name="MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation">
+        <arguments>
+            <argument name="actions" xsi:type="array">
+                <item name="list_filters" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\ListFiltersAction</item>
+                <item name="audit_filters" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\AuditFiltersAction</item>
+                <item name="update_filter" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\UpdateFilterAction</item>
+                <item name="rename_filter" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\RenameFilterAction</item>
+                <item name="cleanup_options" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\CleanupOptionsAction</item>
+                <item name="delete_options" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\DeleteOptionsAction</item>
+                <item name="merge_options" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\MergeOptionsAction</item>
             </argument>
         </arguments>
     </type>
@@ -371,6 +408,7 @@
                 <item name="mago_docs_index" xsi:type="object">MagoAssistant\Mago\Console\Command\IndexDocs</item>
                 <item name="mago_tool_verify" xsi:type="object">MagoAssistant\Mago\Console\Command\VerifyTool</item>
                 <item name="mago_tool_create" xsi:type="object">MagoAssistant\Mago\Console\Command\CreateTool</item>
+                <item name="mago_tool_manifest" xsi:type="object">MagoAssistant\Mago\Console\Command\CreateManifest</item>
             </argument>
         </arguments>
     </type>
@@ -378,6 +416,11 @@
     <preference for="MagoAssistant\Mago\Service\Tool\Verify\AdminAreaInterface"
                 type="MagoAssistant\Mago\Service\Tool\Verify\AdminArea"/>
 
+    <type name="MagoAssistant\Mago\Service\Tool\Verify\ToolVerifier">
+        <arguments>
+            <argument name="manifestChecker" xsi:type="object">MagoAssistant\Mago\Service\Manifest\ManifestChecker</argument>
+        </arguments>
+    </type>
     <!-- Every bin/magento run builds the command list, so the tool commands must not build the
          registry (and every tool in it) until they actually run -->
     <type name="MagoAssistant\Mago\Console\Command\VerifyTool">

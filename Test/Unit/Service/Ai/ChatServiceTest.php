@@ -38,6 +38,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeExportableAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCautionedAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeHighImpactTool;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeCallPreviewTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeIrreversibleAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePromptContributor;
@@ -360,6 +361,84 @@ final class ChatServiceTest extends TestCase
             ['Order #100 is canceled and cannot be reopened.', 'Reserved stock returns to inventory.'],
             $confirm['tools'][1]['impacts']
         );
+    }
+
+    /**
+     * The card shows the call a tool says it will make, with what the tool adds itself. The admin
+     * reads the real value; the stored row keeps the token the model sent.
+     */
+    #[Test]
+    public function confirmationCarriesTheCallsAToolSaysItWillMake(): void
+    {
+        $this->grants = ['notes' => 'write', 'broken_notes' => 'write', 'cms_data' => 'write'];
+        $vault = new ConversationVault();
+        $email = $vault->tokenise('jan@example.com', 'email');
+        $service = $this->buildChatService(
+            [new FakeCallPreviewTool('notes'), new FakeCallPreviewTool('broken_notes', new \RuntimeException('no'))],
+            $this->privacyService($vault)
+        );
+        $this->responses = $this->proposedTwice([
+            'content' => '',
+            'tool_calls' => [
+                ['id' => 'call_1', 'name' => 'notes', 'input' => ['note' => 'Mail ' . $email]],
+                ['id' => 'call_2', 'name' => 'broken_notes', 'input' => ['note' => 'x']],
+                ['id' => 'call_3', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'x']],
+            ],
+        ]);
+        $confirm = null;
+        $onChunk = static function (string $type, array $data) use (&$confirm): void {
+            if ($type === 'confirm') {
+                $confirm = $data;
+            }
+        };
+
+        $result = $service->processMessageStreaming([$this->userMessage()], $onChunk, null, self::ADMIN_ID);
+
+        self::assertNotNull($confirm);
+        self::assertSame(
+            [[
+                'method' => 'POST',
+                'path' => '/V1/notes',
+                'body' => ['note' => 'Mail jan@example.com', 'status' => 'open'],
+            ]],
+            $confirm['tools'][0]['calls']
+        );
+        self::assertArrayNotHasKey('calls', $confirm['tools'][1], 'a preview that fails leaves the card as it was');
+        self::assertArrayNotHasKey('calls', $confirm['tools'][2], 'a tool that names no calls gets none');
+        self::assertSame(
+            [['method' => 'POST', 'path' => '/V1/notes', 'body' => ['note' => 'Mail ' . $email, 'status' => 'open']]],
+            $result['tool_calls'][0]['calls']
+        );
+    }
+
+    /**
+     * The admin allowed what the card showed. When the tool would now send something else (its
+     * declaration changed in between), the confirmed write does not run; unchanged, it does.
+     */
+    #[Test]
+    public function aConfirmedWriteDoesNotRunWhenWhatItSendsChangedSinceTheCard(): void
+    {
+        $this->grants = ['notes' => 'write'];
+        $service = $this->buildChatService([new FakeCallPreviewTool('notes')]);
+        $shown = [['method' => 'POST', 'path' => '/V1/notes', 'body' => ['note' => 'Hello', 'status' => 'open']]];
+        $otherBody = ['body' => ['note' => 'Hello', 'status' => 'closed']] + $shown[0];
+        $call = ['name' => 'notes', 'input' => ['note' => 'Hello']];
+
+        $results = $service->executeConfirmedTools([
+            ['id' => 'same'] + $call + ['calls' => $shown],
+            ['id' => 'other_body'] + $call + ['calls' => [$otherBody]],
+            ['id' => 'other_route'] + $call + ['calls' => [['path' => '/V1/notes/5'] + $shown[0]]],
+            ['id' => 'extra_call'] + $call + ['calls' => [$shown[0], $shown[0]]],
+        ], self::ADMIN_ID);
+
+        self::assertSame(['success' => true], $results['same']);
+        foreach (['other_body', 'other_route', 'extra_call'] as $id) {
+            self::assertStringContainsString(
+                'What this action sends has changed since it was shown',
+                (string)($results[$id]['error'] ?? ''),
+                $id
+            );
+        }
     }
 
     #[Test]

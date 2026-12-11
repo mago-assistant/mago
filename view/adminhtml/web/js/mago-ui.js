@@ -1311,12 +1311,25 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
         }
         return el('div', 'mago-params', params.map(function (p) {
             var value;
+            var key;
+            if (p.section) {
+                return el('div', 'mago-param is-section', el('span', 'mago-caption', p.section));
+            }
+            if (p.heading) {
+                return el('div', 'mago-param is-heading', [
+                    mono(p.heading),
+                    p.note ? el('span', 'mago-param-muted', ' ' + p.note) : null
+                ]);
+            }
             if (p.mono === false) {
                 value = el('div', 'mago-param-value', [content(p.value), p.muted ? el('span', 'mago-param-muted', ' ' + p.muted) : null]);
             } else {
                 value = el('div', 'mago-param-value', mono(p.value, 'is-chip'));
             }
-            return el('div', 'mago-param', [el('div', 'mago-param-key', p.key), value]);
+            key = el('div', 'mago-param-key', p.key);
+            // A key longer than its column is cut off; the whole of it is one hover away
+            key.title = String(p.key);
+            return el('div', 'mago-param', [key, value]);
         }));
     }
 
@@ -1366,6 +1379,41 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
                 out.push({key: k, value: JSON.stringify(v)});
             } else {
                 out.push({key: k, value: String(v)});
+            }
+        });
+        return out;
+    }
+
+    // The calls a write comes down to, as rows for paramTable, to list below what the model sent.
+    // They open with a section row that names them as what is sent. Each call then has a heading
+    // row: the method and the route, and next to it the store view
+    // and the condition it runs on, so none of those can be mistaken for a field of the body. The
+    // rows under it are the body. A body wrapped in one object lists that object's fields, with
+    // the wrapper named in the heading; anything nested deeper, and a body that is a list, is shown
+    // as JSON.
+    // calls: [{method, path, body, store, when}]
+    // labels: {sends, wrapped, store, onlyIf}
+    function paramsFromCalls(calls, labels) {
+        var L = labels || {};
+        var out = calls && calls.length ? [{section: L.sends || 'Sent'}] : [];
+        (calls || []).forEach(function (call) {
+            var body = call.body;
+            var keys = body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : [];
+            var inner = keys.length === 1 ? body[keys[0]] : null;
+            var isWrapped = inner !== null && typeof inner === 'object' && !Array.isArray(inner);
+            var notes = [];
+            if (isWrapped) { notes.push((L.wrapped || 'fields of') + ' ' + keys[0]); }
+            if (call.store) { notes.push((L.store || 'store view') + ' ' + String(call.store)); }
+            if (call.when) { notes.push((L.onlyIf || 'only if') + ' ' + String(call.when)); }
+            out.push({
+                heading: String(call.method || '') + ' ' + String(call.path || ''),
+                note: notes.join(' · ')
+            });
+            if (Array.isArray(body)) {
+                // An empty body arrives as an empty list; there is nothing to list for it
+                if (body.length) { out.push({key: 'body', value: JSON.stringify(body)}); }
+            } else {
+                out = out.concat(paramsFromInput(isWrapped ? inner : body));
             }
         });
         return out;
@@ -2095,6 +2143,7 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
         callout: callout,
         formatNumber: formatNumber,
         paramsFromInput: paramsFromInput,
+        paramsFromCalls: paramsFromCalls,
         paramTable: paramTable,
         fullValue: fullValue,
         fieldChanges: fieldChanges,

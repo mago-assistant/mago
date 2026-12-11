@@ -28,6 +28,7 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use MagoAssistant\Mago\Service\Http\EventStreamHeaders;
+use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 
 class Stream extends Action implements HttpPostActionInterface
@@ -58,7 +59,8 @@ class Stream extends Action implements HttpPostActionInterface
         private readonly EventStreamHeaders $eventStreamHeaders,
         private readonly ConversationPolicyInterface $conversationPolicy,
         private readonly ProposalSuperseder $proposalSuperseder,
-        private readonly PromptRequestContext $promptRequestContext
+        private readonly PromptRequestContext $promptRequestContext,
+        private readonly ImageAttachmentValidator $imageAttachmentValidator
     ) {
         parent::__construct($context);
     }
@@ -77,6 +79,20 @@ class Stream extends Action implements HttpPostActionInterface
         $this->releaseSessionLock();
 
         try {
+            $user = $this->_auth->getUser();
+            if (!$user) {
+                $this->debugLogger->addLog('Stream', 'No admin user in session');
+                $this->sendSse('error', ['error' => 'Admin user session not found']);
+                $this->sendSse('done', []);
+                return $this->finishResponse();
+            }
+
+            if (!$this->configRepository->isEnabled()) {
+                $this->sendSse('error', ['error' => 'The assistant is currently disabled. Enable it in Stores > Configuration > Mago Assistant.']);
+                $this->sendSse('done', []);
+                return $this->finishResponse();
+            }
+
             $rawBody = $this->getRequest()->getContent();
             $postData = (array)$this->json->unserialize($rawBody);
 
@@ -95,25 +111,18 @@ class Stream extends Action implements HttpPostActionInterface
                 ]);
             }
 
-            $message = $postData['message'] ?? '';
+            $message = is_string($postData['message'] ?? null) ? trim($postData['message']) : '';
+            $rawAttachments = $postData['attachments'] ?? null;
+            if (!empty($rawAttachments) && !$this->configRepository->isImageUploadsEnabled()) {
+                $this->sendSse('error', ['error' => 'Image uploads are disabled in Stores > Configuration > Mago Assistant > Chat Settings.']);
+                $this->sendSse('done', []);
+                return $this->finishResponse();
+            }
+            $attachments = $this->imageAttachmentValidator->validate($rawAttachments);
             $conversationId = !empty($postData['conversation_id']) ? (int)$postData['conversation_id'] : null;
 
-            if (!$message) {
-                $this->sendSse('error', ['error' => 'Message is required']);
-                $this->sendSse('done', []);
-                return $this->finishResponse();
-            }
-
-            $user = $this->_auth->getUser();
-            if (!$user) {
-                $this->debugLogger->addLog('Stream', 'No admin user in session');
-                $this->sendSse('error', ['error' => 'Admin user session not found']);
-                $this->sendSse('done', []);
-                return $this->finishResponse();
-            }
-
-            if (!$this->configRepository->isEnabled()) {
-                $this->sendSse('error', ['error' => 'The assistant is currently disabled. Enable it in Stores > Configuration > Mago Assistant.']);
+            if ($message === '' && $attachments === []) {
+                $this->sendSse('error', ['error' => 'Message or image attachment is required']);
                 $this->sendSse('done', []);
                 return $this->finishResponse();
             }
@@ -143,16 +152,27 @@ class Stream extends Action implements HttpPostActionInterface
             // tokens persist and later turns and the history view resolve them; the title is derived
             // from the scrubbed text for the same reason.
             $this->privacyService->beginConversation($conversationId);
-            $message = $this->privacyService->scrubText($message);
+            $message = $message !== '' ? $this->privacyService->scrubText($message) : '';
             if ($isNewConversation) {
-                $this->conversationRepository->updateTitle($conversationId, $this->privacyService->safeTitle($message));
+                $titleSource = $message !== ''
+                    ? $message
+                    : ('Image: ' . ($attachments[0]['name'] ?? 'attachment'));
+                $this->conversationRepository->updateTitle($conversationId, $this->privacyService->safeTitle($titleSource));
             }
             // A new message moves past every open proposal: retired here, before it is stored, so
             // an older card can never run what a newer turn proposed (#332)
             if (!$isNewConversation) {
                 $this->proposalSuperseder->supersedePendingProposals($conversationId, $adminUserId);
             }
-            $messageId = $this->conversationRepository->addMessage($conversationId, 'user', $message);
+            $messageId = $this->conversationRepository->addMessage(
+                $conversationId,
+                'user',
+                $message,
+                null,
+                false,
+                null,
+                $attachments !== [] ? $attachments : null
+            );
             if ($pageContext !== null) {
                 $this->pageLocationRecorder->record($messageId, $pageContext->toLocation());
             }
@@ -213,6 +233,16 @@ class Stream extends Action implements HttpPostActionInterface
                     $entry = ['role' => $role, 'content' => $content];
                     if (!empty($msg['tool_call_id'])) {
                         $entry['tool_call_id'] = $msg['tool_call_id'];
+                    }
+                    if (
+                        $role === 'user'
+                        && !empty($msg['attachments'])
+                        && $this->configRepository->isImageUploadsEnabled()
+                    ) {
+                        $decodedAttachments = $this->imageAttachmentValidator->decodeStored($msg['attachments']);
+                        if ($decodedAttachments !== []) {
+                            $entry['attachments'] = $decodedAttachments;
+                        }
                     }
                 }
 
@@ -415,6 +445,10 @@ class Stream extends Action implements HttpPostActionInterface
     private function redactedPostData(array $postData): array
     {
         unset($postData['form_key']);
+
+        if (isset($postData['attachments'])) {
+            $postData['attachments'] = $this->imageAttachmentValidator->summarize($postData['attachments']);
+        }
 
         if (!isset($postData['page_context'])) {
             return $postData;

@@ -91,6 +91,11 @@ class ChatPanel extends Template
         return $this->_authorization->isAllowed(self::ACL_ASSISTANT);
     }
 
+    public function isImageUploadsEnabled(): bool
+    {
+        return $this->configRepository->isImageUploadsEnabled();
+    }
+
     public function getJsConfig(): string
     {
         // Core keys come first and win: a provider can add keys, never replace one of ours
@@ -132,6 +137,7 @@ class ChatPanel extends Template
             'apiBaseUrl' => $this->getUrl('rest/V1/assistant'),
             'adminPath' => $this->adminPath->get(),
             'isStreamingEnabled' => $this->configRepository->isStreamingEnabled(),
+            'imageUploadsEnabled' => $this->configRepository->isImageUploadsEnabled(),
             'formFieldCap' => self::FORM_FIELD_CAP,
             'formValueLengthCap' => self::FORM_VALUE_LENGTH_CAP,
             'formOptionCap' => self::FORM_OPTION_CAP,
@@ -178,6 +184,14 @@ class ChatPanel extends Template
             'these changes',
             'Could not set: %1.',
             'Could not stage %1. Nothing was changed.',
+            'Remove %1',
+            'You can attach up to %1 images per message.',
+            'Unsupported image type. Please use PNG, JPEG, WebP or GIF.',
+            'Image "%1" is too large (maximum 5 MB).',
+            'Could not read image "%1".',
+            '1 image attached (%1, %2)',
+            '%1 images attached (%2)',
+            'Attached image',
             'That change was meant for %1, but a different form is open now. Nothing was changed. Go back to that page and ask me again.',
             'Navigated to %1, but its form did not load in time. Nothing was changed. Ask me again now that the page is open.',
             'Opening %1...',
@@ -185,6 +199,12 @@ class ChatPanel extends Template
             'Action rejected. No changes were made.',
             'This writes values that were masked for privacy: personal or customer data, such as a name, an email address or an order number. Check them before you allow it.',
             'I understand what this changes',
+            'From the module %1, not verified by Mago.',
+            'Asked for',
+            'Sent',
+            'fields of',
+            'store view',
+            'only if',
             'I understand what these change',
             'I understand what these change, and that some cannot be undone',
             'Check these before you run them, and run only what you asked for yourself:',

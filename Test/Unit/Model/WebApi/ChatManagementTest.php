@@ -15,6 +15,7 @@ use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
+use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
@@ -53,7 +54,8 @@ final class ChatManagementTest extends TestCase
             new ConfirmationClaim($this->repository, new Json(), new CompositePolicy()),
             new ListedConversations($this->repository, new CompositePolicy()),
             new CompositePolicy(),
-            new ProposalSuperseder($this->repository, new Json())
+            new ProposalSuperseder($this->repository, new Json()),
+            new ImageAttachmentValidator(new Json())
         );
         $this->conversationId = $this->repository->create(self::ADMIN_USER_ID);
         $this->messageId = $this->repository->addMessage(
@@ -63,6 +65,32 @@ final class ChatManagementTest extends TestCase
             [['id' => 'call_1', 'name' => 'coupon_manager', 'input' => ['action' => 'create_rule']]],
             true
         );
+    }
+
+    /**
+     * The caller reads the proposed write with real values, in the input and in the calls a tool
+     * previews for it alike; the canonical copy keeps the tokens.
+     */
+    #[Test]
+    public function aProposedWriteIsDisplayedWithRealValuesInItsPreviewedCalls(): void
+    {
+        $email = $this->vault->tokenise('jan@example.com', 'email');
+        $this->chatService->response = [
+            'content' => '',
+            'pending_confirmation' => true,
+            'tool_calls' => [[
+                'id' => 'call_9',
+                'name' => 'notes',
+                'input' => ['to' => $email],
+                'calls' => [['method' => 'POST', 'path' => '/V1/notes', 'body' => ['note' => ['to' => $email]]]],
+            ]],
+        ];
+
+        $answer = $this->decode($this->chatManagement->sendMessage('Add the note', $this->conversationId));
+
+        self::assertSame('jan@example.com', $answer['tool_calls_display'][0]['input']['to']);
+        self::assertSame('jan@example.com', $answer['tool_calls_display'][0]['calls'][0]['body']['note']['to']);
+        self::assertSame($email, $answer['tool_calls'][0]['calls'][0]['body']['note']['to']);
     }
 
     #[Test]
@@ -173,7 +201,8 @@ final class ChatManagementTest extends TestCase
             new ConfirmationClaim($this->repository, new Json(), new CompositePolicy([$policy])),
             new ListedConversations($this->repository, new CompositePolicy([$policy])),
             new CompositePolicy([$policy]),
-            new ProposalSuperseder($this->repository, new Json())
+            new ProposalSuperseder($this->repository, new Json()),
+            new ImageAttachmentValidator(new Json())
         );
     }
 
@@ -280,6 +309,40 @@ final class ChatManagementTest extends TestCase
             $toolCalls[0]['impacts']
         );
         self::assertSame($token, $toolCalls[0]['input']['order_number']);
+    }
+
+    /**
+     * The calls a tool previewed for the card are stored with their tokens, like the impact lines,
+     * and come back with real values for the same reason. The input stays the canonical copy.
+     */
+    #[Test]
+    public function getConversationRehydratesTheStoredCallsOfAPendingProposal(): void
+    {
+        $token = $this->vault->tokenise('jan@example.com', 'email');
+        $code = $this->vault->tokenise('a b/c', 'order');
+        $this->repository->addMessage($this->conversationId, 'assistant', '', [[
+            'id' => 'call_5',
+            'name' => 'notes',
+            'input' => ['action' => 'add', 'to' => $token],
+            'calls' => [[
+                'method' => 'POST',
+                'path' => '/V1/notes/' . $code . '/items',
+                'body' => ['note' => ['to' => $token, 'code' => $code]],
+            ]],
+        ]], true);
+
+        $toolCalls = $this->pendingToolCallsOf($this->decode(
+            $this->chatManagement->getConversation($this->conversationId)
+        ));
+
+        self::assertSame('jan@example.com', $toolCalls[0]['calls'][0]['body']['note']['to']);
+        self::assertSame('a b/c', $toolCalls[0]['calls'][0]['body']['note']['code']);
+        self::assertSame(
+            '/V1/notes/a%20b%2Fc/items',
+            $toolCalls[0]['calls'][0]['path'],
+            'in the route the value is encoded, as the call sends it'
+        );
+        self::assertSame($token, $toolCalls[0]['input']['to']);
     }
 
     #[Test]

@@ -4,9 +4,10 @@ define([
     'MagoAssistant_Mago/js/chat/session-log',
     'MagoAssistant_Mago/js/chat/confirm-text',
     'MagoAssistant_Mago/js/chat/voice-input',
+    'MagoAssistant_Mago/js/chat/image-attachments',
     'MagoAssistant_Mago/js/markdown',
     'MagoAssistant_Mago/js/vault-tokens'
-], function (text, createTranslator, createSessionLog, createConfirmText, createVoiceInput, markdownRenderer, vaultTokens) {
+], function (text, createTranslator, createSessionLog, createConfirmText, createVoiceInput, createImageAttachments, markdownRenderer, vaultTokens) {
     'use strict';
 
     /**
@@ -596,10 +597,24 @@ define([
         privacyHint.hidden = !hit;
     }
 
+    var imagePrivacyHint = qs('#mago-image-privacy-hint');
+
+    function syncSendButton() {
+        var hasText = !!input.value.trim();
+        var hasImages = !!(imageAttachments && imageAttachments.hasAny());
+        sendBtn.classList.toggle('is-idle', !hasText && !hasImages);
+        if (imagePrivacyHint) {
+            if (hasImages && imagePrivacyHint.hidden) {
+                announce(imagePrivacyHint.textContent.trim());
+            }
+            imagePrivacyHint.hidden = !hasImages;
+        }
+    }
+
     listen(input, 'input', function() {
         autoGrow();
         var v = input.value;
-        sendBtn.classList.toggle('is-idle', !v.trim());
+        syncSendButton();
         updatePrivacyHint(v);
         if (isStartOfMessageSlash(v)) {
             inlineSlashStart = NO_INLINE_SLASH;
@@ -782,10 +797,22 @@ define([
         onError: function (sentence) { addTextMsg('assistant', sentence); }
     }) : null;
 
+    var imageAttachments = Boolean(config.imageUploadsEnabled) ? createImageAttachments({
+        button: qs('#mago-attach'),
+        fileInput: qs('#mago-image-input'),
+        previewEl: qs('#mago-attachments-preview'),
+        dropTargets: [chat],
+        input: input,
+        t: t,
+        onChange: syncSendButton,
+        onError: function (sentence) { showError(addMsg('assistant', ''), sentence); }
+    }) : null;
+
 
 
     function loadConversation(id, title) {
         clearMsgs();
+        if (imageAttachments) imageAttachments.clear();
         lastDateLabel = '';
         conversationId = id;
         chat.classList.remove('is-empty');
@@ -833,6 +860,11 @@ define([
                             return vaultTokens.replaceTokens(line, tokens);
                         });
                     }
+                    // The same goes for the calls a tool previewed: stored with their tokens,
+                    // shown with the values that are sent.
+                    if (t.calls && t.calls.length) {
+                        t.calls = previewedCallsWithValues(t.calls, tokens);
+                    }
                     return t;
                 });
                 if (m.role === 'assistant' && tools.length) {
@@ -857,12 +889,12 @@ define([
                     } else {
                         restoreWriteResult(confirmEl, tools);
                     }
-                } else if ((m.role === 'user' || m.role === 'assistant') && (m.content || '').trim()) {
+                } else if ((m.role === 'user' || m.role === 'assistant') && ((m.content || '').trim() || (m.role === 'user' && m.attachments && m.attachments.length))) {
                     addDateSep(m.created_at);
                     // No timestamp: a live bubble never carries one, and a reloaded conversation
                     // that grows them is not the same conversation the admin was just looking at.
                     var msgEl = m.role === 'user'
-                        ? addTextMsg('user', vaultTokens.replaceTokens(m.content, tokens))
+                        ? addTextMsg('user', vaultTokens.replaceTokens(m.content || '', tokens), m.attachments || [])
                         : addMsg('assistant', renderMd(m.content, tokens));
                     if (m.role === 'assistant') {
                         attachFeedback(msgEl, m.entity_id, m.rating || null);
@@ -923,13 +955,74 @@ define([
     }
 
 
+    function approxAttachmentBytes(att) {
+        if (att && typeof att.size_bytes === 'number' && att.size_bytes > 0) {
+            return att.size_bytes;
+        }
+        var url = att && typeof att.data_url === 'string' ? att.data_url : '';
+        var idx = url.indexOf(',');
+        if (idx === -1) return 0;
+        return Math.floor(((url.length - idx - 1) * 3) / 4);
+    }
+
+    function formatAttachmentSize(bytes) {
+        if (!bytes || bytes < 1024) return (bytes || 0) + ' B';
+        if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    var VALID_IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+
     // Anything that is not the model's answer (what the admin typed, the panel's own notices) is
     // shown exactly as written: a text node, never markdown or HTML.
-    function addTextMsg(role, text) {
+    function addTextMsg(role, text, attachments) {
         const msgEl = addMsg(role, '');
-        const paragraph = document.createElement('p');
-        paragraph.textContent = text;
-        msgEl.querySelector('.mago-message-content').appendChild(paragraph);
+        const contentEl = msgEl.querySelector('.mago-message-content');
+        const validAttachments = (attachments || []).filter(function (att) {
+            return att && typeof att.data_url === 'string' && VALID_IMAGE_DATA_URL.test(att.data_url);
+        });
+        if (validAttachments.length) {
+            const details = document.createElement('details');
+            details.className = 'mago-msg-attachments-toggle';
+
+            const summary = document.createElement('summary');
+            summary.className = 'mago-msg-attachments-summary';
+
+            const totalBytes = validAttachments.reduce(function (sum, att) {
+                return sum + approxAttachmentBytes(att);
+            }, 0);
+            const firstMime = validAttachments[0].mime_type || 'image/png';
+            const label = validAttachments.length === 1
+                ? t('1 image attached (%1, %2)', formatAttachmentSize(totalBytes), firstMime)
+                : t('%1 images attached (%2)', validAttachments.length, formatAttachmentSize(totalBytes));
+
+            summary.innerHTML = '<svg class="mago-msg-attachments-chevron" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>'
+                + '<svg class="mago-msg-attachments-clip" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'mago-msg-attachments-label';
+            labelSpan.textContent = label;
+            summary.appendChild(labelSpan);
+
+            const gallery = document.createElement('div');
+            gallery.className = 'mago-msg-attachments';
+            validAttachments.forEach(function (att) {
+                const img = document.createElement('img');
+                img.className = 'mago-msg-attachment-img';
+                img.src = att.data_url;
+                img.alt = att.name || t('Attached image');
+                img.title = att.name || '';
+                gallery.appendChild(img);
+            });
+
+            details.appendChild(summary);
+            details.appendChild(gallery);
+            contentEl.appendChild(details);
+        }
+        if (text) {
+            const paragraph = document.createElement('p');
+            paragraph.textContent = text;
+            contentEl.appendChild(paragraph);
+        }
         return msgEl;
     }
 
@@ -1470,6 +1563,34 @@ define([
         }));
     }
 
+    // A value in a route is sent percent-encoded, as PHP's rawurlencode writes it; everywhere else
+    // in a previewed call it is sent as it is. Every string of the call is text on the card.
+    function previewedCallsWithValues(calls, tokens) {
+        var encoded = {};
+        Object.keys(tokens || {}).forEach(function(token) {
+            encoded[token] = encodeURIComponent(String(tokens[token])).replace(/[!'()*]/g, function(c) {
+                return '%' + c.charCodeAt(0).toString(16).toUpperCase();
+            });
+        });
+        function withValues(value, map) {
+            if (typeof value === 'string') return vaultTokens.replaceTokens(value, map);
+            if (Array.isArray(value)) return value.map(function(item) { return withValues(item, map); });
+            if (value !== null && typeof value === 'object') {
+                var out = {};
+                Object.keys(value).forEach(function(key) { out[key] = withValues(value[key], map); });
+                return out;
+            }
+            return value;
+        }
+        return calls.map(function(call) {
+            var shown = withValues(call, tokens);
+            if (call && typeof call.path === 'string') {
+                shown.path = vaultTokens.replaceTokens(call.path, encoded);
+            }
+            return shown;
+        });
+    }
+
     // Stored tool calls come back as a JSON string from the database and as an array from the
     // stream, and a half-written row can hold neither.
     function parseToolCalls(m) {
@@ -1706,10 +1827,13 @@ define([
         };
     }
 
-    function send() {
+    function send(sendOptions) {
+        var skipAttachments = !!(sendOptions && sendOptions.skipAttachments);
         var text = input.value.trim();
-        if (!text || busy) return;
+        var attachments = (!skipAttachments && imageAttachments) ? imageAttachments.getAll() : [];
+        if ((!text && !attachments.length) || busy) return;
         if (voiceInput) voiceInput.cancel();
+        if (!skipAttachments && imageAttachments) imageAttachments.clear();
         hideSlashMenu();
         input.value = '';
         sendBtn.classList.add('is-idle');
@@ -1717,7 +1841,7 @@ define([
         updatePrivacyHint('');
         setBusy(true);
         supersedeOpenCards();
-        addTextMsg('user', text);
+        addTextMsg('user', text, attachments);
 
         var msg = null;
         var content = null;
@@ -1729,10 +1853,20 @@ define([
         host.whenSettled(postMessage);
 
         function postMessage(settled) {
+        var payload = {
+            message: text,
+            conversation_id: conversationId,
+            form_key: formKey,
+            page_context: buildPageContext(settled),
+            context: requestContext()
+        };
+        if (attachments.length) {
+            payload.attachments = attachments;
+        }
         fetch(config.streamUrl, {
             method: 'POST',
             headers: {'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},
-            body: JSON.stringify({message:text, conversation_id:conversationId, form_key:formKey, page_context:buildPageContext(settled), context:requestContext()}),
+            body: JSON.stringify(payload),
             credentials: 'same-origin'
         }).then(function(r) {
             if (!r.ok) {
@@ -1883,6 +2017,22 @@ define([
             messageId: ids.messageId || null,
             conversationId: ids.conversationId || conversationId
         });
+        // What the model asked for, and below it, for a tool that names the calls it will make,
+        // what is sent: the route and the body, with what the tool adds itself. Both, because a
+        // value the model chose may only steer a lookup (which record is written) and be in no body.
+        function cardParams(tool) {
+            var asked = UI.paramsFromInput(tool.input);
+            if (!tool.calls || !tool.calls.length) {
+                return asked;
+            }
+            return [{section: t('Asked for')}].concat(asked, UI.paramsFromCalls(tool.calls, {
+                sends: t('Sent'),
+                wrapped: t('fields of'),
+                store: t('store view'),
+                onlyIf: t('only if')
+            }));
+        }
+
         tools = tools || [];
         var first = tools[0] || null;
         var title = first ? skillTitle(first.name) : 'Confirm action';
@@ -1914,7 +2064,7 @@ define([
                             + cautioned.map(function(c) { return toolLabel(c) + ': ' + (c.impacts || []).slice(0, 2).join(' '); }).join(' ')
                     }) : null,
                 items: tools.map(function(t, i) {
-                    return {id: t.id || String(i), label: toolLabel(t), meta: summarizeInput(t.input), params: UI.paramsFromInput(t.input), needsAck: !!(t.irreversible || t.caution)};
+                    return {id: t.id || String(i), label: toolLabel(t), meta: summarizeInput(t.input), params: cardParams(t), needsAck: !!(t.irreversible || t.caution)};
                 }),
                 ackLabel: irreversible.length ? t('I understand what these change, and that some cannot be undone') : t('I understand what these change'),
                 confirmLabel: function(n) { return 'Run ' + n; },
@@ -1930,7 +2080,7 @@ define([
                 title: title,
                 tool: first.name,
                 text: text,
-                params: UI.paramsFromInput(first.input),
+                params: cardParams(first),
                 impacts: first.impacts || [],
                 ackLabel: first.irreversible ? 'I understand this cannot be undone' : t('I understand what this changes'),
                 confirmLabel: 'Allow',
@@ -1945,7 +2095,7 @@ define([
                 title: title,
                 tool: first ? first.name : null,
                 text: formWriteMessage || text,
-                params: formWriteMessage || !first ? [] : UI.paramsFromInput(first.input),
+                params: formWriteMessage || !first ? [] : cardParams(first),
                 classes: hooks,
                 onAllow: function() { decide(true); },
                 onLater: function() { decide(false); }
@@ -1955,6 +2105,14 @@ define([
         // A write carrying a value that was masked for privacy (#114) is allowed, but only with that value in plain sight.
         if (tools.some(function(t) { return t.sensitive; })) {
             actions.parentNode.insertBefore(UI.callout({tone: 'warn', text: t('This writes values that were masked for privacy: personal or customer data, such as a name, an email address or an order number. Check them before you allow it.')}), actions);
+        }
+        // A write that comes from another module's manifest names that module: Mago shows the call, the
+        // module decided what it does.
+        var origins = tools.map(function(tool) { return tool.origin; }).filter(function(origin, index, all) {
+            return origin && all.indexOf(origin) === index;
+        });
+        if (origins.length) {
+            actions.parentNode.insertBefore(UI.callout({tone: 'info', text: t('From the module %1, not verified by Mago.', origins.join(', '))}), actions);
         }
         msgEl.appendChild(card);
         msgs.scrollTop = msgs.scrollHeight;
@@ -2267,6 +2425,7 @@ define([
         // A blank conversation with the welcome state
         newChat: function () {
             clearMsgs();
+            if (imageAttachments) imageAttachments.clear();
             conversationId = null;
             showGreeting();
             saveState();
@@ -2275,6 +2434,7 @@ define([
         clearConversation: function () {
             conversationId = null;
             clearMsgs();
+            if (imageAttachments) imageAttachments.clear();
         },
         showGreetingIfEmpty: function () {
             if (msgs.children.length <= 1 && !conversationId) {
@@ -2303,12 +2463,15 @@ define([
                 return 'waiting';
             }
             input.value = message;
-            send();
-            if (!draft) return 'sent';
+            send({skipAttachments: true});
+            if (!draft) {
+                syncSendButton();
+                return 'sent';
+            }
             // Put back without an input event, which would reopen the slash menu for a draft starting with "/"
             input.value = draft;
             autoGrow();
-            sendBtn.classList.toggle('is-idle', !draft.trim());
+            syncSendButton();
             updatePrivacyHint(draft);
             return 'sent';
         },
@@ -2323,6 +2486,7 @@ define([
             if (destroyed) return;
             destroyed = true;
             lifetime.abort();
+            if (imageAttachments) imageAttachments.destroy();
             if (followObserver) followObserver.disconnect();
             input.onkeydown = null;
             sendBtn.onclick = null;

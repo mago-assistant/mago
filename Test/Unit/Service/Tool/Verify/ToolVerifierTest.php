@@ -21,7 +21,10 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeTool;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeOptInTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
+use MagoAssistant\Mago\Service\Manifest\ManifestChecker;
+use MagoAssistant\Mago\Service\Manifest\ManifestTool;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -114,6 +117,29 @@ final class ToolVerifierTest extends TestCase
 
         self::assertSame([], $this->messagesWith(CheckStatus::Failure, $checks));
         self::assertStringContainsString('Gated per user', implode("\n", $this->messagesWith(CheckStatus::Pass, $checks)));
+    }
+
+    /**
+     * A tool from another module passes and is still offered to nobody until it is switched on;
+     * verify says so. A tool of Mago's own gets no such line.
+     */
+    #[Test]
+    public function itSaysThatAToolFromAnotherModuleIsOffUntilSwitchedOn(): void
+    {
+        $fromAnotherModule = new FakeOptInTool('rma', ['search'], ['search'], self::ACL);
+
+        $passes = implode("\n", $this->messagesWith(
+            CheckStatus::Pass,
+            $this->verifier()->inspect($fromAnotherModule, ['action' => 'search'])
+        ));
+        $ownPasses = implode("\n", $this->messagesWith(
+            CheckStatus::Pass,
+            $this->verifier()->inspect($this->tool(), ['action' => 'check'])
+        ));
+
+        self::assertStringContainsString('Off until switched on', $passes);
+        self::assertStringContainsString('Skills & Permissions', $passes);
+        self::assertStringNotContainsString('Off until switched on', $ownPasses);
     }
 
     #[Test]
@@ -215,6 +241,44 @@ final class ToolVerifierTest extends TestCase
         );
     }
 
+    #[Test]
+    public function aManifestToolAlsoGetsTheChecksOfItsRoutes(): void
+    {
+        $tool = $this->createStub(ManifestTool::class);
+        $tool->method('getName')->willReturn('faq');
+        $tool->method('getDescription')->willReturn('FAQ.');
+        $tool->method('getParameterSchema')->willReturn(['type' => 'object']);
+        $tool->method('getMagentoAcl')->willReturn(self::ACL);
+        $tool->method('isReadOnly')->willReturn(true);
+        $tool->method('isReadOnlyAction')->willReturn(true);
+        $tool->method('getFieldClassification')->willReturn(['faq_id' => [PiiClass::PUBLIC]]);
+        $routeCheck = ToolCheck::pass('Action "search": GET /V1/faq/search -> Repo::getList()');
+        $checker = $this->createMock(ManifestChecker::class);
+        $checker->expects(self::once())->method('check')->with($tool, ['action' => 'search'])->willReturn([$routeCheck]);
+
+        $checks = $this->verifier($checker)->inspect($tool, ['action' => 'search']);
+
+        self::assertSame($routeCheck, end($checks));
+        self::assertSame([], array_filter($checks, static fn (ToolCheck $c) => $c->isFailure()));
+    }
+
+    #[Test]
+    public function aVerifierWithoutTheCheckerLeavesAManifestToolToTheGenericChecks(): void
+    {
+        $tool = $this->createStub(ManifestTool::class);
+        $tool->method('getName')->willReturn('faq');
+        $tool->method('getDescription')->willReturn('FAQ.');
+        $tool->method('getParameterSchema')->willReturn(['type' => 'object']);
+        $tool->method('getMagentoAcl')->willReturn(self::ACL);
+        $tool->method('isReadOnly')->willReturn(true);
+        $tool->method('isReadOnlyAction')->willReturn(true);
+        $tool->method('getFieldClassification')->willReturn(['faq_id' => [PiiClass::PUBLIC]]);
+
+        $messages = array_map(static fn (ToolCheck $c) => $c->message, $this->verifier()->inspect($tool, []));
+
+        self::assertSame([], preg_grep('/^Action /', $messages));
+    }
+
     /**
      * OpenAI rejects the whole tool for a boolean "required" on a property
      */
@@ -273,12 +337,13 @@ final class ToolVerifierTest extends TestCase
         self::assertSame([], $offenders);
     }
 
-    private function verifier(): ToolVerifier
+    private function verifier(?ManifestChecker $manifestChecker = null): ToolVerifier
     {
         return new ToolVerifier(
             new PrivacyFilter(new ConversationVault(), new PiiHeuristic()),
             new AclResourceIndex(FakeAclResourceProvider::withResources(self::ACL)),
-            new ToolAccess(new FakeAuthorization(), new FakePermissionChecker())
+            new ToolAccess(new FakeAuthorization(), new FakePermissionChecker()),
+            $manifestChecker
         );
     }
 

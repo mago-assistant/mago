@@ -19,6 +19,7 @@ use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
+use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 
 class ChatManagement implements ChatManagementInterface
@@ -33,7 +34,8 @@ class ChatManagement implements ChatManagementInterface
         private readonly ConfirmationClaim $confirmationClaim,
         private readonly ListedConversations $listedConversations,
         private readonly ConversationPolicyInterface $conversationPolicy,
-        private readonly ProposalSuperseder $proposalSuperseder
+        private readonly ProposalSuperseder $proposalSuperseder,
+        private readonly ImageAttachmentValidator $imageAttachmentValidator
     ) {
     }
 
@@ -87,7 +89,7 @@ class ChatManagement implements ChatManagementInterface
             $toolCallsDisplay = [];
             foreach (($response['tool_calls'] ?? []) as $tc) {
                 $tc['input'] = $this->privacyService->rehydrateArguments($tc['input'] ?? []);
-                $toolCallsDisplay[] = $this->withDisplayImpacts($tc);
+                $toolCallsDisplay[] = $this->withDisplayImpacts($this->withDisplayCalls($tc));
             }
 
             return $this->toJson([
@@ -131,6 +133,10 @@ class ChatManagement implements ChatManagementInterface
                     $messages[$index]['content'] = $this->privacyService->displayText($message['content']);
                 }
                 $messages[$index]['tool_calls'] = $this->storedToolCallsForDisplay($message['tool_calls'] ?? null);
+                if (array_key_exists('attachments', $message) && $message['attachments'] !== null) {
+                    $decoded = $this->imageAttachmentValidator->decodeStored($message['attachments']);
+                    $messages[$index]['attachments'] = $this->imageAttachmentValidator->summarize($decoded);
+                }
             }
             $conversation['messages'] = $messages;
 
@@ -164,7 +170,9 @@ class ChatManagement implements ChatManagementInterface
         }
 
         return $this->json->serialize(array_map(
-            fn (mixed $toolCall): mixed => is_array($toolCall) ? $this->withDisplayImpacts($toolCall) : $toolCall,
+            fn (mixed $toolCall): mixed => is_array($toolCall)
+                ? $this->withDisplayImpacts($this->withDisplayCalls($toolCall))
+                : $toolCall,
             $toolCalls
         ));
     }
@@ -187,6 +195,36 @@ class ChatManagement implements ChatManagementInterface
             $this->privacyService->displayText(...),
             array_values(array_filter($toolCall['impacts'], 'is_string'))
         );
+
+        return $toolCall;
+    }
+
+    /**
+     * One tool call with the calls its tool previewed for the card rehydrated for display. They are
+     * stored with their tokens, like the impact lines, and like those they are read by the person
+     * who confirms the write; the canonical input next to them stays tokenised.
+     *
+     * @param array<string, mixed> $toolCall
+     * @return array<string, mixed>
+     */
+    private function withDisplayCalls(array $toolCall): array
+    {
+        if (!isset($toolCall['calls']) || !is_array($toolCall['calls'])) {
+            return $toolCall;
+        }
+
+        $calls = [];
+        foreach ($toolCall['calls'] as $call) {
+            if (is_array($call) && is_string($call['path'] ?? null)) {
+                // In the route a value stands encoded, as the call sends it
+                $call['path'] = strtr($call['path'], array_map(
+                    'rawurlencode',
+                    $this->privacyService->tokenValues($call['path'])
+                ));
+            }
+            $calls[] = $call;
+        }
+        $toolCall['calls'] = $this->privacyService->rehydrateArguments($calls);
 
         return $toolCall;
     }
