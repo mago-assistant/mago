@@ -4,7 +4,7 @@
  */
 declare(strict_types=1);
 
-namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement;
+namespace MagoAssistant\Mago\Service\Ai;
 
 use MagoAssistant\Mago\Api\Skill\HistoryAwareActionInterface;
 
@@ -58,7 +58,7 @@ class ShownFormHistory
                         'tool_call_id' => $id,
                         'content' => json_encode(
                             [
-                                CreateProductAction::NOT_CREATED => true,
+                                HistoryAwareActionInterface::NOT_CREATED => true,
                                 HistoryAwareActionInterface::ASK_FIELDS => $toolCall[HistoryAwareActionInterface::ASK_FIELDS],
                             ],
                             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE

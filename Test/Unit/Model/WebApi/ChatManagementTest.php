@@ -11,6 +11,8 @@ use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\WebApi\ChatManagement;
+use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
@@ -53,7 +55,9 @@ final class ChatManagementTest extends TestCase
             new ConfirmationClaim($this->repository, new Json(), new CompositePolicy()),
             new ListedConversations($this->repository, new CompositePolicy()),
             new CompositePolicy(),
-            new ProposalSuperseder($this->repository, new Json())
+            new ProposalSuperseder($this->repository, new Json()),
+            new ShownFormHistory(),
+            new HistoryFormatter()
         );
         $this->conversationId = $this->repository->create(self::ADMIN_USER_ID);
         $this->messageId = $this->repository->addMessage(
@@ -159,19 +163,6 @@ final class ChatManagementTest extends TestCase
         self::assertSame(1, $this->repository->getMessageById($this->messageId)['pending_confirmation']);
     }
 
-    #[Test]
-    public function aStoredToolResultKeepsItsCallIdWhenTheHistoryGoesToTheModel(): void
-    {
-        $formatted = (new \ReflectionMethod($this->chatManagement, 'formatMessagesForAi'))->invoke($this->chatManagement, [
-            ['role' => 'assistant', 'content' => '', 'tool_calls' => [['id' => 'call_1', 'name' => 'x', 'input' => []]]],
-            ['role' => 'tool', 'content' => '{"ask_fields":["price"]}', 'tool_call_id' => 'call_1'],
-            ['role' => 'user', 'content' => 'hi'],
-        ]);
-
-        self::assertSame('call_1', $formatted[1]['tool_call_id']);
-        self::assertArrayNotHasKey('tool_call_id', $formatted[2]);
-    }
-
     private function chatManagementWith(ConversationPolicyInterface $policy): ChatManagement
     {
         $vault = new ConversationVault();
@@ -186,7 +177,9 @@ final class ChatManagementTest extends TestCase
             new ConfirmationClaim($this->repository, new Json(), new CompositePolicy([$policy])),
             new ListedConversations($this->repository, new CompositePolicy([$policy])),
             new CompositePolicy([$policy]),
-            new ProposalSuperseder($this->repository, new Json())
+            new ProposalSuperseder($this->repository, new Json()),
+            new ShownFormHistory(),
+            new HistoryFormatter()
         );
     }
 

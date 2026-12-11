@@ -31,7 +31,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
 use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
-use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\ShownFormHistory;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 

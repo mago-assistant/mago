@@ -4,10 +4,10 @@
  */
 declare(strict_types=1);
 
-namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\ProductManagement;
+namespace MagoAssistant\Mago\Test\Unit\Service\Ai;
 
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\FormAlreadyShown;
-use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\ShownFormHistory;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 

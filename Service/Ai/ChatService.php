@@ -529,9 +529,6 @@ class ChatService implements ChatServiceInterface
     }
 
     /**
-     * What the conversation already settled, put on the call itself so the card and the executed write
-     * agree with the check. Matters where the model forgets it, such as a form it already put to the user.
-     *
      * @param array<int,array<string,mixed>> $toolCalls
      * @param array<int,array<string,mixed>> $messages
      * @return array<int,array<string,mixed>>
@@ -549,9 +546,6 @@ class ChatService implements ChatServiceInterface
     }
 
     /**
-     * Index of the message the turn answers: the last one from the user in the history as it came in,
-     * before the nudges the loop adds as user messages.
-     *
      * @param array<int,array<string,mixed>> $messages
      */
     private function turnStart(array $messages): int

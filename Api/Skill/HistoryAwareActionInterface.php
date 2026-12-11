@@ -16,6 +16,9 @@ interface HistoryAwareActionInterface
     /** Key of a result that put a form to the user instead of running the call; the call is stored with it */
     public const ASK_FIELDS = 'ask_fields';
 
+    /** Key of a result that says the call did not run */
+    public const NOT_CREATED = 'not_created';
+
     /**
      * @param array<string, mixed> $params The call's input
      * @param array<int, array<string, mixed>> $history The conversation as sent to the model

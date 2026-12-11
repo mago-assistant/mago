@@ -11,6 +11,8 @@ use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\WebApi\ChatManagement;
+use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
@@ -35,6 +37,7 @@ final class ChatManagementSendTest extends TestCase
     private const ADMIN_USER_ID = 7;
 
     private FakeConversationRepository $repository;
+    private FakeChatService $chatService;
 
     protected function setUp(): void
     {
@@ -84,6 +87,35 @@ final class ChatManagementSendTest extends TestCase
         self::assertArrayNotHasKey('error', $response);
     }
 
+    #[Test]
+    public function aShownFormAndARoundTripBeforeItGoToTheModelAsOnePairedCall(): void
+    {
+        $id = $this->repository->create(self::ADMIN_USER_ID, 'Old chat');
+        $this->repository->addMessage($id, 'user', 'Create a mug');
+        $this->repository->addMessage($id, 'assistant', 'Fill this in', [
+            ['id' => 't0', 'name' => 'product_management', 'input' => ['action' => 'list_categories']],
+            [
+                'id' => 't1',
+                'name' => 'product_management',
+                'input' => ['action' => 'create_product', 'sku' => 'ABC-1'],
+                'ask_fields' => ['price'],
+            ],
+        ]);
+
+        $this->send('price 5', $id);
+
+        $sent = $this->chatService->processedMessages;
+        $callIds = [];
+        foreach ($sent as $message) {
+            foreach ($message['tool_calls'] ?? [] as $call) {
+                $callIds[] = $call['id'];
+            }
+        }
+        self::assertSame(['t1'], $callIds);
+        $toolRows = array_values(array_filter($sent, static fn (array $m): bool => $m['role'] === 'tool'));
+        self::assertSame('t1', $toolRows[0]['tool_call_id']);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -102,7 +134,7 @@ final class ChatManagementSendTest extends TestCase
         $vault = new ConversationVault();
 
         return new ChatManagement(
-            new FakeChatService(static fn (array $toolCall): array => ['success' => true]),
+            $this->chatService = new FakeChatService(static fn (array $toolCall): array => ['success' => true]),
             $this->repository,
             new FakeUserContext(self::ADMIN_USER_ID),
             new Json(),
@@ -111,7 +143,9 @@ final class ChatManagementSendTest extends TestCase
             new ConfirmationClaim($this->repository, new Json(), new CompositePolicy($policies)),
             new ListedConversations($this->repository, new CompositePolicy($policies)),
             new CompositePolicy($policies),
-            new ProposalSuperseder($this->repository, new Json())
+            new ProposalSuperseder($this->repository, new Json()),
+            new ShownFormHistory(),
+            new HistoryFormatter()
         );
     }
 }

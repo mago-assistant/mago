@@ -30,7 +30,7 @@ use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use MagoAssistant\Mago\Service\Http\EventStreamHeaders;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
-use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\ShownFormHistory;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 
 class Stream extends Action implements HttpPostActionInterface
 {

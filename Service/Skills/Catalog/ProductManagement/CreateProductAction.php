@@ -17,13 +17,13 @@ use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 class CreateProductAction implements ActionInterface, ValidatingActionInterface, HistoryAwareActionInterface
 {
     public const NAME = 'create_product';
-    public const NOT_CREATED = 'not_created';
 
     private const TYPES = ['simple', 'virtual', 'downloadable', 'configurable', 'grouped', 'bundle'];
 
     public function __construct(
         private readonly InternalApiClientInterface $apiClient,
-        private readonly SecureAdminUrl $secureAdminUrl
+        private readonly SecureAdminUrl $secureAdminUrl,
+        private readonly FormAlreadyShown $formAlreadyShown
     ) {
     }
 
@@ -207,7 +207,7 @@ TEXT;
     public function withHistory(array $params, array $history, int $turnStart): array
     {
         if (empty($params['details_asked'])
-            && (new FormAlreadyShown())->forSku(
+            && $this->formAlreadyShown->forSku(
                 $history,
                 (string)($params['sku'] ?? ''),
                 $turnStart,

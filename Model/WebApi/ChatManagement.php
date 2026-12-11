@@ -15,6 +15,8 @@ use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Api\WebApi\ChatManagementInterface;
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
 use MagoAssistant\Mago\Service\Ai\ChatService;
+use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
@@ -33,7 +35,9 @@ class ChatManagement implements ChatManagementInterface
         private readonly ConfirmationClaim $confirmationClaim,
         private readonly ListedConversations $listedConversations,
         private readonly ConversationPolicyInterface $conversationPolicy,
-        private readonly ProposalSuperseder $proposalSuperseder
+        private readonly ProposalSuperseder $proposalSuperseder,
+        private readonly ShownFormHistory $shownFormHistory,
+        private readonly HistoryFormatter $historyFormatter
     ) {
     }
 
@@ -69,7 +73,7 @@ class ChatManagement implements ChatManagementInterface
             $this->conversationRepository->addMessage($conversationId, 'user', $message);
 
             $messages = $this->conversationRepository->getMessages($conversationId);
-            $formattedMessages = $this->formatMessagesForAi($messages);
+            $formattedMessages = $this->historyFormatter->format($this->shownFormHistory->restore($messages));
 
             $response = $this->chatService->processMessage($formattedMessages, $conversationId, $adminUserId);
 
@@ -239,7 +243,7 @@ class ChatManagement implements ChatManagementInterface
 
             // Get follow-up response from AI
             $messages = $this->conversationRepository->getMessages($conversationId);
-            $formattedMessages = $this->formatMessagesForAi($messages);
+            $formattedMessages = $this->historyFormatter->format($this->shownFormHistory->restore($messages));
             $response = $this->chatService->processMessage($formattedMessages, $conversationId, $adminUserId);
 
             $responseMessageId = $this->conversationRepository->addMessage(
@@ -297,35 +301,6 @@ class ChatManagement implements ChatManagementInterface
         return $adminUserId;
     }
 
-    private function formatMessagesForAi(array $messages): array
-    {
-        $formatted = [];
-        foreach ($messages as $msg) {
-            $entry = [
-                'role' => $msg['role'],
-                'content' => $msg['content'] ?? '',
-            ];
-
-            if (($msg['tool_call_id'] ?? '') !== '') {
-                $entry['tool_call_id'] = (string)$msg['tool_call_id'];
-            }
-
-            if (!empty($msg['tool_calls'])) {
-                $toolCalls = $msg['tool_calls'];
-                if (is_string($toolCalls)) {
-                    try {
-                        $toolCalls = json_decode($toolCalls, true, 512, JSON_THROW_ON_ERROR);
-                    } catch (\Throwable $e) {
-                        $toolCalls = [];
-                    }
-                }
-                $entry['tool_calls'] = $toolCalls;
-            }
-
-            $formatted[] = $entry;
-        }
-        return $formatted;
-    }
     /**
      * @param array<string, mixed> $payload
      */

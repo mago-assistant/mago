@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\ProductManagement;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\CreateProductAction;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
+use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\FormAlreadyShown;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -314,6 +315,6 @@ final class CreateProductActionTest extends TestCase
         $secureAdminUrl = $this->createStub(SecureAdminUrl::class);
         $secureAdminUrl->method('getUrl')->willReturn('https://example.test/admin/product');
 
-        return new CreateProductAction($apiClient, $secureAdminUrl);
+        return new CreateProductAction($apiClient, $secureAdminUrl, new FormAlreadyShown());
     }
 }

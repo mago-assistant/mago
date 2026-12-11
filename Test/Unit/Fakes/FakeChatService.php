@@ -20,6 +20,9 @@ final class FakeChatService implements ChatServiceInterface
     /** @var list<array{type: string, data: array<string, mixed>}> Chunks emitted through $onChunk */
     public array $chunks = [];
 
+    /** @var array<int, array<string, mixed>> The messages of the last processMessage() */
+    public array $processedMessages = [];
+
     /** @var callable(array<string, mixed>): array<string, mixed> */
     private $resultFor;
 
@@ -33,6 +36,8 @@ final class FakeChatService implements ChatServiceInterface
 
     public function processMessage(array $messages, ?int $conversationId = null, ?int $adminUserId = null): array
     {
+        $this->processedMessages = $messages;
+
         return ['content' => '', 'tool_calls' => []];
     }
 

@@ -57,7 +57,7 @@ class FormAlreadyShown
             } elseif (!empty($result['sku_exists']) && $call['answered']) {
                 $carried = $name !== '' && $call['name'] === $name;
             } elseif (!isset($result['error'])
-                && empty($result[CreateProductAction::NOT_CREATED])
+                && empty($result[HistoryAwareActionInterface::NOT_CREATED])
                 && empty($result['skipped'])
             ) {
                 $carried = false;

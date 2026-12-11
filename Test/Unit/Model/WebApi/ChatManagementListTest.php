@@ -11,6 +11,8 @@ use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\WebApi\ChatManagement;
+use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
@@ -87,7 +89,9 @@ final class ChatManagementListTest extends TestCase
             new ConfirmationClaim($this->repository, new Json(), new CompositePolicy($policies)),
             new ListedConversations($this->repository, new CompositePolicy($policies)),
             new CompositePolicy($policies),
-            new ProposalSuperseder($this->repository, new Json())
+            new ProposalSuperseder($this->repository, new Json()),
+            new ShownFormHistory(),
+            new HistoryFormatter()
         );
     }
 }

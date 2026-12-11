@@ -7,7 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Ai;
 
 use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
-use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\ShownFormHistory;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
