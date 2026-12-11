@@ -207,7 +207,7 @@ $kindLabels = [
         // Giving the skill to a user makes the box a required field, so the browser stops the save
         // at the box and keeps what was selected. Without a grant in the form (a Disabled row) it
         // is not required. The server refuses an unconfirmed first grant either way.
-        $acknowledgeScript = <<<'JS'
+        $acknowledgeScript = <<<JS
 (function () {
     var form = document.getElementById('skill-permissions-form');
     var box = document.getElementById('mago-skill-acknowledged');
