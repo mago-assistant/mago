@@ -22,6 +22,8 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use MagoAssistant\Mago\Service\Http\EventStreamHeaders;
+use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
+use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\ShownFormHistory;
 
 class Confirm extends Action implements HttpPostActionInterface
 {
@@ -43,7 +45,9 @@ class Confirm extends Action implements HttpPostActionInterface
         private readonly PageContextHolder $pageContextHolder,
         private readonly NavigationNoteInjector $navigationNoteInjector,
         private readonly ConfirmationClaim $confirmationClaim,
-        private readonly EventStreamHeaders $eventStreamHeaders
+        private readonly EventStreamHeaders $eventStreamHeaders,
+        private readonly ShownFormHistory $shownFormHistory,
+        private readonly HistoryFormatter $historyFormatter
     ) {
         parent::__construct($context);
     }
@@ -137,63 +141,11 @@ class Confirm extends Action implements HttpPostActionInterface
             }
 
             // Stream follow-up AI response
-            $messages = $this->navigationNoteInjector->annotate($this->conversationRepository->getMessages($conversationId));
+            $messages = $this->navigationNoteInjector->annotate(
+                $this->shownFormHistory->restore($this->conversationRepository->getMessages($conversationId))
+            );
 
-            // Collect tool response IDs to validate tool_call chains
-            $toolResponseIds = [];
-            foreach ($messages as $msg) {
-                if (($msg['role'] ?? '') === 'tool' && !empty($msg['tool_call_id'])) {
-                    $toolResponseIds[$msg['tool_call_id']] = true;
-                }
-            }
-
-            $formattedMessages = [];
-            foreach ($messages as $msg) {
-                $role = $msg['role'] ?? 'user';
-                $content = $msg['content'] ?? '';
-
-                if (!empty($msg['tool_calls'])) {
-                    $tc = $msg['tool_calls'];
-                    if (is_string($tc)) {
-                        try {
-                            $tc = json_decode($tc, true, 512, JSON_THROW_ON_ERROR);
-                        } catch (\Throwable $e) {
-                            $tc = [];
-                        }
-                    }
-                    $allResolved = true;
-                    foreach ($tc as $call) {
-                        if (!isset($toolResponseIds[$call['id'] ?? ''])) {
-                            $allResolved = false;
-                            break;
-                        }
-                    }
-                    if ($allResolved && !empty($tc)) {
-                        $entry = ['role' => $role, 'content' => $content, 'tool_calls' => $tc];
-                    } else {
-                        if (empty(trim($content))) {
-                            continue;
-                        }
-                        $entry = ['role' => $role, 'content' => $content];
-                    }
-                } elseif ($role === 'tool') {
-                    $toolCallId = $msg['tool_call_id'] ?? '';
-                    if ($toolCallId && !isset($toolResponseIds[$toolCallId])) {
-                        continue;
-                    }
-                    $entry = ['role' => $role, 'content' => $content];
-                    if ($toolCallId) {
-                        $entry['tool_call_id'] = $toolCallId;
-                    }
-                } else {
-                    $entry = ['role' => $role, 'content' => $content];
-                    if (!empty($msg['tool_call_id'])) {
-                        $entry['tool_call_id'] = $msg['tool_call_id'];
-                    }
-                }
-
-                $formattedMessages[] = $entry;
-            }
+            $formattedMessages = $this->historyFormatter->format($messages);
 
             $heldConfirm = null;
             $result = $this->chatService->processMessageStreaming(

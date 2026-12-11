@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Ai;
 
 use MageOS\AiBase\Api\AiClientInterface;
+use MagoAssistant\Mago\Api\Skill\HistoryAwareActionInterface;
+use MagoAssistant\Mago\Api\Tool\HistoryAwareToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Api\Ai\PromptContributorInterface;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
@@ -139,6 +141,7 @@ class ChatService implements ChatServiceInterface
         $this->injectFollowUpInstructions($messages, $adminUserId, $instructedTools);
         $nudged = false;
         $rePresented = false;
+        $turnStart = $this->turnStart($messages);
 
         for ($i = 0; $i < $maxIterations; $i++) {
             try {
@@ -171,6 +174,7 @@ class ChatService implements ChatServiceInterface
             // Check if any tool call requires confirmation (permitted write action).
             // Denied write actions skip the confirm round-trip: they fall through to
             // executeTool(), which returns the denial as a tool result.
+            $response['tool_calls'] = $this->withHistory($response['tool_calls'], $messages, $turnStart, $adminUserId);
             $writes = $this->writesToConfirm($response['tool_calls'], [], $adminUserId);
             if ($this->injectWriteInstructions($writes, $adminUserId, $messages, $instructedTools)) {
                 continue;
@@ -228,6 +232,7 @@ class ChatService implements ChatServiceInterface
         $nudged = false;
         $rePresented = false;
         $allToolCalls = [];
+        $turnStart = $this->turnStart($messages);
 
         // The text the admin sees keeps its tokens, with the values beside them, so the panel can put
         // each value in as text after rendering the markdown; a token that splits across chunks is
@@ -307,6 +312,7 @@ class ChatService implements ChatServiceInterface
             // A write the action already knows it would refuse (no form open, denied form, unknown
             // field) is answered as a tool result right away rather than put to the administrator
             // to confirm first; the confirmation prompt is only shown for writes that can happen.
+            $response['tool_calls'] = $this->withHistory($response['tool_calls'], $messages, $turnStart, $adminUserId);
             $refusals = $this->findRefusals($response['tool_calls'], $adminUserId);
 
             // Check for permitted write actions needing confirmation (denied ones are
@@ -381,9 +387,14 @@ class ChatService implements ChatServiceInterface
                     $onChunk('tool_status', $status);
                 }
 
-                $allToolCalls[] = $reportStatus
+                $stored = $reportStatus
                     ? $this->withStatus($toolCall, $runningMessage, $status, $elapsedMs)
                     : $toolCall;
+                $askFields = $result[HistoryAwareActionInterface::ASK_FIELDS] ?? null;
+                if (!empty($askFields)) {
+                    $stored[HistoryAwareActionInterface::ASK_FIELDS] = $askFields;
+                }
+                $allToolCalls[] = $stored;
 
                 $messages[] = [
                     'role' => 'tool',
@@ -515,6 +526,44 @@ class ChatService implements ChatServiceInterface
         );
 
         return $details;
+    }
+
+    /**
+     * What the conversation already settled, put on the call itself so the card and the executed write
+     * agree with the check. Matters where the model forgets it, such as a form it already put to the user.
+     *
+     * @param array<int,array<string,mixed>> $toolCalls
+     * @param array<int,array<string,mixed>> $messages
+     * @return array<int,array<string,mixed>>
+     */
+    private function withHistory(array $toolCalls, array $messages, int $turnStart, ?int $adminUserId): array
+    {
+        foreach ($toolCalls as $index => $toolCall) {
+            $tool = $this->toolRegistry->getTool($toolCall['name'], $adminUserId);
+            if ($tool instanceof HistoryAwareToolInterface) {
+                $toolCalls[$index]['input'] = $tool->withHistory($toolCall['input'] ?? [], $messages, $turnStart);
+            }
+        }
+
+        return $toolCalls;
+    }
+
+    /**
+     * Index of the message the turn answers: the last one from the user in the history as it came in,
+     * before the nudges the loop adds as user messages.
+     *
+     * @param array<int,array<string,mixed>> $messages
+     */
+    private function turnStart(array $messages): int
+    {
+        $start = 0;
+        foreach ($messages as $index => $message) {
+            if (($message['role'] ?? '') === 'user') {
+                $start = $index;
+            }
+        }
+
+        return $start;
     }
 
     /**

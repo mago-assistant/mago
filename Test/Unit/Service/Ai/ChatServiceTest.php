@@ -42,6 +42,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeIrreversibleAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePromptContributor;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeValidatingAction;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePresentableTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeTool;
@@ -1680,6 +1681,129 @@ final class ChatServiceTest extends TestCase
 
         self::assertNotContains('confirm', $events);
         self::assertStringContainsString('invisible control character', (string)json_encode($this->requests[1]));
+    }
+
+    #[Test]
+    public function aHistoryAwareToolGetsTheConversationAndRunsOnTheInputItReturns(): void
+    {
+        $this->grants['product_management'] = 'write';
+        $action = new FakeValidatingAction('create_product');
+        $service = $this->buildChatService([new FakeSkill('product_management', $this->allowAll(), ['create_product' => $action])]);
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [[
+                'id' => 'call_2',
+                'name' => 'product_management',
+                'input' => ['action' => 'create_product', 'sku' => 'ABC-1', 'name' => 'Mug', 'price' => 5],
+            ]]],
+            ['content' => 'ok', 'tool_calls' => []],
+        ];
+
+        $service->processMessageStreaming([
+            $this->userMessage(),
+            ['role' => 'user', 'content' => 'price 5'],
+        ], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertTrue($action->validatedParams['history_applied'] ?? false);
+        $call = $action->historyCalls[0];
+        self::assertSame('price 5', $call['history'][$call['turnStart']]['content']);
+    }
+
+    #[Test]
+    public function theTurnBoundaryStaysOnTheMessageTheTurnAnswersWhenTheLoopAddsANudge(): void
+    {
+        $this->grants['product_management'] = 'write';
+        $action = new FakeValidatingAction('create_product', ['not_created' => true, 'ask_fields' => ['price']]);
+        $service = $this->buildChatService([new FakeSkill('product_management', $this->allowAll(), ['create_product' => $action])]);
+        $call = [
+            'name' => 'product_management',
+            'input' => ['action' => 'create_product', 'sku' => 'ABC-1', 'name' => 'Mug'],
+        ];
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [['id' => 'call_1'] + $call]],
+            ['content' => '', 'tool_calls' => []],
+            ['content' => '', 'tool_calls' => [['id' => 'call_2'] + $call]],
+            ['content' => 'ok', 'tool_calls' => []],
+        ];
+
+        $service->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertCount(2, $action->historyCalls);
+        $second = $action->historyCalls[1];
+        self::assertSame($this->userMessage()['content'], $second['history'][$second['turnStart']]['content']);
+        self::assertGreaterThan($second['turnStart'], count($second['history']) - 1);
+    }
+
+    #[Test]
+    public function theRestPathCompletesAProposedCallFromTheConversationToo(): void
+    {
+        $this->grants['product_management'] = 'write';
+        $action = new FakeValidatingAction('create_product');
+        $service = $this->buildChatService([new FakeSkill('product_management', $this->allowAll(), ['create_product' => $action])]);
+        $this->responses = $this->proposedTwice(['content' => '', 'tool_calls' => [[
+            'id' => 'call_2',
+            'name' => 'product_management',
+            'input' => ['action' => 'create_product', 'sku' => 'ABC-1', 'name' => 'Mug', 'price' => 5],
+        ]]]);
+
+        $result = $service->processMessage([$this->userMessage(), ['role' => 'user', 'content' => 'price 5']], null, self::ADMIN_ID);
+
+        self::assertTrue($result['pending_confirmation']);
+        self::assertTrue($result['tool_calls'][0]['input']['history_applied']);
+        $call = $action->historyCalls[0];
+        self::assertSame('price 5', $call['history'][$call['turnStart']]['content']);
+    }
+
+    #[Test]
+    public function aToolThatIsNotHistoryAwareIsLeftAlone(): void
+    {
+        $this->grants['product_management'] = 'write';
+        $action = new FakeValidatingAction('create_product');
+        $other = new FakeSkill('other_tool', $this->allowAll(), ['do_it' => new FakeAction('do_it', true)]);
+        $service = $this->buildChatService([new FakeSkill('product_management', $this->allowAll(), ['create_product' => $action]), $other]);
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [[
+                'id' => 'call_1',
+                'name' => 'other_tool',
+                'input' => ['action' => 'do_it'],
+            ]]],
+            ['content' => 'ok', 'tool_calls' => []],
+        ];
+
+        $service->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertSame([], $action->historyCalls);
+    }
+
+    #[Test]
+    public function aFormPutToTheUserIsStoredOnTheExecutedCallSoLaterRequestsCanSeeIt(): void
+    {
+        $this->grants['product_management'] = 'write';
+        $action = new FakeValidatingAction('create_product', ['not_created' => true, 'ask_fields' => ['price', 'qty']]);
+        $service = $this->buildChatService([new FakeSkill('product_management', $this->allowAll(), ['create_product' => $action])]);
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [[
+                'id' => 'call_1',
+                'name' => 'product_management',
+                'input' => ['action' => 'create_product', 'sku' => 'ABC-1', 'name' => 'Mug'],
+            ]]],
+            ['content' => 'Fill this in', 'tool_calls' => []],
+        ];
+
+        $result = $service->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertSame(['price', 'qty'], $result['executed_tool_calls'][0]['ask_fields']);
+    }
+
+    private function allowAll(): AuthorizationInterface
+    {
+        $authorization = $this->createMock(AuthorizationInterface::class);
+        $authorization->method('isAllowed')->willReturn(true);
+
+        return $authorization;
     }
 
     #[Test]

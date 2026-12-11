@@ -30,6 +30,8 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeChatService;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
+use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
+use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\ShownFormHistory;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -111,7 +113,9 @@ final class StreamResolveConversationTest extends TestCase
             $this->createStub(EventStreamHeaders::class),
             new CompositePolicy($policies),
             new ProposalSuperseder($this->repository, new Json()),
-            new PromptRequestContext()
+            new PromptRequestContext(),
+            new ShownFormHistory(),
+            new HistoryFormatter()
         );
 
         return (new \ReflectionMethod($stream, 'resolveConversation'))->invoke($stream, $conversationId, self::ADMIN_USER_ID);

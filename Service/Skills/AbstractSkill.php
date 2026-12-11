@@ -13,12 +13,14 @@ use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
 use MagoAssistant\Mago\Api\Skill\ConditionallyIrreversibleActionInterface;
 use MagoAssistant\Mago\Api\Skill\ExportableActionInterface;
+use MagoAssistant\Mago\Api\Skill\HistoryAwareActionInterface;
 use MagoAssistant\Mago\Api\Skill\IrreversibleActionInterface;
 use MagoAssistant\Mago\Api\Acl;
 use MagoAssistant\Mago\Api\Tool\ActionAclAwareToolInterface;
 use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
 use MagoAssistant\Mago\Api\Tool\ExportableToolInterface;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
+use MagoAssistant\Mago\Api\Tool\HistoryAwareToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
 use MagoAssistant\Mago\Service\Export\ExportRefusedException;
 
@@ -27,6 +29,7 @@ abstract class AbstractSkill implements
     IrreversibleToolInterface,
     HighImpactToolInterface,
     ValidatingToolInterface,
+    HistoryAwareToolInterface,
     ActionAclAwareToolInterface,
     ExportableToolInterface
 {
@@ -232,6 +235,13 @@ abstract class AbstractSkill implements
         $action = $this->actions[$input['action'] ?? ''] ?? null;
 
         return $action instanceof ValidatingActionInterface ? $action->findRefusal($input) : null;
+    }
+
+    public function withHistory(array $input, array $history, int $turnStart): array
+    {
+        $action = $this->actions[$input['action'] ?? ''] ?? null;
+
+        return $action instanceof HistoryAwareActionInterface ? $action->withHistory($input, $history, $turnStart) : $input;
     }
 
     public function isReadOnly(): bool

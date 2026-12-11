@@ -282,6 +282,26 @@ final class CreateProductActionTest extends TestCase
         self::assertCount(1, $apiClient->callsOf(FakeInternalApiClient::POST));
     }
 
+    #[Test]
+    public function aFormAlreadyShownForTheSkuMarksTheCallAsAnswered(): void
+    {
+        $history = [
+            ['role' => 'user', 'content' => 'create a mug'],
+            ['role' => 'assistant', 'content' => '', 'tool_calls' => [
+                ['id' => 't1', 'name' => 'product_management', 'input' => ['action' => 'create_product', 'sku' => 'ABC-1']],
+            ]],
+            ['role' => 'tool', 'tool_call_id' => 't1', 'content' => '{"not_created":true,"ask_fields":["price"]}'],
+            ['role' => 'user', 'content' => 'price 5'],
+        ];
+        $action = $this->action(new FakeInternalApiClient());
+
+        $same = $action->withHistory(['action' => 'create_product', 'sku' => 'abc-1', 'price' => 5], $history, 3);
+        $other = $action->withHistory(['action' => 'create_product', 'sku' => 'XYZ-9'], $history, 3);
+
+        self::assertTrue($same['details_asked']);
+        self::assertArrayNotHasKey('details_asked', $other);
+    }
+
     private function apiClientForNewSku(string $sku): FakeInternalApiClient
     {
         return (new FakeInternalApiClient())

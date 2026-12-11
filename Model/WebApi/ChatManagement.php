@@ -306,6 +306,10 @@ class ChatManagement implements ChatManagementInterface
                 'content' => $msg['content'] ?? '',
             ];
 
+            if (($msg['tool_call_id'] ?? '') !== '') {
+                $entry['tool_call_id'] = (string)$msg['tool_call_id'];
+            }
+
             if (!empty($msg['tool_calls'])) {
                 $toolCalls = $msg['tool_calls'];
                 if (is_string($toolCalls)) {

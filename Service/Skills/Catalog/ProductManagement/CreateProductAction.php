@@ -7,14 +7,18 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Skill\HistoryAwareActionInterface;
 use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\DownloadableLinkUrl;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
-class CreateProductAction implements ActionInterface, ValidatingActionInterface
+class CreateProductAction implements ActionInterface, ValidatingActionInterface, HistoryAwareActionInterface
 {
+    public const NAME = 'create_product';
+    public const NOT_CREATED = 'not_created';
+
     private const TYPES = ['simple', 'virtual', 'downloadable', 'configurable', 'grouped', 'bundle'];
 
     public function __construct(
@@ -25,7 +29,7 @@ class CreateProductAction implements ActionInterface, ValidatingActionInterface
 
     public function getName(): string
     {
-        return 'create_product';
+        return self::NAME;
     }
 
     public function getDescription(): string
@@ -162,11 +166,11 @@ class CreateProductAction implements ActionInterface, ValidatingActionInterface
             'id' => [PiiClass::PUBLIC],
             'missing' => [PiiClass::PUBLIC],
             'missing_required' => [PiiClass::PUBLIC],
-            'ask_fields' => [PiiClass::PUBLIC],
+            self::ASK_FIELDS => [PiiClass::PUBLIC],
             'sku_exists' => [PiiClass::PUBLIC],
             'next_step' => [PiiClass::PUBLIC],
             'hint' => [PiiClass::PUBLIC],
-            'not_created' => [PiiClass::PUBLIC],
+            self::NOT_CREATED => [PiiClass::PUBLIC],
             'name' => [PiiClass::PUBLIC],
             'type' => [PiiClass::PUBLIC],
             'label' => [PiiClass::PUBLIC],
@@ -198,6 +202,22 @@ Link urls must be https to a hostname from the store's downloadable_domains.
 The result reports what is still empty under "missing" AFTER the product is created (always images,
 which only the admin form can upload) — mention it in one line with the edit link, do not ask about it.
 TEXT;
+    }
+
+    public function withHistory(array $params, array $history, int $turnStart): array
+    {
+        if (empty($params['details_asked'])
+            && (new FormAlreadyShown())->forSku(
+                $history,
+                (string)($params['sku'] ?? ''),
+                $turnStart,
+                (string)($params['name'] ?? '')
+            )
+        ) {
+            $params['details_asked'] = true;
+        }
+
+        return $params;
     }
 
     /**
@@ -241,7 +261,7 @@ TEXT;
 
         if (!empty($params['details_asked'])) {
             return $missingPrice ? [
-                'not_created' => true,
+                self::NOT_CREATED => true,
                 'similar_products' => [],
                 'missing_required' => ['price'],
                 'hint' => 'The user answered the form but left the price empty. Ask only for the price in one '
@@ -257,10 +277,10 @@ TEXT;
         $askFields = array_merge($missingPrice ? ['price'] : [], $optional);
 
         return [
-            'not_created' => true,
+            self::NOT_CREATED => true,
             'similar_products' => [],
             'missing_required' => $missingPrice ? ['price'] : [],
-            'ask_fields' => $askFields,
+            self::ASK_FIELDS => $askFields,
             'hint' => 'Ask the user ONCE for everything, nothing before and nothing after: one short sentence, then '
                 . 'one ```mago block {"type":"productForm","fields":' . json_encode($askFields)
                 . ',"required":' . json_encode($missingPrice ? ['price'] : [])
@@ -345,7 +365,7 @@ TEXT;
             }
 
             $response = [
-                'not_created' => true,
+                self::NOT_CREATED => true,
                 'similar_products' => $similar,
                 'missing_required' => [],
                 'hint' => 'Ask the user everything needed in ONE message, not one question per turn: '

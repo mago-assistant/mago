@@ -94,6 +94,9 @@ Optional interfaces in `MagoAssistant\Mago\Api\Tool`:
   changes something to weigh first (security, URLs, mail, storefront scripts), so a write proposed
   from text the assistant read does not pass on one unread click.
 - `ValidatingToolInterface`: `findRefusal()` rejects a proposed write before the confirmation.
+- `HistoryAwareToolInterface`: `withHistory()` completes a call from what the conversation already
+  settled (for example a form already put to the user) before it is checked, shown or run. Skills
+  get it from an action that implements `HistoryAwareActionInterface`.
 - `ActionScopedToolInterface`: for tools with an `action` parameter whose read and write actions
   must be exposed separately per permission.
 

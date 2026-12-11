@@ -159,6 +159,19 @@ final class ChatManagementTest extends TestCase
         self::assertSame(1, $this->repository->getMessageById($this->messageId)['pending_confirmation']);
     }
 
+    #[Test]
+    public function aStoredToolResultKeepsItsCallIdWhenTheHistoryGoesToTheModel(): void
+    {
+        $formatted = (new \ReflectionMethod($this->chatManagement, 'formatMessagesForAi'))->invoke($this->chatManagement, [
+            ['role' => 'assistant', 'content' => '', 'tool_calls' => [['id' => 'call_1', 'name' => 'x', 'input' => []]]],
+            ['role' => 'tool', 'content' => '{"ask_fields":["price"]}', 'tool_call_id' => 'call_1'],
+            ['role' => 'user', 'content' => 'hi'],
+        ]);
+
+        self::assertSame('call_1', $formatted[1]['tool_call_id']);
+        self::assertArrayNotHasKey('tool_call_id', $formatted[2]);
+    }
+
     private function chatManagementWith(ConversationPolicyInterface $policy): ChatManagement
     {
         $vault = new ConversationVault();
