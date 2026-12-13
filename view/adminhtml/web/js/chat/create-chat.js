@@ -1450,10 +1450,7 @@ define([
         });
     }
 
-    // A form is answered by the message that follows it, so a reloaded conversation derives the sent
-    // state from the order of the bubbles instead of storing it. Any later user message counts as the
-    // answer: no link between answer and form is stored, and a stale form that could still send old
-    // values is worse than a locked one.
+    // Any later user message counts as the answer: no link between answer and form is stored.
     function lockAnsweredForms() {
         var answered = false;
         var bubbles = msgs.querySelectorAll('.mago-message');
@@ -1863,6 +1860,7 @@ define([
         setBusy(true);
         supersedeOpenCards();
         addTextMsg('user', text, attachments);
+        lockAnsweredForms();
 
         var msg = null;
         var content = null;
