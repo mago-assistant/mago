@@ -37,6 +37,25 @@ final readonly class LinkChangeSet
     }
 
     /**
+     * Compare the actual writes, independent of fetch order, display labels and skipped pairs.
+     * Encode each tuple before sorting so even numeric or delimiter-containing SKUs stay distinct.
+     */
+    public function fingerprint(string $action): string
+    {
+        $rows = [];
+        foreach (['save' => $this->saves, 'delete' => $this->deletes] as $operation => $links) {
+            foreach ($links as $link) {
+                $rows[] = json_encode([
+                    $operation, $link->productSku, $link->type->value, $link->linkedSku, $link->position,
+                ], JSON_THROW_ON_ERROR);
+            }
+        }
+        sort($rows, SORT_STRING);
+
+        return hash('sha256', json_encode([$action, $rows], JSON_THROW_ON_ERROR));
+    }
+
+    /**
      * SKUs of the products whose links change, in the order they first appear
      *
      * @return list<string>

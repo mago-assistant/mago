@@ -21,11 +21,14 @@ use MagoAssistant\Mago\Api\Tool\ExportableToolInterface;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
 use MagoAssistant\Mago\Service\Export\ExportRefusedException;
+use MagoAssistant\Mago\Service\Tool\PlannedWrite;
+use MagoAssistant\Mago\Service\Tool\WritePlannerInterface;
 
 abstract class AbstractSkill implements
     ActionScopedToolInterface,
     IrreversibleToolInterface,
     HighImpactToolInterface,
+    WritePlannerInterface,
     ValidatingToolInterface,
     ActionAclAwareToolInterface,
     ExportableToolInterface
@@ -148,6 +151,18 @@ abstract class AbstractSkill implements
         }
 
         return $action->execute($params, (int)($params['_admin_user_id'] ?? 0));
+    }
+
+    public function planWrite(array $input): ?PlannedWrite
+    {
+        $action = $this->actions[$input['action'] ?? ''] ?? null;
+        if (!$action instanceof WritePlannerInterface) {
+            return null;
+        }
+
+        return $this->isAllowed($input, $action)
+            ? $action->planWrite($input)
+            : PlannedWrite::refused('You do not have permission to access this data');
     }
 
     public function isExportableAction(array $input): bool

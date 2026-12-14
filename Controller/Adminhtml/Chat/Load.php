@@ -65,6 +65,14 @@ class Load extends Action implements HttpPostActionInterface
             $ratings = $this->flagRepository->ratingsAmong(array_column($messages, 'entity_id'));
             foreach ($messages as $index => $message) {
                 $messages[$index]['rating'] = $ratings[(int)($message['entity_id'] ?? 0)] ?? null;
+                $calls = $message['tool_calls'] ?? null;
+                if (is_array($calls)) {
+                    $messages[$index]['tool_calls'] = $this->privacyService->withoutWriteFingerprints($calls);
+                } elseif (is_string($calls) && str_contains($calls, '"write_fingerprint"')) {
+                    $messages[$index]['tool_calls'] = $this->json->serialize(
+                        $this->privacyService->withoutWriteFingerprints($this->toolCallsOf($message))
+                    );
+                }
                 $messages[$index]['attachments'] = $this->imageAttachmentValidator->decodeStored(
                     $message['attachments'] ?? null
                 );

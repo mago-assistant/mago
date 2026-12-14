@@ -876,7 +876,8 @@ define([
                 // card there too or the admin is left without Allow / Not now (#364).
                 var hasText = !!(m.content || '').trim();
                 var isPending = parseInt(m.pending_confirmation, 10) === 1;
-                var isConfirmRow = m.role === 'assistant' && tools.length && (!hasText || isPending);
+                var superseded = tools.some(function(tool) { return tool.status === 'superseded'; });
+                var isConfirmRow = m.role === 'assistant' && tools.length && (!hasText || isPending || superseded);
                 if (isConfirmRow) {
                     addDateSep(m.created_at);
                     // No timestamp: live this bubble only ever holds the card, and the time of the
@@ -1501,7 +1502,7 @@ define([
     // stored outcome there is nothing to tell these apart, so the row stays as it was asked.
     // A superseded proposal never ran and was not declined; its line says what happened to it.
     function supersededTitle(title) {
-        return title + ' — ' + t('not run, replaced by your newer message');
+        return title + ' — ' + t('not run, proposal replaced');
     }
 
     function restoreWriteResult(msgEl, tools) {
@@ -1509,7 +1510,7 @@ define([
         if (!first || !first.status) return;
 
         var title = skillTitle(first.name);
-        if (first.status === 'superseded') {
+        if (tools.some(function(tool) { return tool.status === 'superseded'; })) {
             title = supersededTitle(title);
         }
         var failed = tools.filter(function(t) { return t.status === 'failed'; })[0];
@@ -2022,6 +2023,14 @@ define([
         // value the model chose may only steer a lookup (which record is written) and be in no body.
         function cardParams(tool) {
             var asked = UI.paramsFromInput(tool.input);
+            // The batch notice only has room for a summary. Keep every planned change
+            // available on its own row, including products beyond the first one.
+            if (tools.length > 1 && tool.impacts && tool.impacts.length) {
+                asked.push({section: t('Planned changes')});
+                tool.impacts.forEach(function(line, index) {
+                    asked.push({key: String(index + 1), value: line, mono: false});
+                });
+            }
             if (!tool.calls || !tool.calls.length) {
                 return asked;
             }
@@ -2208,6 +2217,7 @@ define([
         let tokens = {};
 
         var failureMessage = '';
+        var superseded = false;
 
         // The confirmed turn is over: its stream has ended and the card it answered is resolved.
         function confirmationEnded(outcome) {
@@ -2231,9 +2241,9 @@ define([
                 }));
             } else {
                 run.card.replaceWith(UI.skillLine({
-                    title: run.title,
+                    title: state === 'skipped' ? supersededTitle(run.title) : run.title,
                     action: action,
-                    duration: seconds,
+                    duration: state === 'skipped' ? null : seconds,
                     state: state,
                     request: run.tools && run.tools.length === 1 && first ? first.input : undefined
                 }));
@@ -2348,7 +2358,8 @@ define([
                         if (content && full) { content.innerHTML = renderMd(full, tokens); }
                         if (d.conversation_id) conversationId=d.conversation_id;
                         saveState(); releaseInput();
-                        finishRun(failed ? 'failed' : 'done');
+                        superseded = !!d.superseded;
+                        finishRun(superseded ? 'skipped' : failed ? 'failed' : 'done');
                         doneReached = true;
                         if (!applyPending) {
                             reportApplyOutcome(applyResult);
@@ -2383,7 +2394,7 @@ define([
                     }
                     releaseInput();
                     finishRun(failed ? 'failed' : 'done');
-                    confirmationEnded(failed ? 'failed' : 'confirmed');
+                    confirmationEnded(superseded ? 'superseded' : failed ? 'failed' : 'confirmed');
                     return;
                 }
                 buf += dec.decode(res.value, {stream:true});

@@ -35,8 +35,8 @@ final class AddLinksActionTest extends TestCase
 
         self::assertSame([
             'Adds 3 cross-sell links to 2 products. The storefront shows them right away.',
-            'CAM-1 (Camera one): adds LENS, MOUNT.',
-            'CAM-2 (Camera two): adds LENS; already linked MOUNT.',
+            'CAM-1 (Camera one): adds LENS (position 1), MOUNT (position 2).',
+            'CAM-2 (Camera two): adds LENS (position 2); already linked MOUNT.',
         ], $cautions);
     }
 

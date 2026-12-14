@@ -12,6 +12,7 @@ use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Api\Tool\CallPreviewToolInterface;
 use MagoAssistant\Mago\Api\Ai\PromptContributorInterface;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
+use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
 use MagoAssistant\Mago\Api\Tool\PresentableToolInterface;
@@ -21,12 +22,15 @@ use MagoAssistant\Mago\Api\Tool\UpfrontGuidanceToolInterface;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
 use MagoAssistant\Mago\Logger\DebugLogger;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Service\Conversation\ConfirmationChanged;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
+use MagoAssistant\Mago\Service\Tool\PlannedWrite;
 use MagoAssistant\Mago\Service\Tool\ToolCallGate;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
+use MagoAssistant\Mago\Service\Tool\WritePlannerInterface;
 use MagoAssistant\Mago\Service\Usage\UsageLogger;
 
 class ChatService implements ChatServiceInterface
@@ -309,7 +313,7 @@ class ChatService implements ChatServiceInterface
             // A write the action already knows it would refuse (no form open, denied form, unknown
             // field) is answered as a tool result right away rather than put to the administrator
             // to confirm first; the confirmation prompt is only shown for writes that can happen.
-            $refusals = $this->findRefusals($response['tool_calls'], $adminUserId);
+            [$refusals, $plans] = $this->inspectWrites($response['tool_calls'], $adminUserId);
 
             // Check for permitted write actions needing confirmation (denied ones are
             // executed below and answered with the denial as a tool result)
@@ -332,7 +336,8 @@ class ChatService implements ChatServiceInterface
                 // neither the description nor the impact list the card is made of.
                 [$confirmTools, $describedCalls] = $this->describedConfirmationCalls(
                     $response['tool_calls'],
-                    $adminUserId
+                    $adminUserId,
+                    $plans
                 );
                 $onChunk('confirm', ['tools' => $confirmTools]);
                 return [
@@ -463,13 +468,15 @@ class ChatService implements ChatServiceInterface
      *
      * @param array<int, array<string, mixed>> $toolCalls
      * @param int|null $adminUserId
+     * @param array<int, PlannedWrite> $plans Already computed during validation or confirmation
      * @return array{0: array<int, array<string, mixed>>, 1: array<int, array<string, mixed>>} [$confirmTools, $describedCalls]
      */
-    private function describedConfirmationCalls(array $toolCalls, ?int $adminUserId): array
+    private function describedConfirmationCalls(array $toolCalls, ?int $adminUserId, array $plans = []): array
     {
         $confirmTools = [];
         $describedCalls = [];
-        foreach ($toolCalls as $tc) {
+        foreach ($toolCalls as $index => $tc) {
+            unset($tc['write_fingerprint']);
             $t = $this->requiresConfirmation($tc, $adminUserId)
                 ? $this->toolRegistry->getTool($tc['name'], $adminUserId)
                 : null;
@@ -480,12 +487,18 @@ class ChatService implements ChatServiceInterface
             $shownInput = $this->privacyService->rehydrateArguments(
                 $this->inputForAction($t, $tc['input'] ?? [])
             );
+            $plan = $plans[$index] ?? ($t instanceof WritePlannerInterface ? $t->planWrite($shownInput) : null);
+            $risk = $plan === null
+                ? $this->describeRisk($t, $shownInput, $adminUserId)
+                : ['caution' => true, 'impacts' => $plan->refusal === null ? $plan->impacts : [$plan->refusal]];
             $details = [
                 'id' => (string)($tc['id'] ?? ''),
                 'name' => $tc['name'],
-                'description' => $t->getDescription(),
+                'description' => $plan !== null && $t instanceof ActionScopedToolInterface
+                    ? $t->getDescriptionForActions([(string)($shownInput['action'] ?? '')])
+                    : $t->getDescription(),
                 'input' => $shownInput,
-            ] + $this->describeCalls($t, $shownInput) + $this->describeRisk($t, $shownInput, $adminUserId);
+            ] + $this->describeCalls($t, $shownInput) + $risk;
             if ($t instanceof OptInToolInterface) {
                 // A write Mago did not define says on its card which module did
                 $details['origin'] = $t->getDeclaringModule();
@@ -496,8 +509,12 @@ class ChatService implements ChatServiceInterface
             $confirmTools[] = $details;
             // The stored row keeps its tokens, in the calls as in the input next to them. Set, not
             // merged: the calls on the row are the tool's, whatever the call came in with.
+            unset($tc['impacts'], $tc['caution'], $tc['irreversible']);
             $stored = $tc + $this->withConcealedImpacts($details);
             unset($stored['calls']);
+            if ($plan?->fingerprint !== null) {
+                $stored['write_fingerprint'] = $plan->fingerprint;
+            }
             $describedCalls[] = $stored + $this->describeCalls($t, $this->inputForAction($t, $tc['input'] ?? []));
         }
 
@@ -528,13 +545,16 @@ class ChatService implements ChatServiceInterface
     }
 
     /**
+     * Keep the plan used for validation so the card does not read the catalog again.
+     *
      * @param array<int,array<string,mixed>> $toolCalls
-     * @return array<string,array<string,mixed>> Refusal results keyed by tool call id
+     * @return array{array<string,array<string,mixed>>, array<int, PlannedWrite>} Refusals by id and plans by index
      */
-    private function findRefusals(array $toolCalls, ?int $adminUserId): array
+    private function inspectWrites(array $toolCalls, ?int $adminUserId): array
     {
         $refusals = [];
-        foreach ($toolCalls as $toolCall) {
+        $plans = [];
+        foreach ($toolCalls as $index => $toolCall) {
             $tool = $this->toolRegistry->getTool($toolCall['name'], $adminUserId);
             if (!$tool || $tool->isReadOnlyAction($toolCall['input'] ?? [])) {
                 continue;
@@ -545,11 +565,18 @@ class ChatService implements ChatServiceInterface
                 continue;
             }
             // Before the card, for every write: the card would look right while a broken character is saved.
-            $controlCharacter = $this->toolCallGate->findControlCharacter(
-                $this->inputForAction($tool, $toolCall['input'] ?? [])
-            );
+            $input = $this->inputForAction($tool, $toolCall['input'] ?? []);
+            $controlCharacter = $this->toolCallGate->findControlCharacter($input);
             if ($controlCharacter !== null) {
                 $refusals[$toolCall['id']] = $this->toolCallGate->controlCharacterRefusal($controlCharacter);
+                continue;
+            }
+            $plan = $this->planWrite($tool, $input);
+            if ($plan !== null) {
+                $plans[$index] = $plan;
+                if ($plan->refusal !== null) {
+                    $refusals[$toolCall['id']] = ['error' => $this->privacyService->concealText($plan->refusal)];
+                }
                 continue;
             }
             if (!$tool instanceof ValidatingToolInterface) {
@@ -561,7 +588,17 @@ class ChatService implements ChatServiceInterface
             }
         }
 
-        return $refusals;
+        return [$refusals, $plans];
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     */
+    private function planWrite(ToolInterface $tool, array $input): ?PlannedWrite
+    {
+        return $tool instanceof WritePlannerInterface
+            ? $tool->planWrite($this->privacyService->rehydrateArguments($input))
+            : null;
     }
 
     /**
@@ -589,19 +626,18 @@ class ChatService implements ChatServiceInterface
         if ($conversationId !== null) {
             $this->privacyService->beginConversation($conversationId);
         }
+        $selected = array_filter(
+            $toolCalls,
+            static fn (array $call): bool => $selectedIds === null || in_array((string)($call['id'] ?? ''), $selectedIds, true)
+        );
+        $plans = $this->verifiedPlans($selected, $adminUserId);
         $results = [];
-        foreach ($toolCalls as $toolCall) {
-            if ($selectedIds !== null && !in_array((string)($toolCall['id'] ?? ''), $selectedIds, true)) {
+        foreach ($toolCalls as $index => $toolCall) {
+            if (!isset($selected[$index])) {
                 $results[$toolCall['id']] = [
                     'skipped' => true,
                     'reason' => 'The user chose not to run this action.',
                 ];
-                continue;
-            }
-
-            $changed = $this->changedSinceShown($toolCall, $adminUserId);
-            if ($changed !== null) {
-                $results[$toolCall['id']] = $changed;
                 continue;
             }
 
@@ -619,7 +655,7 @@ class ChatService implements ChatServiceInterface
             }
 
             $startedAt = microtime(true);
-            $result = $this->executeTool($toolCall, $adminUserId);
+            $result = $this->executeTool($toolCall, $adminUserId, $plans[$index] ?? null);
             $elapsedMs = (int)round((microtime(true) - $startedAt) * 1000);
             $this->emitClientDirective($result, $onChunk);
             $results[$toolCall['id']] = $this->withoutClientDirective($result);
@@ -741,32 +777,99 @@ class ChatService implements ChatServiceInterface
     }
 
     /**
-     * The card showed the calls a write comes down to, and that is what the admin allowed. When the
-     * tool would now send something else (its declaration changed between the card and the
-     * confirmation), the write does not run: the refusal to record instead, or null.
+     * Verify the whole selection before announcing or running its first write. Keep each plan at
+     * the original array index: unchecked calls can leave gaps, and provider ids are not ours.
      *
-     * Compared as the stored row holds them, so with their privacy tokens on both sides.
-     *
-     * @param array<string, mixed> $toolCall
-     * @return array{error: string}|null
+     * @param array<int, array<string, mixed>> $selected
+     * @return array<int, PlannedWrite>
+     * @throws ConfirmationChanged
      */
-    private function changedSinceShown(array $toolCall, ?int $adminUserId): ?array
+    private function verifiedPlans(array $selected, ?int $adminUserId): array
     {
-        if (!is_array($toolCall['calls'] ?? null)) {
-            return null;
-        }
-        $tool = $this->toolRegistry->getTool((string)($toolCall['name'] ?? ''), $adminUserId);
-        if ($tool === null) {
-            return null;
-        }
-        $input = is_array($toolCall['input'] ?? null) ? $toolCall['input'] : [];
-        $now = $this->describeCalls($tool, $this->inputForAction($tool, $input))['calls'] ?? [];
-        if (json_encode($now) === json_encode($toolCall['calls'])) {
-            return null;
+        $plans = [];
+        $reason = null;
+        $unverified = 'The proposed changes could not be verified. Nothing was saved. Ask Mago to check again.';
+        foreach ($selected as $index => $call) {
+            // Only writes were on the card. A read the model bundled with them, or a call to a tool
+            // that is unknown or denied, is answered by executeTool() and cannot block the writes.
+            $tool = $this->toolRegistry->getTool($call['name'], $adminUserId);
+            if ($tool === null || !$this->requiresConfirmation($call, $adminUserId)) {
+                continue;
+            }
+            $input = $this->inputForAction($tool, $call['input'] ?? []);
+            // Compare outgoing requests in their stored, tokenised form.
+            if (isset($call['calls'])) {
+                $now = $this->describeCalls($tool, $input)['calls'] ?? null;
+                if ($now === null) {
+                    throw new ConfirmationChanged($unverified);
+                }
+                if (json_encode($now) !== json_encode($call['calls'])) {
+                    $reason = 'What this action sends has changed since it was shown.';
+                }
+            }
+
+            try {
+                $plan = $this->planWrite($tool, $input);
+            } catch (\Throwable $e) {
+                $this->errorReporter->log('Verify write ' . $call['name'], $e);
+                throw new ConfirmationChanged($unverified);
+            }
+            if ($plan === null) {
+                if (isset($call['write_fingerprint'])) {
+                    throw new ConfirmationChanged($unverified);
+                }
+                continue;
+            }
+            if ($plan->refusal !== null) {
+                $reason = $this->privacyService->scrubText($this->privacyService->concealText($plan->refusal));
+                unset($selected[$index]);
+                continue;
+            }
+            $plans[$index] = $plan;
+            if ($plan->fingerprint !== ($call['write_fingerprint'] ?? null)) {
+                $reason ??= isset($call['write_fingerprint'])
+                    ? 'The affected product links or their positions changed since the preview.'
+                    : 'The original preview could not be verified.';
+            }
         }
 
-        return ['error' => 'What this action sends has changed since it was shown, so nothing was done. '
-            . 'Propose the action again, so the admin can confirm what is sent now.'];
+        if ($reason !== null) {
+            throw $this->updatedProposal($reason, $selected, $plans, $adminUserId);
+        }
+
+        return $plans;
+    }
+
+    /**
+     * Rebuild only selected writes that still apply. New ids keep the two tool result chains
+     * distinct. Never copy old impact lines, acknowledgements or fingerprints.
+     *
+     * @param array<int, array<string, mixed>> $selected
+     * @param array<int, PlannedWrite> $plans
+     */
+    private function updatedProposal(
+        string $reason,
+        array $selected,
+        array $plans,
+        ?int $adminUserId
+    ): ConfirmationChanged {
+        $next = [];
+        foreach ($selected as $index => $call) {
+            if ($this->requiresConfirmation($call, $adminUserId)) {
+                $next[$index] = [
+                    'id' => 'call_' . bin2hex(random_bytes(12)),
+                    'name' => $call['name'],
+                    'input' => $call['input'] ?? [],
+                ];
+            }
+        }
+        [$tools, $calls] = $this->describedConfirmationCalls($next, $adminUserId, $plans);
+
+        return new ConfirmationChanged(
+            $reason . ' Nothing was saved.' . ($calls === [] ? '' : ' Review the updated proposal.'),
+            $tools,
+            $calls
+        );
     }
 
     /**
@@ -1048,7 +1151,7 @@ class ChatService implements ChatServiceInterface
         return $content === '' ? $markdown : rtrim($content) . "\n\n" . $markdown;
     }
 
-    private function executeTool(array $toolCall, ?int $adminUserId = null): array
+    private function executeTool(array $toolCall, ?int $adminUserId = null, ?PlannedWrite $plan = null): array
     {
         $tool = $this->toolRegistry->getTool($toolCall['name'], $adminUserId);
         if (!$tool) {
@@ -1106,7 +1209,9 @@ class ChatService implements ChatServiceInterface
             if ($adminUserId !== null) {
                 $input['_admin_user_id'] = $adminUserId;
             }
-            return $this->presentToolResult($tool, $input, $tool->execute($input), $classes, $toolCall['name']);
+            $result = $plan === null ? $tool->execute($input) : $plan->execute();
+
+            return $this->presentToolResult($tool, $input, $result, $classes, $toolCall['name']);
         } catch (\Throwable $e) {
             $error = $this->errorReporter->reportToolFailure('Tool Error ' . $toolCall['name'], $e);
             // The exception message can embed a rehydrated argument, so it goes through the filter

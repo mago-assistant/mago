@@ -14,7 +14,7 @@ use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Api\WebApi\ChatManagementInterface;
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
-use MagoAssistant\Mago\Service\Ai\ChatService;
+use MagoAssistant\Mago\Service\Conversation\ConfirmationChanged;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
@@ -84,25 +84,33 @@ class ChatManagement implements ChatManagementInterface
                 $pendingConfirmation
             );
 
-            // Display copies for the caller (#97 decision 5); stored copies stay tokenised, and the
-            // canonical tool_calls stay tokenised too so a confirm re-reads them from the store.
-            $toolCallsDisplay = [];
-            foreach (($response['tool_calls'] ?? []) as $tc) {
-                $tc['input'] = $this->privacyService->rehydrateArguments($tc['input'] ?? []);
-                $toolCallsDisplay[] = $this->withDisplayImpacts($this->withDisplayCalls($tc));
-            }
-
             return $this->toJson([
                 'conversation_id' => $conversationId,
                 'message_id' => $messageId,
                 'content' => $this->privacyService->displayText((string)($response['content'] ?? '')),
-                'tool_calls' => $response['tool_calls'] ?? [],
-                'tool_calls_display' => $toolCallsDisplay,
                 'pending_confirmation' => $pendingConfirmation,
-            ]);
+            ] + $this->proposalCalls($response['tool_calls'] ?? []));
         } catch (\Throwable $e) {
             return $this->toJson(['error' => $this->errorReporter->report('ChatManagement::sendMessage', $e)]);
         }
+    }
+
+    /**
+     * The caller sees the tokenised calls and a display copy. Only a claim reads the fingerprint.
+     *
+     * @param array<int, array<string, mixed>> $calls
+     * @return array<string, mixed>
+     */
+    private function proposalCalls(array $calls): array
+    {
+        $calls = $this->privacyService->withoutWriteFingerprints($calls);
+        $display = [];
+        foreach ($calls as $call) {
+            $call['input'] = $this->privacyService->rehydrateArguments($call['input'] ?? []);
+            $display[] = $this->withDisplayImpacts($this->withDisplayCalls($call));
+        }
+
+        return ['tool_calls' => $calls, 'tool_calls_display' => $display];
     }
 
     public function getConversations(): string
@@ -156,6 +164,9 @@ class ChatManagement implements ChatManagementInterface
      */
     private function storedToolCallsForDisplay(mixed $storedToolCalls): mixed
     {
+        if (is_array($storedToolCalls)) {
+            return $this->privacyService->withoutWriteFingerprints($storedToolCalls);
+        }
         if (!is_string($storedToolCalls) || $storedToolCalls === '') {
             return $storedToolCalls;
         }
@@ -173,7 +184,7 @@ class ChatManagement implements ChatManagementInterface
             fn (mixed $toolCall): mixed => is_array($toolCall)
                 ? $this->withDisplayImpacts($this->withDisplayCalls($toolCall))
                 : $toolCall,
-            $toolCalls
+            $this->privacyService->withoutWriteFingerprints($toolCalls)
         ));
     }
 
@@ -247,20 +258,32 @@ class ChatManagement implements ChatManagementInterface
             $selectedIds = $toolCallIds === null ? null : array_values(array_map('strval', $toolCallIds));
             // Same claim as the admin panel's Confirm, so the two cannot both run one proposal,
             // and the same selection rule: a multi-call proposal only runs the named calls (#332)
-            $message = $this->confirmationClaim->claimToConfirm(
-                new ConfirmRequest($messageId, $acknowledged, $selectedIds),
-                $adminUserId
-            );
+            $request = new ConfirmRequest($messageId, $acknowledged, $selectedIds);
+            $message = $this->confirmationClaim->claimToConfirm($request, $adminUserId);
 
             $toolCalls = $message['tool_calls'] ?? [];
             if (is_string($toolCalls)) {
                 $toolCalls = $this->json->unserialize($toolCalls);
             }
 
-            /** @var ChatService $chatService */
-            $chatService = $this->chatService;
             $conversationId = (int)$message['conversation_id'];
-            $results = $chatService->executeConfirmedTools($toolCalls, $adminUserId, null, $selectedIds, $conversationId);
+            try {
+                $results = $this->chatService->executeConfirmedTools(
+                    $toolCalls,
+                    $adminUserId,
+                    null,
+                    $selectedIds,
+                    $conversationId
+                );
+            } catch (ConfirmationChanged $change) {
+                $reply = $this->confirmationClaim->retireChanged($request, $adminUserId, $message, $change);
+                return $this->toJson([
+                    'success' => false,
+                    'conversation_id' => $conversationId,
+                    'content' => $this->privacyService->displayText($change->getMessage()),
+                    'pending_confirmation' => $change->toolCalls !== [],
+                ] + $reply + $this->proposalCalls($change->toolCalls));
+            }
 
             $this->conversationRepository->resolveConfirmation($messageId, true, $adminUserId);
             foreach ($results as $toolCallId => $result) {
@@ -356,6 +379,9 @@ class ChatManagement implements ChatManagementInterface
                 $entry['tool_calls'] = $toolCalls;
             }
 
+            if (isset($msg['tool_call_id'])) {
+                $entry['tool_call_id'] = $msg['tool_call_id'];
+            }
             $formatted[] = $entry;
         }
         return $formatted;

@@ -97,6 +97,53 @@ class ConfirmationClaim
     }
 
     /**
+     * Close a claimed proposal without executing it. Resolve every original tool id before adding
+     * the replacement so the provider can replay both turns. A no-op needs only an explanation.
+     *
+     * @param array<string, mixed> $message
+     * @return array{message_id: int, tool_results: array<array-key, array<string, mixed>>}
+     */
+    public function retireChanged(
+        ConfirmRequest $request,
+        int $adminUserId,
+        array $message,
+        ConfirmationChanged $change
+    ): array {
+        $conversationId = (int)$message['conversation_id'];
+        $calls = $this->toolCallsOf($message);
+        $results = [];
+        foreach ($calls as $index => $call) {
+            $id = (string)$call['id'];
+            $selected = $request->selectedIds === null || in_array($id, $request->selectedIds, true);
+            $calls[$index]['status'] = $selected ? ProposalSuperseder::SUPERSEDED_STATUS : 'skipped';
+            $results[$id] = [
+                'skipped' => true,
+                'reason' => $selected ? $change->getMessage() : 'The user chose not to run this action.',
+            ];
+        }
+        $this->conversationRepository->resolveConfirmation($request->messageId, false, $adminUserId, $calls);
+        foreach ($results as $id => $result) {
+            $this->conversationRepository->addMessage(
+                $conversationId,
+                'tool',
+                (string)$this->json->serialize($result),
+                null,
+                false,
+                (string)$id
+            );
+        }
+        $messageId = $this->conversationRepository->addMessage(
+            $conversationId,
+            'assistant',
+            $change->getMessage(),
+            $change->toolCalls ?: null,
+            $change->toolCalls !== []
+        );
+
+        return ['message_id' => $messageId, 'tool_results' => $results];
+    }
+
+    /**
      * Claim a pending write to decline it. Declining runs nothing, so an expired proposal can
      * still be declined, which is how the admin clears it.
      *
