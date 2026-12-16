@@ -92,17 +92,7 @@ $job = $block->getJob();
                 <?php if ($job->aiTokensUsed > 0 || $job->aiTokenBudget !== null): ?>
                     <tr>
                         <th><?= $escaper->escapeHtml(__('AI use')) ?></th>
-                        <td>
-                            <?php if ($job->aiTokenBudget !== null): ?>
-                                <?= $escaper->escapeHtml(__(
-                                    '%1 of the %2 tokens this job may use',
-                                    number_format($job->aiTokensUsed),
-                                    number_format($job->aiTokenBudget)
-                                )) ?>
-                            <?php else: ?>
-                                <?= $escaper->escapeHtml(__('%1 tokens', number_format($job->aiTokensUsed))) ?>
-                            <?php endif; ?>
-                        </td>
+                        <td><?= $escaper->escapeHtml($block->getAiUseText()) ?></td>
                     </tr>
                 <?php endif; ?>
                 <?php if ($details['started_at'] !== null): ?>
@@ -162,6 +152,12 @@ $job = $block->getJob();
                     $itemUrl = $block->getItemUrl($item);
                     $isWritten = ItemStatus::tryFrom($status)?->isWritten() === true || $status === ItemStatus::Checked->value;
                     $changes = $block->getChanges($item);
+                    $editOptions = null;
+                    if ($status === ItemStatus::Proposed->value && $acceptsApprovals) {
+                        foreach ($changes as $change) {
+                            $editOptions ??= $block->getEditOptions((int)$item['entity_id'], $change);
+                        }
+                    }
                     ?>
                     <tr>
                         <td class="mago-job-item-product">
@@ -225,6 +221,12 @@ $job = $block->getJob();
                                         <?= $escaper->escapeHtml(__('Approve')) ?>
                                     </button>
                                     <?php endif; ?>
+                                    <?php if ($editOptions !== null): ?>
+                                    <button type="button" class="action-tertiary"
+                                            data-mago-edit-proposal='<?= $escaper->escapeHtmlAttr($editOptions) ?>'>
+                                        <?= $escaper->escapeHtml(__('Edit')) ?>
+                                    </button>
+                                    <?php endif; ?>
                                     <button type="button" class="action-tertiary"
                                             data-mago-job-action='<?= $escaper->escapeHtmlAttr($block->getItemDirectAction(
                                                 (int)$item['entity_id'],
@@ -267,8 +269,9 @@ $job = $block->getJob();
     <?= /* @noEscape */ $secureRenderer->renderTag(
         'script',
         [],
-        "require(['jquery', 'MagoAssistant_Mago/js/job-action'], function ($, jobAction) {"
+        "require(['jquery', 'MagoAssistant_Mago/js/job-action', 'MagoAssistant_Mago/js/proposal-editor'], function ($, jobAction, proposalEditor) {"
         . " $(document).on('click', '[data-mago-job-action]', function () { jobAction($(this).data('magoJobAction'), this); });"
+        . " $(document).on('click', '[data-mago-edit-proposal]', function () { proposalEditor($(this).data('magoEditProposal'), this); });"
         . ' });',
         false
     ) ?>

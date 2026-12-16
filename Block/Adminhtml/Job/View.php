@@ -23,6 +23,9 @@ use MagoAssistant\Mago\Service\Job\JobControl;
 use MagoAssistant\Mago\Service\Job\JobDisplayStatus;
 use MagoAssistant\Mago\Service\Job\JobProgress;
 use MagoAssistant\Mago\Service\Job\JobSummary;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\EditableText;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProposalEditor;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextJobPlan;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductHtml;
 
 /**
@@ -41,6 +44,9 @@ class View extends Template
 
     private ?bool $mayApprove = null;
 
+    /** @var array{0: ?EditableText}|null */
+    private ?array $editableText = null;
+
     /** @var array<string, int>|null */
     private ?array $counts = null;
 
@@ -54,6 +60,7 @@ class View extends Template
         private readonly JobDetails $jobDetails,
         private readonly JobHandlerPool $handlerPool,
         private readonly JobPermission $jobPermission,
+        private readonly ProposalEditor $proposalEditor,
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -209,13 +216,19 @@ class View extends Template
     }
 
     /**
-     * "142 / 160 characters" for fields search engines cut off, with whether it is too long
+     * "142 / 160 characters" for fields search engines cut off, with whether it is too long. For the
+     * field the AI writes, the job's own limit counts when the admin set a shorter one, so the
+     * counter and the rule that failed a text say the same number.
      *
      * @return array{text: string, isTooLong: bool}|null
      */
     public function getLengthNote(string $field, ?string $value): ?array
     {
         $limit = self::COUNTED_FIELDS[$field] ?? null;
+        $jobLimit = $this->getJobTextLimit($field);
+        if ($limit !== null && $jobLimit !== null) {
+            $limit = min($limit, $jobLimit);
+        }
         if ($limit === null || $value === null) {
             return null;
         }
@@ -225,6 +238,19 @@ class View extends Template
         return $length > $limit
             ? ['text' => (string)__('%1 / %2 characters, too long', $length, $limit), 'isTooLong' => true]
             : ['text' => (string)__('%1 / %2 characters', $length, $limit), 'isTooLong' => false];
+    }
+
+    /**
+     * The max_length the admin gave the AI for this field, when the job writes it
+     */
+    private function getJobTextLimit(string $field): ?int
+    {
+        $generation = $this->getJob()?->definition['change']['generate_text'] ?? null;
+        if (!is_array($generation) || ($generation['attribute'] ?? null) !== $field || !is_numeric($generation['max_length'] ?? null)) {
+            return null;
+        }
+
+        return (int)$generation['max_length'];
     }
 
     /**
@@ -306,6 +332,71 @@ class View extends Template
     /**
      * The job-action.js options of an action on one item that needs no confirmation
      */
+    /**
+     * What the Edit button of a proposed text needs, or null when this change cannot be edited here
+     *
+     * @param array{field: string, new: ?string} $change
+     */
+    public function getEditOptions(int $itemId, array $change): ?string
+    {
+        $editable = $this->editableText();
+        if ($editable === null || $editable->field !== $change['field'] || !$this->canApprove()) {
+            return null;
+        }
+
+        return JobActionButton::json([
+            'action' => $this->getUrl('mago/jobs/control'),
+            'data' => ['id' => $this->getJob()?->id, 'item_id' => $itemId, 'operation' => Control::OPERATION_EDIT_ITEM],
+            'text' => (string)$change['new'],
+            'maxLength' => $editable->rules->maxLength,
+            'allowsHtml' => $editable->rules->allowsHtml,
+            'labels' => [
+                'saveAndApprove' => (string)__('Save and approve'),
+                'save' => (string)__('Only save my text'),
+                'cancel' => (string)__('Cancel'),
+                'count' => (string)__('%1 / %2 characters'),
+                'field' => (string)__('Your text'),
+                'offline' => (string)__('Your text could not be sent. Check your connection and try again.'),
+            ],
+        ]);
+    }
+
+    /**
+     * The tokens the provider reported, which are exact, and what they come to at the one price the
+     * module knows (Claude Sonnet's, for every provider and model), said as such: "12,888 of the
+     * 300,000 tokens this job may use, about $0.05 of $1.16 at Claude Sonnet prices"
+     */
+    public function getAiUseText(): string
+    {
+        $job = $this->getJob();
+        if ($job === null) {
+            return '';
+        }
+        $maxLength = $this->editableText()?->rules->maxLength;
+        $used = number_format($job->aiTokensUsed);
+        if ($maxLength === null) {
+            return (string)__('%1 tokens', $used);
+        }
+        $usedCost = number_format($job->aiTokensUsed === 0 ? 0 : max(0.01, TextJobPlan::costOf($job->aiTokensUsed, $maxLength)), 2);
+
+        return $job->aiTokenBudget === null
+            ? (string)__('%1 tokens, about $%2 at Claude Sonnet prices', $used, $usedCost)
+            : (string)__(
+                '%1 of the %2 tokens this job may use, about $%3 of $%4 at Claude Sonnet prices',
+                $used,
+                number_format($job->aiTokenBudget),
+                $usedCost,
+                number_format(max(0.01, TextJobPlan::costOf($job->aiTokenBudget, $maxLength)), 2)
+            );
+    }
+
+    private function editableText(): ?EditableText
+    {
+        $job = $this->getJob();
+        $this->editableText ??= [$job === null ? null : $this->proposalEditor->editableText($job)];
+
+        return $this->editableText[0];
+    }
 
     public function getItemDirectAction(int $itemId, string $operation): string
     {

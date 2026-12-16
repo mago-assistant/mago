@@ -17,6 +17,8 @@ use MagoAssistant\Mago\Model\Job\JobRepositoryInterface;
 use MagoAssistant\Mago\Service\Job\JobControl;
 use MagoAssistant\Mago\Service\Job\JobHandlerPool;
 use MagoAssistant\Mago\Service\Job\JobPermission;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\BulkUpdateException;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProposalEditor;
 
 /**
  * Pause, resume, cancel or retry a job from its page. POST only, with the form key.
@@ -34,6 +36,10 @@ class Control extends Action implements HttpPostActionInterface
     public const OPERATION_APPROVE_ITEM = 'approve_item';
     public const OPERATION_UNDO_REJECT = 'undo_reject';
     public const OPERATION_CHECKED = 'checked';
+    public const OPERATION_EDIT_ITEM = 'edit_item';
+
+    /** With an edit: approve the edited text right away, so the admin does not need a second click */
+    public const AND_APPROVE = 'and_approve';
 
     public function __construct(
         Context $context,
@@ -41,7 +47,8 @@ class Control extends Action implements HttpPostActionInterface
         private readonly JobRepositoryInterface $jobs,
         private readonly JsonFactory $jsonFactory,
         private readonly JobHandlerPool $handlerPool,
-        private readonly JobPermission $jobPermission
+        private readonly JobPermission $jobPermission,
+        private readonly ProposalEditor $proposalEditor
     ) {
         parent::__construct($context);
     }
@@ -54,6 +61,9 @@ class Control extends Action implements HttpPostActionInterface
 
         if ($this->isApproval($operation) && !$this->mayApprove($jobId)) {
             return $this->refuse($jobId, (string)__('Approving saves these changes, so it needs the same permissions as making them yourself. Ask an admin who has them.'));
+        }
+        if ($operation === self::OPERATION_EDIT_ITEM) {
+            return $this->edit($jobId, $itemId);
         }
 
         $success = $this->apply($jobId, $itemId, $operation);
@@ -157,16 +167,42 @@ class Control extends Action implements HttpPostActionInterface
     }
 
     /**
+     * Editing decides what is saved on approval, so it needs the same permissions as approving.
      * Resuming and retrying let a job write again as the admin who approved it, past a check point
-     * or a spent AI budget, so they count as approving
+     * or a spent AI budget, so they count as approving too.
      */
     private function isApproval(string $operation): bool
     {
         return in_array(
             $operation,
-            [self::OPERATION_APPROVE, self::OPERATION_APPROVE_ITEM, self::OPERATION_RESUME, self::OPERATION_RETRY],
+            [self::OPERATION_APPROVE, self::OPERATION_APPROVE_ITEM, self::OPERATION_EDIT_ITEM, self::OPERATION_RESUME, self::OPERATION_RETRY],
             true
         );
+    }
+
+    private function edit(int $jobId, int $itemId): ResultInterface
+    {
+        $job = $this->jobs->getById($jobId);
+        if ($job === null) {
+            return $this->refuse($jobId, $this->failure($jobId));
+        }
+
+        try {
+            $this->proposalEditor->edit($job, $itemId, (string)$this->getRequest()->getParam('text'), $this->adminName());
+        } catch (BulkUpdateException $exception) {
+            return $this->refuse($jobId, $exception->getMessage());
+        }
+        if ($this->getRequest()->getParam(self::AND_APPROVE) === '1' && $this->jobControl->approveProposal($jobId, $itemId, $this->adminName())) {
+            return $this->jsonFactory->create()->setData([
+                'success' => true,
+                'message' => (string)__('Your text is approved and written to the product in a moment.'),
+            ]);
+        }
+
+        return $this->jsonFactory->create()->setData([
+            'success' => true,
+            'message' => (string)__('Your text is saved as the proposal. It is written to the product once approved.'),
+        ]);
     }
 
     private function mayApprove(int $jobId): bool

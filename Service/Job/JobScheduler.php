@@ -71,7 +71,7 @@ class JobScheduler
             throw new JobRejectedException(__('The selection is empty, so there is nothing to do.'));
         }
 
-        $limit = $this->config->maxItemsWithoutAi();
+        $limit = $this->limitFor($newJob);
         if ($itemCount > $limit) {
             throw new JobRejectedException(__(
                 'This job covers %1 items, more than the limit of %2 per job. Narrow the selection, '
@@ -80,6 +80,14 @@ class JobScheduler
                 $limit
             ));
         }
+    }
+
+    /**
+     * A job with an AI budget has the AI work on every item
+     */
+    private function limitFor(NewJob $newJob): int
+    {
+        return $newJob->aiTokenBudget === null ? $this->config->maxItemsWithoutAi() : $this->config->maxItemsWithAi();
     }
 
     private function asJob(NewJob $newJob): Job

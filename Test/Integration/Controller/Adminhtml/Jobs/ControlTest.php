@@ -25,7 +25,8 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Approving decides what is saved, so it needs the permissions the job's changes need
+ * Editing a proposal decides what is saved and an undo job writes products, so both need the same
+ * permissions as approving: the ones the job's changes need
  */
 final class ControlTest extends TestCase
 {
@@ -58,6 +59,7 @@ final class ControlTest extends TestCase
     public static function operationsThatDecideWhatIsSaved(): array
     {
         return [
+            'edit a proposal' => [Control::OPERATION_EDIT_ITEM],
             'approve one' => [Control::OPERATION_APPROVE_ITEM],
             'approve all' => [Control::OPERATION_APPROVE],
             'resume' => [Control::OPERATION_RESUME],
@@ -85,10 +87,9 @@ final class ControlTest extends TestCase
             MagentoObjectManager::get()->get(UserFactory::class)->create()->setUserName('mago-control-test')
         );
 
-        $answer = $this->post($jobId, Control::OPERATION_APPROVE_ITEM, self::MAY_MANAGE_JOBS + self::MAY_CHANGE_PRODUCTS);
+        $answer = $this->post($jobId, Control::OPERATION_EDIT_ITEM, self::MAY_MANAGE_JOBS + self::MAY_CHANGE_PRODUCTS);
 
-        self::assertFalse($answer['success']);
-        self::assertStringStartsWith('Nothing was done', $answer['message']);
+        self::assertSame(['success' => false, 'message' => 'This change has no text to edit.'], $answer);
         self::assertSame(JobStatus::Paused, MagentoObjectManager::get()->get(JobRepositoryInterface::class)->getById($jobId)?->status);
     }
 
