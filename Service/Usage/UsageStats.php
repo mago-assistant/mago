@@ -174,7 +174,7 @@ class UsageStats
             $select->where('u.created_at >= ?', $from);
         }
 
-        return array_map(
+        return array_values(array_map(
             fn (array $row): array => [
                 'source' => (string)$row['source'],
                 'request_count' => (int)$row['request_count'],
@@ -183,7 +183,7 @@ class UsageStats
                 'estimated_cost' => $this->estimateCost((int)$row['total_input'], (int)$row['total_output']),
             ],
             $connection->fetchAll($select)
-        );
+        ));
     }
 
     public function getDailyTrend(int $days = 30): array
