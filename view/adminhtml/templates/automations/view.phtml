@@ -1,0 +1,156 @@
+<?php
+/**
+ * Copyright © Mago Assistant
+ *
+ * @var \MagoAssistant\Mago\Block\Adminhtml\Automation\View $block
+ * @var \Magento\Framework\Escaper $escaper
+ * @var \Magento\Framework\View\Helper\SecureHtmlRenderer $secureRenderer
+ */
+$automation = $block->getAutomation();
+?>
+<?php if ($automation === null): ?>
+    <div class="message message-error"><?= $escaper->escapeHtml(__('This automation no longer exists.')) ?></div>
+<?php else: ?>
+    <?php
+    $details = $block->getDetails();
+    $runs = $block->getRuns();
+    ?>
+<div class="mago-job-view mago-automation-view">
+    <?php if (!$block->isActive()): ?>
+        <div class="message message-warning">
+            <div>
+                <strong><?= $escaper->escapeHtml(__('Paused. It does not run until you click Resume.')) ?></strong>
+                <?php if ($automation->statusMessage !== ''): ?>
+                    <br><?= $escaper->escapeHtml(__('Why: %1', $automation->statusMessage)) ?>
+                <?php endif; ?>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <div class="admin__page-section">
+        <div class="admin__page-section-title">
+            <span class="title"><?= $escaper->escapeHtml(__('What this automation does')) ?></span>
+        </div>
+        <div class="admin__page-section-content">
+            <table class="admin__table-secondary mago-job-meta">
+                <tbody>
+                <tr>
+                    <th><?= $escaper->escapeHtml(__('Kind')) ?></th>
+                    <td><?= $escaper->escapeHtml($block->getTypeLabel()) ?></td>
+                </tr>
+                <tr>
+                    <th><?= $escaper->escapeHtml(__('What it does')) ?></th>
+                    <td><?= $escaper->escapeHtml($block->getDescription()) ?></td>
+                </tr>
+                <tr>
+                    <th><?= $escaper->escapeHtml(__('When')) ?></th>
+                    <td><?= $escaper->escapeHtml($automation->schedule->describe()) ?></td>
+                </tr>
+                <tr>
+                    <th><?= $escaper->escapeHtml(__('Next run')) ?></th>
+                    <td><?= $escaper->escapeHtml($block->isActive() ? $block->formatMoment($details['next_run_at']) : (string)__('Not while paused')) ?></td>
+                </tr>
+                <tr>
+                    <th><?= $escaper->escapeHtml(__('Who hears about it')) ?></th>
+                    <td><?= $escaper->escapeHtml(ucfirst($automation->recipients->describe($details['owner']))) ?></td>
+                </tr>
+                <tr>
+                    <th><?= $escaper->escapeHtml(__('To change it')) ?></th>
+                    <td><?= $escaper->escapeHtml(__('Ask Mago in the chat, e.g. "%1".', $block->getChangeExample())) ?></td>
+                </tr>
+                <tr>
+                    <th><?= $escaper->escapeHtml(__('Runs as')) ?></th>
+                    <td>
+                        <?= $escaper->escapeHtml(__(
+                            '%1, with their permissions, checked before every run. Approved on %2.',
+                            $details['owner'],
+                            $block->formatMoment($details['created_at'])
+                        )) ?>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="admin__page-section">
+        <div class="admin__page-section-title">
+            <span class="title"><?= $escaper->escapeHtml(__('Runs')) ?></span>
+        </div>
+        <div class="admin__page-section-content">
+            <?php if ($block->isWaitingToRun()): ?>
+                <div class="message <?= $block->isLate() ? 'message-warning' : 'message-notice' ?>" role="status" data-mago-live-refresh>
+                    <div>
+                        <?= $escaper->escapeHtml($block->isLate()
+                            ? __('A run is due since %1 but has not started. Magento cron may not be running; ask your developer or hosting company to check it.', $block->formatMoment($details['next_run_at']))
+                            : __('A run is due since %1 and waits for Magento cron to start it. This page updates by itself.', $block->formatMoment($details['next_run_at']))) ?>
+                    </div>
+                </div>
+                <?= /* @noEscape */ $secureRenderer->renderTag(
+                    'script',
+                    [],
+                    sprintf(
+                        "require(['MagoAssistant_Mago/js/live-refresh'], function (liveRefresh) { liveRefresh.watch({root: '.mago-automation-view', seconds: %d}); });",
+                        $block::REFRESH_SECONDS
+                    ),
+                    false
+                ) ?>
+            <?php endif; ?>
+            <?php if ($runs === []): ?>
+                <p class="mago-job-note"><?= $escaper->escapeHtml(__('It has not run yet.')) ?></p>
+            <?php else: ?>
+                <table class="data-grid mago-job-items">
+                    <thead>
+                    <tr>
+                        <th class="data-grid-th"><?= $escaper->escapeHtml(__('When')) ?></th>
+                        <th class="data-grid-th"><?= $escaper->escapeHtml(__('Result')) ?></th>
+                        <th class="data-grid-th"><?= $escaper->escapeHtml(__('What it found')) ?></th>
+                        <th class="data-grid-th"><?= $escaper->escapeHtml(__('Notified')) ?></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($runs as $run): ?>
+                        <tr>
+                            <td class="mago-job-item-time"><?= $escaper->escapeHtml($block->formatMoment((string)$run['started_at'])) ?></td>
+                            <td>
+                                <span class="mago-job-status is-<?= $escaper->escapeHtmlAttr($block->getRunTone((string)$run['status'])) ?>">
+                                    <?= $escaper->escapeHtml($block->getRunStatusLabel((string)$run['status'])) ?>
+                                </span>
+                            </td>
+                            <td>
+                                <?= $escaper->escapeHtml((string)($run['summary'] ?? '')) ?>
+                                <?php $answer = (int)($run['conversation_id'] ?? 0) > 0 ? $block->getAnswerHtml((int)$run['conversation_id']) : null; ?>
+                                <?php if ($answer !== null): ?>
+                                    <details class="mago-automation-answer">
+                                        <summary><?= $escaper->escapeHtml(__('Read the answer')) ?></summary>
+                                        <div class="mago-automation-answer-body"><?= /* @noEscape */ $answer ?></div>
+                                    </details>
+                                <?php endif; ?>
+                                <?php if ((int)($run['job_id'] ?? 0) > 0): ?>
+                                    <?php $jobOutcome = $block->getJobOutcome($run); ?>
+                                    <?php if ($jobOutcome !== ''): ?>
+                                        <span class="mago-job-item-message"><?= $escaper->escapeHtml($jobOutcome) ?></span>
+                                    <?php endif; ?>
+                                    <a href="<?= $escaper->escapeUrl($block->getJobUrl((int)$run['job_id'])) ?>"><?= $escaper->escapeHtml(__('Open job #%1', (int)$run['job_id'])) ?></a>
+                                <?php endif; ?>
+                            </td>
+                            <td><?= $escaper->escapeHtml($block->getNotifiedLabel($run)) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+<?php if ($automation !== null): ?>
+    <?= /* @noEscape */ $secureRenderer->renderTag(
+        'script',
+        [],
+        "require(['jquery', 'MagoAssistant_Mago/js/job-action'], function ($, jobAction) {"
+        . " $(document).on('click', '[data-mago-job-action]', function () { jobAction($(this).data('magoJobAction'), this); });"
+        . ' });',
+        false
+    ) ?>
+<?php endif; ?>

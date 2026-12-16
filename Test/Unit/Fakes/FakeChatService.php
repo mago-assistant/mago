@@ -37,9 +37,15 @@ final class FakeChatService implements ChatServiceInterface
         $this->resultFor = $resultFor;
     }
 
+    /** @var callable|null Called during processMessage(), to see what holds while the AI answers */
+    public $whileProcessing = null;
+
     public function processMessage(array $messages, ?int $conversationId = null, ?int $adminUserId = null): array
     {
         $this->receivedMessages[] = $messages;
+        if ($this->whileProcessing !== null) {
+            ($this->whileProcessing)();
+        }
 
         return $this->response;
     }

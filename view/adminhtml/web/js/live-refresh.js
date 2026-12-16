@@ -84,7 +84,7 @@ define([], function () {
 
     return {
         /**
-         * Keep a job page current without reloading it
+         * Keep a job or automation page current without reloading it
          *
          * @param {{root: string, seconds: number}} options
          */

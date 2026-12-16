@@ -18,7 +18,7 @@ class View extends Action implements HttpGetActionInterface
     public const ADMIN_RESOURCE = 'MagoAssistant_Mago::jobs';
 
     /**
-     * Opened from links in emails and admin inbox notices, which carry no secret key. It only shows
+     * Opened from automation emails and admin inbox links, which carry no secret key. It only shows
      * the page; the ACL check above still applies, and every change on it is a POST with a form key.
      *
      * @var string[]
