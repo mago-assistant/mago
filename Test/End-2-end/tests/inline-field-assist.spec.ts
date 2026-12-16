@@ -434,6 +434,34 @@ test.describe('Field assist on the product form', () => {
     await expect(popover(page).locator('.mago-inline-close')).toBeInViewport();
   });
 
+  test('it leaves a date field as it was when the date cannot be read', async ({page}) => {
+    test.setTimeout(40000);
+    await openProduct(page, productId);
+    await page.locator('.admin__field[data-index="price"] [data-index="advanced_pricing_button"], [data-index="advanced_pricing_button"]').first().click();
+    const dateInput = page.locator('[name="product[special_from_date]"]');
+    await dateInput.waitFor();
+
+    const results = await page.evaluate(async () => {
+      const bridge = (window as any).magoFormBridge;
+      const id = bridge.formIdentity();
+      const stage = (value: string) => new Promise<any>((resolve) => bridge.apply({
+        type: 'form_write',
+        target: {namespace: id.namespace, entity_id: id.entityId, store_id: id.storeId || ''},
+        changes: [{path: 'data.product.special_from_date', label: 'Special Price From', value}],
+        focus: false,
+      }, resolve));
+
+      await stage('2026-12-31');
+      const unreadable = await stage('2026-02-30');
+      const component = bridge.fieldAt('data.product.special_from_date');
+
+      return {failed: unreadable.failed.length, value: component.value(), shown: component.shiftedValue()};
+    });
+
+    expect(results).toEqual({failed: 1, value: '12/31/2026', shown: '12/31/2026'});
+    await expect(dateInput).toHaveValue('12/31/2026');
+  });
+
   test('it continues the conversation in the chat panel', async ({page}) => {
     test.setTimeout(40000);
     await openProduct(page, productId);

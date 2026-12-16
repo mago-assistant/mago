@@ -589,6 +589,7 @@
     </type>
     <type name="MagoAssistant\Mago\Service\Tool\ToolCallGate">
         <plugin name="mago_inline_refuse_writes" type="MagoAssistant\Mago\Plugin\Inline\RefuseWritesDuringInlineTurn"/>
+        <plugin name="mago_inline_refuse_unsafe_tokens" type="MagoAssistant\Mago\Plugin\Inline\RefuseUnsafeTokensInProposals"/>
     </type>
     <type name="MagoAssistant\Mago\Api\Config\RepositoryInterface">
         <plugin name="mago_inline_ai_service" type="MagoAssistant\Mago\Plugin\Inline\UseInlineAiService"/>

@@ -937,6 +937,25 @@ define(['uiRegistry'], function (registry) {
     }
 
     /**
+     * Puts a field back the way it was before a write that could not be read: Magento's date field
+     * has already turned the value into "Invalid date" by then, in the component and in what Save
+     * reads, while its box still shows the earlier date. Left as it is, Save would send "Invalid
+     * date" for a field the administrator was told was not changed.
+     *
+     * @param {Object} component
+     * @param {Object} provider
+     * @param {{value: *, isUseDefault: Boolean}} before
+     */
+    function restoreField(component, provider, before) {
+        component.value(before.value);
+        provider.set(component.dataScope, component.value());
+        if (before.isUseDefault) {
+            component.isUseDefault(true);
+        }
+        syncDateInput(component);
+    }
+
+    /**
      * A date the component could not read ends up as an empty or "Invalid date" shown value. It is
      * reported as not set, rather than as staged, so nobody saves a form believing it holds a date.
      *
@@ -1032,6 +1051,10 @@ define(['uiRegistry'], function (registry) {
      */
     function writeChange(component, provider, change) {
         var value = toComponentValue(component, change.value);
+        var before = {
+            value: component.value(),
+            isUseDefault: hasUseDefaultToggle(component) && !!component.isUseDefault()
+        };
 
         clearUseDefaultIfRequested(component, change);
         component.value(value);
@@ -1044,6 +1067,8 @@ define(['uiRegistry'], function (registry) {
         restoreUseDefaultIfRequested(component, change);
 
         if (isUnreadableDate(component, value)) {
+            restoreField(component, provider, before);
+
             return unwritableChangeResult(change);
         }
         syncDateInput(component);

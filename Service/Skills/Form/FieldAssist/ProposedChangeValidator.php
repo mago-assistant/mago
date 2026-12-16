@@ -24,7 +24,7 @@ class ProposedChangeValidator
 {
     private const MULTI_VALUE_SEPARATOR = ',';
     private const DATE_TYPE = 'date';
-    private const ISO_DATE = '/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/';
+    private const ISO_DATE = '/^(\d{4})-(\d{2})-(\d{2})( \d{2}:\d{2}(:\d{2})?)?$/';
 
     public function __construct(
         private readonly BlockedFormFields $blockedFormFields,
@@ -102,17 +102,24 @@ class ProposedChangeValidator
 
     /**
      * Magento's date field reads its value as YYYY-MM-DD; any other order it reads anyway, wrongly
-     * (24-12-2026 becomes 12/20/2024), so only that format may be proposed.
+     * (24-12-2026 becomes 12/20/2024), so only that format may be proposed, and only for a day that
+     * exists: 2026-02-30 is "Invalid date" to the field.
      *
      * @param array<string, mixed> $field
      */
     private function findDateRefusal(array $field, string $value): ?string
     {
-        if (($field['type'] ?? '') !== self::DATE_TYPE || $value === '' || preg_match(self::ISO_DATE, $value) === 1) {
+        if (($field['type'] ?? '') !== self::DATE_TYPE || $value === '') {
             return null;
         }
 
-        return sprintf('"%s" is a date field: propose the date as YYYY-MM-DD, not "%s".', (string)$field['path'], $value);
+        if (preg_match(self::ISO_DATE, $value, $parts) !== 1) {
+            return sprintf('"%s" is a date field: propose the date as YYYY-MM-DD, not "%s".', (string)$field['path'], $value);
+        }
+
+        return checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1])
+            ? null
+            : sprintf('"%s" is not a day that exists. Propose a real date for "%s".', $value, (string)$field['path']);
     }
 
     /**

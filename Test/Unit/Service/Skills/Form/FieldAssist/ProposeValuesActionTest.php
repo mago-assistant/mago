@@ -212,6 +212,14 @@ final class ProposeValuesActionTest extends TestCase
     }
 
     #[Test]
+    public function itRefusesADayThatDoesNotExist(): void
+    {
+        $result = $this->action()->execute($this->propose(['product.special_from_date' => '2026-02-30']), 1);
+
+        self::assertStringContainsString('is not a day that exists', $result['error']);
+    }
+
+    #[Test]
     public function itAcceptsADateWrittenAsYearMonthDay(): void
     {
         $result = $this->action()->execute($this->propose(['product.special_from_date' => '2026-12-24']), 1);
