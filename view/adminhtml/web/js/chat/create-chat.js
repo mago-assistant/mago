@@ -882,7 +882,8 @@ define([
                 // card there too or the admin is left without Allow / Not now (#364).
                 var hasText = !!(m.content || '').trim();
                 var isPending = parseInt(m.pending_confirmation, 10) === 1;
-                var isConfirmRow = m.role === 'assistant' && tools.length && (!hasText || isPending);
+                var superseded = tools.some(function(tool) { return tool.status === 'superseded'; });
+                var isConfirmRow = m.role === 'assistant' && tools.length && (!hasText || isPending || superseded);
                 if (isConfirmRow) {
                     addDateSep(m.created_at);
                     // No timestamp: live this bubble only ever holds the card, and the time of the
@@ -1514,7 +1515,7 @@ define([
     // stored outcome there is nothing to tell these apart, so the row stays as it was asked.
     // A superseded proposal never ran and was not declined; its line says what happened to it.
     function supersededTitle(title) {
-        return title + ' — ' + t('not run, replaced by your newer message');
+        return title + ' — ' + t('not run, proposal closed');
     }
 
     function restoreWriteResult(msgEl, tools) {
@@ -1522,7 +1523,7 @@ define([
         if (!first || !first.status) return;
 
         var title = skillTitle(first.name);
-        if (first.status === 'superseded') {
+        if (tools.some(function(tool) { return tool.status === 'superseded'; })) {
             title = supersededTitle(title);
         }
         var failed = tools.filter(function(t) { return t.status === 'failed'; })[0];
@@ -2020,6 +2021,40 @@ define([
         openConfirmCards.splice(0).forEach(function(retire) { retire(); });
     }
 
+    // Keep the full proposal visible while each tick changes the amount the admin would approve.
+    // Only the server knows which links actually need a save or a delete.
+    function confirmationLimits(tools) {
+        var labels = {coupon_codes: t('Coupon codes'), product_links: t('Product link changes')};
+        var rows = [];
+        var counters = {};
+        Object.keys(labels).forEach(function(type) {
+            var call = tools.find(function(tool) { return tool.bulk && tool.bulk.type === type; });
+            if (!call) return;
+            var bulk = call.bulk;
+            var selected = tools.length > 1 ? UI.el('span', 'mago-limit-selected') : null;
+            if (selected) counters[type] = selected;
+            rows.push(UI.el('div', 'mago-confirm-limit', [
+                UI.el('strong', '', labels[type]),
+                selected,
+                UI.el('span', 'mago-limit-planned', t('%1 planned · Limit %2', bulk.total, bulk.limit))
+            ]));
+        });
+        if (!rows.length) return {};
+        var summary = UI.el('div', 'mago-confirm-limits mago-num', rows);
+        summary.setAttribute('aria-live', 'polite');
+        return {
+            summary: summary,
+            onSelectionChange: function(items) {
+                Object.keys(counters).forEach(function(type) {
+                    var count = items.reduce(function(sum, item) {
+                        return sum + (item.bulk && item.bulk.type === type ? item.bulk.count : 0);
+                    }, 0);
+                    counters[type].textContent = t('%1 selected', count);
+                });
+            }
+        };
+    }
+
     // ids = {messageId, conversationId}: the confirm endpoints key on the message that asked.
     function showConfirmButtons(msgEl, ids, tools) {
         ids = ids || {};
@@ -2035,6 +2070,14 @@ define([
         // value the model chose may only steer a lookup (which record is written) and be in no body.
         function cardParams(tool) {
             var asked = UI.paramsFromInput(tool.input);
+            // The batch notice only has room for a summary. Keep every planned change
+            // available on its own row, including products beyond the first one.
+            if (tools.length > 1 && tool.impacts && tool.impacts.length) {
+                asked.push({section: t('Planned changes')});
+                tool.impacts.forEach(function(line, index) {
+                    asked.push({key: String(index + 1), value: line, mono: false});
+                });
+            }
             if (!tool.calls || !tool.calls.length) {
                 return asked;
             }
@@ -2061,6 +2104,7 @@ define([
         var hooks = {actions: 'mago-confirm-actions', allow: 'mago-btn--confirm', confirm: 'mago-btn--confirm', later: 'mago-btn--reject', cancel: 'mago-btn--reject'};
         var irreversible = tools.filter(function(t) { return t.irreversible; });
         var cautioned = tools.filter(function(t) { return t.caution; });
+        var limits = confirmationLimits(tools);
         var card;
 
         if (tools.length > 1) {
@@ -2077,8 +2121,13 @@ define([
                             + cautioned.map(function(c) { return toolLabel(c) + ': ' + (c.impacts || []).slice(0, 2).join(' '); }).join(' ')
                     }) : null,
                 items: tools.map(function(t, i) {
-                    return {id: t.id || String(i), label: toolLabel(t), meta: summarizeInput(t.input), params: cardParams(t), needsAck: !!(t.irreversible || t.caution)};
+                    return {
+                        id: t.id || String(i), label: toolLabel(t), meta: summarizeInput(t.input),
+                        params: cardParams(t), needsAck: !!(t.irreversible || t.caution), bulk: t.bulk
+                    };
                 }),
+                summary: limits.summary,
+                onSelectionChange: limits.onSelectionChange,
                 ackLabel: irreversible.length ? t('I understand what these change, and that some cannot be undone') : t('I understand what these change'),
                 confirmLabel: function(n) { return 'Run ' + n; },
                 classes: hooks,
@@ -2095,6 +2144,7 @@ define([
                 text: text,
                 params: cardParams(first),
                 impacts: first.impacts || [],
+                summary: limits.summary,
                 ackLabel: first.irreversible ? 'I understand this cannot be undone' : t('I understand what this changes'),
                 confirmLabel: 'Allow',
                 classes: hooks,
@@ -2221,6 +2271,7 @@ define([
         let tokens = {};
 
         var failureMessage = '';
+        var superseded = false;
 
         // The confirmed turn is over: its stream has ended and the card it answered is resolved.
         function confirmationEnded(outcome) {
@@ -2244,9 +2295,9 @@ define([
                 }));
             } else {
                 run.card.replaceWith(UI.skillLine({
-                    title: run.title,
+                    title: state === 'skipped' ? supersededTitle(run.title) : run.title,
                     action: action,
-                    duration: seconds,
+                    duration: state === 'skipped' ? null : seconds,
                     state: state,
                     request: run.tools && run.tools.length === 1 && first ? first.input : undefined
                 }));
@@ -2361,7 +2412,8 @@ define([
                         if (content && full) { content.innerHTML = renderMd(full, tokens); }
                         if (d.conversation_id) conversationId=d.conversation_id;
                         saveState(); releaseInput();
-                        finishRun(failed ? 'failed' : 'done');
+                        superseded = !!d.superseded;
+                        finishRun(superseded ? 'skipped' : failed ? 'failed' : 'done');
                         doneReached = true;
                         if (!applyPending) {
                             reportApplyOutcome(applyResult);
@@ -2396,7 +2448,7 @@ define([
                     }
                     releaseInput();
                     finishRun(failed ? 'failed' : 'done');
-                    confirmationEnded(failed ? 'failed' : 'confirmed');
+                    confirmationEnded(superseded ? 'superseded' : failed ? 'failed' : 'confirmed');
                     return;
                 }
                 buf += dec.decode(res.value, {stream:true});

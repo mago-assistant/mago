@@ -6,19 +6,10 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks;
 
-use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
-use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
-class SetPositionsAction implements CautionedActionInterface, ValidatingActionInterface
+class SetPositionsAction extends LinkWriteAction
 {
-    public function __construct(
-        private readonly LinkPlanner $planner,
-        private readonly ProductLinkGatewayInterface $gateway,
-        private readonly ChangeLines $changeLines
-    ) {
-    }
-
     public function getName(): string
     {
         return 'set_positions';
@@ -65,34 +56,18 @@ class SetPositionsAction implements CautionedActionInterface, ValidatingActionIn
         return '';
     }
 
-    public function findRefusal(array $params): ?array
+    protected function plan(LinkRequest $request): LinkPlan
     {
-        $refusal = $this->planner->planPositions(LinkRequest::fromParams($params))->refusal();
-
-        return $refusal === null ? null : ['error' => $refusal];
+        return $this->planner->planPositions($request);
     }
 
-    public function getCautions(array $params, int $adminUserId): array
+    protected function lines(LinkPlan $plan): array
     {
-        $plan = $this->planner->planPositions(LinkRequest::fromParams($params));
-
-        return $plan->refusal() === null ? $this->changeLines->forPositions($plan) : [];
+        return $this->changeLines->forPositions($plan);
     }
 
-    public function execute(array $params, int $adminUserId): array
+    protected function success(LinkChangeSet $changes): array
     {
-        $plan = $this->planner->planPositions(LinkRequest::fromParams($params));
-        if ($plan->refusal() !== null) {
-            return ['error' => $plan->refusal()];
-        }
-
-        $changes = $plan->changes();
-        try {
-            $this->gateway->apply($changes);
-        } catch (LinkWriteFailedException $exception) {
-            return ['error' => $exception->getMessage()];
-        }
-
         $productSku = $changes->changedProductSkus()[0] ?? '';
 
         return [

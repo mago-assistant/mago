@@ -17,5 +17,15 @@
             <validate>validate-digits</validate>
             <comment><![CDATA[Mago e-mails the customer of an order at most once in this many minutes, so a repeated or bulk request cannot flood the customer's inbox. 0 removes the limit (default: 60).]]></comment>
         </field>
+        <field id="coupon_codes_per_confirmation" translate="label comment" type="text" sortOrder="40" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Coupon Codes per Confirmation</label>
+            <validate>required-entry validate-digits</validate>
+            <comment>Maximum number of codes across all rules in one confirmation. Each call can generate up to 100 codes. Set to 0 to prevent generation.</comment>
+        </field>
+        <field id="product_links_per_confirmation" translate="label comment" type="text" sortOrder="50" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Product Link Changes per Confirmation</label>
+            <validate>required-entry validate-digits</validate>
+            <comment>Counts additions, removals and position changes in both directions. Each call can change up to 200 links. Set to 0 to prevent changes.</comment>
+        </field>
     </group>
 </include>

@@ -68,12 +68,33 @@ class PrivacyService
     public function scrubMessages(array $messages): array
     {
         foreach ($messages as $index => $message) {
+            if (is_array($message['tool_calls'] ?? null)) {
+                $messages[$index]['tool_calls'] = $this->withoutWriteFingerprints($message['tool_calls']);
+            }
             if (is_string($message['content'] ?? null) && $message['content'] !== '') {
                 $messages[$index]['content'] = $this->heuristic->tokeniseFreeText($message['content'], $this->vault);
             }
         }
 
         return $messages;
+    }
+
+    /**
+     * Only the server reads the fingerprint from a claimed proposal. Keep it out of both
+     * display copies and the history sent to the provider.
+     *
+     * @param array<int, mixed> $calls
+     * @return array<int, mixed>
+     */
+    public function withoutWriteFingerprints(array $calls): array
+    {
+        foreach ($calls as $index => $call) {
+            if (is_array($call)) {
+                unset($calls[$index]['write_fingerprint']);
+            }
+        }
+
+        return $calls;
     }
 
     /**

@@ -104,9 +104,12 @@ class CreateCouponAction implements CautionedActionInterface, ValidatingActionIn
      */
     public function getCautions(array $params, int $adminUserId): array
     {
+        $quantity = self::quantity($params);
+        if ($quantity === null) {
+            return ['The number of coupon codes could not be verified.'];
+        }
         $ruleId = (int)($params['rule_id'] ?? 0);
         $rule = $this->apiClient->get('salesRules/' . $ruleId, [], $adminUserId);
-        $quantity = $this->quantity($params);
         $ruleName = isset($rule['error']) || !isset($rule['name'])
             ? 'cart price rule ' . $ruleId
             : 'cart price rule "' . $rule['name'] . '" (' . $ruleId . ')';
@@ -123,8 +126,13 @@ class CreateCouponAction implements CautionedActionInterface, ValidatingActionIn
      */
     public function findRefusal(array $params): ?array
     {
-        if ((int)($params['quantity'] ?? self::DEFAULT_QUANTITY) > self::MAX_QUANTITY) {
-            return ['error' => 'The chat generates at most ' . self::MAX_QUANTITY . ' coupon codes at a time. '
+        $quantity = self::quantity($params);
+        if ($quantity === null) {
+            return ['error' => 'The number of coupon codes must be a whole number.'];
+        }
+        if ($quantity > self::MAX_QUANTITY) {
+            return ['error' => 'This call requests ' . $quantity . ' coupon codes. The chat generates at most '
+                . self::MAX_QUANTITY . ' coupon codes at a time. '
                 . 'For more, use Manage Coupon Codes on the cart price rule, which generates them in the '
                 . 'background.'];
         }
@@ -167,7 +175,7 @@ class CreateCouponAction implements CautionedActionInterface, ValidatingActionIn
                 . 'be generated when "Use Auto Generation" is enabled on the rule.'];
         }
 
-        $quantity = $this->quantity($params);
+        $quantity = self::quantity($params);
         $length = (int)($params['length'] ?? self::DEFAULT_LENGTH);
 
         if ($length < 4) {
@@ -210,10 +218,21 @@ class CreateCouponAction implements CautionedActionInterface, ValidatingActionIn
     }
 
     /**
+     * Share the exact quantity with the confirmation check. A missing quantity means one code,
+     * but an unreadable quantity must never turn into one through a cast.
+     *
      * @param array<string, mixed> $params
      */
-    private function quantity(array $params): int
+    public static function quantity(array $params): ?int
     {
-        return max(1, (int)($params['quantity'] ?? self::DEFAULT_QUANTITY));
+        if (!array_key_exists('quantity', $params)) {
+            return self::DEFAULT_QUANTITY;
+        }
+        $value = $params['quantity'];
+        if (!(is_int($value) && $value >= 0) && !(is_string($value) && ctype_digit($value))) {
+            return null;
+        }
+
+        return max(1, (int)$value);
     }
 }

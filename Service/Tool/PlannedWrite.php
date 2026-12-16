@@ -1,0 +1,51 @@
+<?php
+/**
+ * Copyright © Mago Assistant
+ */
+declare(strict_types=1);
+
+namespace MagoAssistant\Mago\Service\Tool;
+
+use Closure;
+
+/**
+ * One snapshot supplies the card, the count, the comparison and the write. The fingerprint
+ * and display details can be persisted. The executable plan never crosses a request boundary.
+ */
+final readonly class PlannedWrite
+{
+    /**
+     * @param list<string> $impacts
+     * @param Closure(): array<string, mixed> $apply
+     */
+    private function __construct(
+        public ?string $fingerprint,
+        public array $impacts,
+        private Closure $apply,
+        public ?string $refusal,
+        public ?int $changeCount
+    ) {
+    }
+
+    /**
+     * @param list<string> $impacts
+     * @param Closure(): array<string, mixed> $apply
+     */
+    public static function ready(string $fingerprint, array $impacts, Closure $apply, ?int $changeCount = null): self
+    {
+        return new self($fingerprint, $impacts, $apply, null, $changeCount);
+    }
+
+    public static function refused(string $reason): self
+    {
+        return new self(null, [], static fn (): array => ['error' => $reason], $reason, null);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function execute(): array
+    {
+        return ($this->apply)();
+    }
+}

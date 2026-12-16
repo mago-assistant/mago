@@ -395,19 +395,20 @@ class Stream extends Action implements HttpPostActionInterface
             $adminUserId
         );
 
+        $pending = $result['pending_confirmation'];
         $messageId = $this->conversationRepository->addMessage(
             $conversationId,
             'assistant',
             (string)($result['content'] ?? ''),
-            $result['tool_calls'] ?? $toolCalls,
-            true
+            $pending ? $result['tool_calls'] : null,
+            $pending
         );
 
         $this->sendHeldConfirm($heldConfirm, $messageId, $conversationId);
         $this->sendSse('done', [
             'message_id' => $messageId,
             'conversation_id' => $conversationId,
-            'pending_confirmation' => true,
+            'pending_confirmation' => $pending,
         ], true);
         return $this->finishResponse();
     }

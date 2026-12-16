@@ -19,6 +19,7 @@ use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
+use MagoAssistant\Mago\Service\Tool\ConfirmationLimits;
 use MagoAssistant\Mago\Service\Tool\ToolCallGate;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 use MagoAssistant\Mago\Test\Unit\Fakes\BuildsStoreLayouts;
@@ -30,6 +31,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeGuidedSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeOptInTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeScopeConfig;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUsageLogger;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
@@ -239,7 +241,8 @@ final class ChatServiceToolConfirmationTest extends TestCase
             new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $this->permissions)),
             new ErrorLogger(new FakeLogger(), new Json()),
-            new CompositePromptContributor()
+            new CompositePromptContributor(),
+            new ConfirmationLimits(new FakeScopeConfig())
         );
     }
 

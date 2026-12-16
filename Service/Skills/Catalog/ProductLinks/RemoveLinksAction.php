@@ -6,23 +6,14 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks;
 
-use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
-use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 /**
  * Removed links can be added again, only their positions are lost, so this asks with the caution
  * card that lists every link it removes rather than the irreversible one.
  */
-class RemoveLinksAction implements CautionedActionInterface, ValidatingActionInterface
+class RemoveLinksAction extends LinkWriteAction
 {
-    public function __construct(
-        private readonly LinkPlanner $planner,
-        private readonly ProductLinkGatewayInterface $gateway,
-        private readonly ChangeLines $changeLines
-    ) {
-    }
-
     public function getName(): string
     {
         return 'remove_links';
@@ -73,34 +64,18 @@ class RemoveLinksAction implements CautionedActionInterface, ValidatingActionInt
         return 'Say how many links were removed from how many products, and name the ones that were not linked.';
     }
 
-    public function findRefusal(array $params): ?array
+    protected function plan(LinkRequest $request): LinkPlan
     {
-        $refusal = $this->planner->planRemovals(LinkRequest::fromParams($params))->refusal();
-
-        return $refusal === null ? null : ['error' => $refusal];
+        return $this->planner->planRemovals($request);
     }
 
-    public function getCautions(array $params, int $adminUserId): array
+    protected function lines(LinkPlan $plan): array
     {
-        $plan = $this->planner->planRemovals(LinkRequest::fromParams($params));
-
-        return $plan->refusal() === null ? $this->changeLines->forRemovals($plan) : [];
+        return $this->changeLines->forRemovals($plan);
     }
 
-    public function execute(array $params, int $adminUserId): array
+    protected function success(LinkChangeSet $changes): array
     {
-        $plan = $this->planner->planRemovals(LinkRequest::fromParams($params));
-        if ($plan->refusal() !== null) {
-            return ['error' => $plan->refusal()];
-        }
-
-        $changes = $plan->changes();
-        try {
-            $this->gateway->apply($changes);
-        } catch (LinkWriteFailedException $exception) {
-            return ['error' => $exception->getMessage()];
-        }
-
         return [
             'success' => true,
             'message' => 'Removed ' . count($changes->deletes) . ' ' . $changes->type->label() . ' links from '

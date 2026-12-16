@@ -20,6 +20,7 @@ use MagoAssistant\Mago\Service\Ai\AiNotConfiguredException;
 use MagoAssistant\Mago\Service\Ai\AnswerWidgets;
 use MagoAssistant\Mago\Service\Ai\ChatService;
 use MagoAssistant\Mago\Service\Ai\Client;
+use MagoAssistant\Mago\Service\Conversation\ConfirmationChanged;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
@@ -29,6 +30,7 @@ use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Skills\PermissionChecker;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
+use MagoAssistant\Mago\Service\Tool\ConfirmationLimits;
 use MagoAssistant\Mago\Service\Tool\ToolCallGate;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 use MagoAssistant\Mago\Service\Usage\UsageLogger;
@@ -43,6 +45,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeCallPreviewTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeIrreversibleAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePromptContributor;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeScopeConfig;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePresentableTool;
@@ -169,7 +172,8 @@ final class ChatServiceTest extends TestCase
             $privacy ?? $this->privacyService(),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $checker)),
             new ErrorLogger($this->errorLog, $json),
-            $promptContributor ?? new CompositePromptContributor()
+            $promptContributor ?? new CompositePromptContributor(),
+            new ConfirmationLimits(new FakeScopeConfig())
         );
     }
 
@@ -425,20 +429,20 @@ final class ChatServiceTest extends TestCase
         $otherBody = ['body' => ['note' => 'Hello', 'status' => 'closed']] + $shown[0];
         $call = ['name' => 'notes', 'input' => ['note' => 'Hello']];
 
-        $results = $service->executeConfirmedTools([
-            ['id' => 'same'] + $call + ['calls' => $shown],
-            ['id' => 'other_body'] + $call + ['calls' => [$otherBody]],
-            ['id' => 'other_route'] + $call + ['calls' => [['path' => '/V1/notes/5'] + $shown[0]]],
-            ['id' => 'extra_call'] + $call + ['calls' => [$shown[0], $shown[0]]],
-        ], self::ADMIN_ID);
-
-        self::assertSame(['success' => true], $results['same']);
-        foreach (['other_body', 'other_route', 'extra_call'] as $id) {
-            self::assertStringContainsString(
-                'What this action sends has changed since it was shown',
-                (string)($results[$id]['error'] ?? ''),
-                $id
-            );
+        $same = ['id' => 'same'] + $call + ['calls' => $shown];
+        self::assertSame(['success' => true], $service->executeConfirmedTools([$same], self::ADMIN_ID)['same']);
+        foreach ([[$otherBody], [['path' => '/V1/notes/5'] + $shown[0]], [$shown[0], $shown[0]]] as $changed) {
+            try {
+                $service->executeConfirmedTools([
+                    $same, ['id' => 'changed'] + $call + ['calls' => $changed],
+                ], self::ADMIN_ID, static function (): void {
+                    self::fail('A sibling started before all previews were checked.');
+                });
+                self::fail('A changed outgoing request was accepted.');
+            } catch (ConfirmationChanged $change) {
+                self::assertStringContainsString('What this action sends has changed', $change->getMessage());
+                self::assertSame($shown, $change->tools[1]['calls']);
+            }
         }
     }
 
@@ -527,6 +531,23 @@ final class ChatServiceTest extends TestCase
 
         self::assertSame('update_page', $results['call_1']['executed']);
         self::assertSame('update_page', $results['call_2']['executed']);
+    }
+
+    #[Test]
+    public function anUnknownOrDeniedCallBundledWithTheWriteIsAnsweredWithoutBlockingIt(): void
+    {
+        $this->grants = ['cms_data' => 'write'];
+        $this->chatService = $this->buildChatService();
+
+        $results = $this->chatService->executeConfirmedTools([
+            ['id' => 'call_1', 'name' => 'cms_data', 'input' => ['action' => 'update_page']],
+            ['id' => 'call_2', 'name' => 'no_such_tool', 'input' => ['action' => 'list']],
+            ['id' => 'call_3', 'name' => 'customer_data', 'input' => ['action' => 'list']],
+        ], self::ADMIN_ID);
+
+        self::assertSame('update_page', $results['call_1']['executed']);
+        self::assertStringContainsString('no_such_tool', (string)($results['call_2']['error'] ?? ''));
+        self::assertStringContainsString('customer_data', (string)($results['call_3']['error'] ?? ''));
     }
 
     #[Test]
@@ -1165,7 +1186,8 @@ final class ChatServiceTest extends TestCase
             $this->privacyService(),
             new ToolCallGate($toolRegistry, new ToolAccess(new FakeAuthorization(), new FakePermissionChecker())),
             new ErrorLogger(new FakeLogger(), new Json()),
-            new CompositePromptContributor()
+            new CompositePromptContributor(),
+            new ConfirmationLimits(new FakeScopeConfig())
         );
     }
 
@@ -1502,7 +1524,8 @@ final class ChatServiceTest extends TestCase
             $privacy ?? $this->privacyService(),
             new ToolCallGate($toolRegistry, new ToolAccess(new FakeAuthorization(), new FakePermissionChecker())),
             new ErrorLogger(new FakeLogger(), new Json()),
-            new CompositePromptContributor()
+            new CompositePromptContributor(),
+            new ConfirmationLimits(new FakeScopeConfig())
         );
     }
 

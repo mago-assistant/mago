@@ -17,6 +17,7 @@ use MagoAssistant\Mago\Api\ChatServiceInterface;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
+use MagoAssistant\Mago\Service\Conversation\ConfirmationChanged;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\NavigationNoteInjector;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
@@ -111,18 +112,33 @@ class Confirm extends Action implements HttpPostActionInterface
             // the live card prints; keeping it means a reloaded card does not disagree with what
             // the admin just watched happen.
             $durations = [];
-            $results = $this->chatService->executeConfirmedTools(
-                $toolCalls,
-                $adminUserId,
-                function (string $type, array $data) use (&$durations) {
-                    if ($type === 'tool_status' && isset($data['duration_ms'], $data['name'])) {
-                        $durations[(string)$data['name']] = (int)$data['duration_ms'];
-                    }
-                    $this->sendSse($type, $data);
-                },
-                $selectedIds,
-                $conversationId
-            );
+            try {
+                $results = $this->chatService->executeConfirmedTools(
+                    $toolCalls,
+                    $adminUserId,
+                    function (string $type, array $data) use (&$durations) {
+                        if ($type === 'tool_status' && isset($data['duration_ms'], $data['name'])) {
+                            $durations[(string)$data['name']] = (int)$data['duration_ms'];
+                        }
+                        $this->sendSse($type, $data);
+                    },
+                    $selectedIds,
+                    $conversationId
+                );
+            } catch (ConfirmationChanged $change) {
+                $reply = $this->confirmationClaim->retireChanged($confirmRequest, $adminUserId, $message, $change);
+                $this->sendSse('text', ['text' => $change->getMessage()]);
+                if ($change->tools !== []) {
+                    $this->sendHeldConfirm(['tools' => $change->tools], $reply['message_id'], $conversationId);
+                }
+                $this->sendSse('done', [
+                    'message_id' => $reply['message_id'],
+                    'conversation_id' => $conversationId,
+                    'pending_confirmation' => $change->tools !== [],
+                    'superseded' => true,
+                ], true);
+                return $this->finishResponse();
+            }
 
             $toolCalls = $this->withResultStatus($toolCalls, $results, $durations);
             $this->conversationRepository->resolveConfirmation($messageId, true, $adminUserId, $toolCalls);
