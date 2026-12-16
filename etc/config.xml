@@ -19,6 +19,10 @@
                 <accent_color>#F26322</accent_color>
                 <text_color>#FFFFFF</text_color>
             </chat>
+            <inline>
+                <enabled>1</enabled>
+                <ai_service></ai_service>
+            </inline>
             <voice>
                 <enabled>0</enabled>
             </voice>

@@ -18,6 +18,7 @@ $todayStats = $stats['today'];
 $todayCacheShare = $block->formatCacheShare($todayStats);
 $userStats = $block->getUserStats();
 $skillStats = $block->getSkillStats();
+$sourceStats = $block->getSourceStats();
 $dailyTrend = $block->getDailyTrend();
 $currentPeriod = $block->getPeriod();
 $dashboardUrl = $block->getUrl('mago/statistics/index');
@@ -227,6 +228,36 @@ $dashboardUrl = $block->getUrl('mago/statistics/index');
                 </table>
             <?php else: ?>
                 <div class="mago-empty"><?= $escaper->escapeHtml(__('No user data for this period.')) ?></div>
+            <?php endif; ?>
+        </div>
+
+        <div class="mago-section">
+            <h3><?= $escaper->escapeHtml(__('Chat and Field Assist')) ?></h3>
+            <?php if (!empty($sourceStats)): ?>
+                <table class="mago-table" data-role="mago-source-stats">
+                    <thead>
+                    <tr>
+                        <th><?= $escaper->escapeHtml(__('Started From')) ?></th>
+                        <th class="mago-right"><?= $escaper->escapeHtml(__('Conversations')) ?></th>
+                        <th class="mago-right"><?= $escaper->escapeHtml(__('Requests')) ?></th>
+                        <th class="mago-right"><?= $escaper->escapeHtml(__('Tokens')) ?></th>
+                        <th class="mago-right"><?= $escaper->escapeHtml(__('Est. Cost')) ?></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($sourceStats as $source): ?>
+                        <tr>
+                            <td><?= $escaper->escapeHtml($block->getSourceLabel($source['source'])) ?></td>
+                            <td class="mago-right"><?= (int)$source['conversation_count'] ?></td>
+                            <td class="mago-right"><?= (int)$source['request_count'] ?></td>
+                            <td class="mago-right"><?= $escaper->escapeHtml($block->formatTokens($source['total_tokens'])) ?></td>
+                            <td class="mago-right"><?= $escaper->escapeHtml($block->formatCost($source['estimated_cost'])) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php else: ?>
+                <div class="mago-empty"><?= $escaper->escapeHtml(__('No usage data for this period.')) ?></div>
             <?php endif; ?>
         </div>
 

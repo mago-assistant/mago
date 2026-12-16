@@ -128,21 +128,41 @@ define(['uiRegistry'], function (registry) {
     }
 
     /**
+     * A plain optgroup (a label around options) only groups; a tree node (the category picker's)
+     * is an option itself as well, so it is kept, and its children are labelled with its path
+     * ("Men / Jackets"): a category name alone is often not unique.
+     *
      * @param {Array} options
+     * @param {String} [parentPath]
      * @returns {Array}
      */
-    function flattenOptions(options) {
+    function flattenOptions(options, parentPath) {
         var flat = [];
 
         (options || []).forEach(function (option) {
-            if (option && Array.isArray(option.optgroup)) {
-                flat = flat.concat(flattenOptions(option.optgroup));
+            var label;
+
+            if (!option) {
+                return;
+            }
+
+            label = parentPath ? parentPath + ' / ' + option.label : option.label;
+
+            if (Array.isArray(option.optgroup)) {
+                if (typeof option.value !== 'undefined') {
+                    flat.push({value: option.value, label: label});
+                    flat = flat.concat(flattenOptions(option.optgroup, label));
+
+                    return;
+                }
+
+                flat = flat.concat(flattenOptions(option.optgroup, parentPath));
 
                 return;
             }
 
-            if (option && typeof option.value !== 'undefined') {
-                flat.push({value: option.value, label: option.label});
+            if (typeof option.value !== 'undefined') {
+                flat.push({value: option.value, label: label});
             }
         });
 
@@ -886,6 +906,70 @@ define(['uiRegistry'], function (registry) {
     }
 
     /**
+     * A date field (Magento_Ui/js/form/element/date) shows shiftedValue, its value in the admin's
+     * date format, through an attr binding on the input's value attribute; its datepicker binding
+     * reads the value only once, asynchronously, so it never sees a later change. Once the calendar
+     * widget has touched the input, a browser no longer shows changes to that attribute, so a date
+     * staged on a rendered field held the right value while its box stayed empty. Writing the shown
+     * value into the input itself is what a user's own pick from the calendar does too.
+     *
+     * @param {Object} component
+     */
+    function syncDateInput(component) {
+        var input;
+
+        if (!isDateField(component) || !component.uid) {
+            return;
+        }
+
+        input = document.getElementById(component.uid);
+        if (input && input.value !== component.shiftedValue()) {
+            input.value = component.shiftedValue() || '';
+        }
+    }
+
+    /**
+     * @param {Object} component
+     * @returns {Boolean}
+     */
+    function isDateField(component) {
+        return typeof component.shiftedValue === 'function' && typeof component.outputDateFormat === 'string';
+    }
+
+    /**
+     * A date the component could not read ends up as an empty or "Invalid date" shown value. It is
+     * reported as not set, rather than as staged, so nobody saves a form believing it holds a date.
+     *
+     * @param {Object} component
+     * @param {*} value
+     * @returns {Boolean}
+     */
+    function isUnreadableDate(component, value) {
+        var shown;
+
+        if (!isDateField(component) || value === '' || value === null) {
+            return false;
+        }
+
+        shown = component.shiftedValue();
+
+        return !shown || shown === 'Invalid date';
+    }
+
+    /**
+     * Field assist's Undo: a store view field that followed the default value before a proposal was
+     * used goes back to following it, rather than keeping a copy of the default as its own value.
+     *
+     * @param {Object} component
+     * @param {Object} change
+     */
+    function restoreUseDefaultIfRequested(component, change) {
+        if (change.restore_use_default && hasUseDefaultToggle(component)) {
+            component.isUseDefault(true);
+        }
+    }
+
+    /**
      * A Page Builder field (Magento_PageBuilder/js/form/element/wysiwyg) renders its stage once, from
      * the value it had when the stage was created, and only writes back to the value observable
      * from the stage; setting the observable alone changes what gets saved but not what the
@@ -951,9 +1035,18 @@ define(['uiRegistry'], function (registry) {
 
         clearUseDefaultIfRequested(component, change);
         component.value(value);
-        provider.set(component.dataScope, value);
+        /* The component's own value, not the one handed in: a date field converts YYYY-MM-DD to the
+           admin's format as it takes it, and Save reads the provider in that format. Handing the
+           provider the ISO date made Save read 2026-12-16 as month 2026, a date in 2184. */
+        provider.set(component.dataScope, component.value());
         syncWysiwygBuffer(component, value);
         syncPageBuilderStage(component, value);
+        restoreUseDefaultIfRequested(component, change);
+
+        if (isUnreadableDate(component, value)) {
+            return unwritableChangeResult(change);
+        }
+        syncDateInput(component);
 
         return {ok: true, path: change.path, label: change.label || change.path, component: component};
     }
@@ -1060,7 +1153,7 @@ define(['uiRegistry'], function (registry) {
      *
      * @param {Array} appliedComponents
      */
-    function revealAppliedFields(appliedComponents) {
+    function revealAppliedFields(appliedComponents, shouldFocus) {
         var maxAttempts = 20;
         var attempt = 0;
 
@@ -1079,7 +1172,9 @@ define(['uiRegistry'], function (registry) {
             }
 
             appliedComponents.forEach(highlightField);
-            focusField(appliedComponents[0]);
+            if (shouldFocus) {
+                focusField(appliedComponents[0]);
+            }
         }
 
         setTimeout(attemptReveal, 0);
@@ -1127,8 +1222,9 @@ define(['uiRegistry'], function (registry) {
     /**
      * @param {Array} results
      * @param {Function} callback invoked with {applied: Array, failed: Array}
+     * @param {Boolean} [shouldFocus] false leaves the focus where it is (field assist keeps it on Undo)
      */
-    function reportChangeResults(results, callback) {
+    function reportChangeResults(results, callback, shouldFocus) {
         var applied = [];
         var failed = [];
         var appliedComponents = [];
@@ -1143,7 +1239,7 @@ define(['uiRegistry'], function (registry) {
         });
 
         if (appliedComponents.length) {
-            revealAppliedFields(appliedComponents);
+            revealAppliedFields(appliedComponents, shouldFocus !== false);
         }
 
         callback({applied: applied, failed: failed});
@@ -1205,7 +1301,7 @@ define(['uiRegistry'], function (registry) {
                     remaining--;
 
                     if (remaining === 0) {
-                        reportChangeResults(results, callback);
+                        reportChangeResults(results, callback, directive.focus);
                     }
                 });
             });
@@ -1324,12 +1420,191 @@ define(['uiRegistry'], function (registry) {
         }, SETTLE_POLL_INTERVAL_MS);
     }
 
+    /**
+     * A rich text field (TinyMCE or Page Builder) holds HTML and keeps its own editor state next to
+     * the value, so field assist leaves it out for now; the chat can still write it.
+     *
+     * @param {Object} component
+     * @returns {Boolean}
+     */
+    function isRichTextField(component) {
+        return !!component.wysiwygId
+            || component.formElement === 'wysiwyg'
+            || typeof component.initPageBuilder === 'function';
+    }
+
+    /**
+     * Whether field assist may offer itself on a field: a visible, enabled, non-secret field of the
+     * open form, on a form that is not denied, and not write-blocked. Exactly the fields snapshot()
+     * describes with a value, minus the ones nothing may be staged into, so the icon never appears
+     * where the assistant would have to refuse.
+     *
+     * @param {Object} component
+     * @returns {Boolean}
+     */
+    function isAssistableField(component) {
+        var formComponent = findFormComponent();
+
+        return !!formComponent
+            && isFieldComponent(component)
+            && typeof component.name === 'string'
+            && component.name.indexOf(formComponent.namespace + '.') === 0
+            && !isDeniedForm(formComponent.namespace)
+            && !isHiddenField(component)
+            && !isSecretField(component)
+            && !isRichTextField(component)
+            && !(typeof component.disabled === 'function' && component.disabled() && !usesDefaultValue(component))
+            && !isBlockedField(formComponent.namespace, component.dataScope);
+    }
+
+    /**
+     * @param {Object} component
+     * @returns {String} text, textarea, select, multiselect or boolean
+     */
+    function fieldKind(component) {
+        if (isMultiValueField(component)) {
+            return 'multiselect';
+        }
+
+        if (component.formElement === 'checkbox' || typeof component.valueMap === 'object' && component.valueMap) {
+            return 'boolean';
+        }
+
+        var options = readOptions(component);
+
+        if (options && options.length) {
+            return 'select';
+        }
+
+        return component.formElement === 'textarea' ? 'textarea' : 'text';
+    }
+
+    /**
+     * Magento's own validation rules of a field ({"max_text_length": 255, "required-entry": true}),
+     * reduced to scalar parameters: a rule whose parameter is a function or an object says nothing
+     * the assistant can act on.
+     *
+     * @param {Object} component
+     * @returns {Object}
+     */
+    function validationRules(component) {
+        var rules = {};
+        var validation = component.validation || {};
+
+        Object.keys(validation).forEach(function (rule) {
+            var parameter = validation[rule];
+
+            if (['string', 'number', 'boolean'].indexOf(typeof parameter) !== -1 && parameter !== false) {
+                rules[rule] = parameter;
+            }
+        });
+
+        return withKnownLimits(withNoticeLimits(rules, noticeOf(component)), component.index);
+    }
+
+    /**
+     * @param {Object} component
+     * @returns {String} the field's note, which is a Knockout observable on most form fields
+     */
+    function noticeOf(component) {
+        var notice = typeof component.notice === 'function' ? component.notice() : component.notice;
+
+        return typeof notice === 'string' ? notice : '';
+    }
+
+    /* Magento's own limits for fields that only state them in an English note, so an admin in
+       another language gets them too */
+    var KNOWN_LIMITS = {
+        meta_description: {max_text_length: 255, recommended_length: '150-160'}
+    };
+
+    /**
+     * @param {Object} rules
+     * @param {String} index
+     * @returns {Object}
+     */
+    function withKnownLimits(rules, index) {
+        var known = KNOWN_LIMITS[index] || {};
+
+        Object.keys(known).forEach(function (rule) {
+            if (!rules[rule]) {
+                rules[rule] = known[rule];
+            }
+        });
+
+        return rules;
+    }
+
+    var NOTICE_MAX_LENGTH = /maximum\s+(\d+)\s+char/i;
+    var NOTICE_RECOMMENDED_RANGE = /between\s+(\d+)\s*(?:-|and|to)\s*(\d+)\s+char/i;
+
+    /**
+     * Some limits are only written in the field's note, not set as a rule: the product meta
+     * description says "Maximum 255 chars. Meta Description should optimally be between 150-160
+     * characters". Read as rules, the preview and the model can respect them.
+     *
+     * @param {Object} rules
+     * @param {String} notice
+     * @returns {Object}
+     */
+    function withNoticeLimits(rules, notice) {
+        var max = notice.match(NOTICE_MAX_LENGTH);
+        var range = notice.match(NOTICE_RECOMMENDED_RANGE);
+
+        if (max && !rules.max_text_length) {
+            rules.max_text_length = parseInt(max[1], 10);
+        }
+        if (range) {
+            rules.recommended_length = range[1] + '-' + range[2];
+        }
+
+        return rules;
+    }
+
+    /**
+     * What field assist sends about the field it is asked about: its path, its full value (the
+     * snapshot cuts values at its own cap) and its validation rules.
+     *
+     * @param {Object} component
+     * @param {Number} valueCap
+     * @returns {{path: String, label: String, kind: String, value: *, validation: Object, options: Array|null}}
+     */
+    function describeField(component, valueCap) {
+        var value = component.value();
+
+        return {
+            path: component.dataScope,
+            label: typeof component.label === 'function' ? component.label() : (component.label || ''),
+            kind: fieldKind(component),
+            value: typeof value === 'string' && valueCap ? value.substring(0, valueCap) : value,
+            validation: validationRules(component),
+            options: readOptions(component)
+        };
+    }
+
+    /**
+     * The field component of the open form at a path, or null
+     *
+     * @param {String} path
+     * @returns {Object|null}
+     */
+    function fieldAt(path) {
+        var formComponent = findFormComponent();
+
+        return formComponent ? findFieldByPath(formComponent.namespace, path) : null;
+    }
+
     var bridge = {
         snapshot: snapshot,
         apply: apply,
         whenFormReady: whenFormReady,
         whenFieldsSettled: whenFieldsSettled,
-        hasUnsavedChanges: hasUnsavedChanges
+        hasUnsavedChanges: hasUnsavedChanges,
+        isAssistableField: isAssistableField,
+        describeField: describeField,
+        fieldAt: fieldAt,
+        usesDefaultValue: usesDefaultValue,
+        formIdentity: resolveFormIdentity
     };
 
     /**

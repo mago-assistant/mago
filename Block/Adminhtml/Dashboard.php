@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Block\Adminhtml;
 use Magento\Backend\Block\Template;
 use Magento\Backend\Block\Template\Context;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
+use MagoAssistant\Mago\Model\Config\Source\ConversationSourceOptions;
 use MagoAssistant\Mago\Service\Usage\CacheShare;
 use MagoAssistant\Mago\Service\Usage\UsageStats;
 
@@ -21,6 +22,7 @@ class Dashboard extends Template
         private readonly UsageStats $usageStats,
         private readonly ConfigRepository $configRepository,
         private readonly CacheShare $cacheShare,
+        private readonly ConversationSourceOptions $conversationSourceOptions,
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -53,6 +55,21 @@ class Dashboard extends Template
     public function getSkillStats(): array
     {
         return $this->usageStats->getSkillBreakdown($this->getPeriod());
+    }
+
+    /**
+     * @return list<array{source: string, request_count: int, conversation_count: int, total_tokens: int, estimated_cost: float}>
+     */
+    public function getSourceStats(): array
+    {
+        return $this->usageStats->getSourceBreakdown($this->getPeriod());
+    }
+
+    public function getSourceLabel(string $source): string
+    {
+        $labels = array_column($this->conversationSourceOptions->toOptionArray(), 'label', 'value');
+
+        return $labels[$source] ?? $source;
     }
 
     public function getDailyTrend(): array

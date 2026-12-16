@@ -75,6 +75,15 @@
                 <filter>text</filter>
             </settings>
         </column>
+        <column name="source" component="Magento_Ui/js/grid/columns/select" sortOrder="35">
+            <settings>
+                <label translate="true">Started From</label>
+                <options class="MagoAssistant\Mago\Model\Config\Source\ConversationSourceOptions"/>
+                <filter>select</filter>
+                <dataType>select</dataType>
+                <sortable>true</sortable>
+            </settings>
+        </column>
         <column name="message_count" sortOrder="40">
             <settings>
                 <label translate="true">Messages</label>

@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Usage;
 
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Sql\Expression;
+use MagoAssistant\Mago\Model\Conversation\ConversationSource;
 
 class UsageStats
 {
@@ -139,6 +140,50 @@ class UsageStats
         }
 
         return $skills;
+    }
+
+    /**
+     * Requests, tokens and cost per place a conversation started: the chat panel or field assist.
+     * A usage row without a conversation (a REST call) counts as chat.
+     *
+     * @return list<array{source: string, request_count: int, conversation_count: int, total_tokens: int, estimated_cost: float}>
+     */
+    public function getSourceBreakdown(string $period): array
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $source = new Expression(sprintf("COALESCE(c.source, '%s')", ConversationSource::CHAT));
+        $select = $connection->select()
+            ->from(['u' => $this->resourceConnection->getTableName('mago_usage_log')], [
+                'source' => $source,
+                'request_count' => new Expression('COUNT(*)'),
+                'conversation_count' => new Expression('COUNT(DISTINCT u.conversation_id)'),
+                'total_tokens' => new Expression('SUM(u.total_tokens)'),
+                'total_input' => new Expression('SUM(u.input_tokens)'),
+                'total_output' => new Expression('SUM(u.output_tokens)'),
+            ])
+            ->joinLeft(
+                ['c' => $this->resourceConnection->getTableName('mago_conversation')],
+                'c.entity_id = u.conversation_id',
+                []
+            )
+            ->group($source)
+            ->order('request_count DESC');
+
+        $from = $this->getFromDate($period);
+        if ($from) {
+            $select->where('u.created_at >= ?', $from);
+        }
+
+        return array_map(
+            fn (array $row): array => [
+                'source' => (string)$row['source'],
+                'request_count' => (int)$row['request_count'],
+                'conversation_count' => (int)$row['conversation_count'],
+                'total_tokens' => (int)$row['total_tokens'],
+                'estimated_cost' => $this->estimateCost((int)$row['total_input'], (int)$row['total_output']),
+            ],
+            $connection->fetchAll($select)
+        );
     }
 
     public function getDailyTrend(int $days = 30): array
