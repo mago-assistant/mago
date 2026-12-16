@@ -29,6 +29,14 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
      * After the confirmation the AI no longer sees its own preview, and the job may already be
      * changing the products; without this it previews again and reports a change as a mistake
      */
+    /**
+     * Kept in the stored result, not in the instructions: those reach the AI only in the turn the
+     * tool runs, and the admin asks how to undo a job turns later
+     */
+    private const UNDO_HINT = 'A finished job can be undone: "Undo These Changes" on the job page makes a new job that puts '
+        . 'back the values from before, and it waits for the admin\'s approval. Point the admin there when they ask how '
+        . 'to undo it; do not propose a reverse change by hand.';
+
     private const APPROVED_NOTE = 'The admin saw the preview on the confirmation card and approved exactly the lines in '
         . 'approved_by_admin. Describe the change from those lines. The job runs in the background and may already '
         . 'have changed products, so do not run preview_update again and do not say a preview was skipped.';
@@ -89,6 +97,7 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
             'message' => [PiiClass::PUBLIC],
             'approved_by_admin' => [PiiClass::PUBLIC],
             'note' => [PiiClass::PUBLIC],
+            'undo' => [PiiClass::PUBLIC],
         ];
     }
 
@@ -158,6 +167,7 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
             ),
             'approved_by_admin' => $approved,
             'note' => self::APPROVED_NOTE,
+            'undo' => self::UNDO_HINT,
         ];
     }
 

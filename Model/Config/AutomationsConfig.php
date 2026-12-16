@@ -17,10 +17,12 @@ class AutomationsConfig
     public const XML_PATH_ENABLED = 'mago/automations/enabled';
     public const XML_PATH_MAX_CHANGES_PER_RUN = 'mago/automations/max_changes_per_run';
     public const XML_PATH_EMAIL_IDENTITY = 'mago/automations/email_identity';
+    public const XML_PATH_KEEP_RUNS_DAYS = 'mago/automations/keep_runs_days';
 
     private const XML_PATH_ASSISTANT_ENABLED = 'mago/general/enabled';
     private const DEFAULT_MAX_CHANGES_PER_RUN = 50;
     private const DEFAULT_EMAIL_IDENTITY = 'general';
+    private const DEFAULT_KEEP_RUNS_DAYS = 90;
 
     public function __construct(
         private readonly ScopeConfigInterface $scopeConfig
@@ -39,6 +41,14 @@ class AutomationsConfig
     public function maxChangesPerRun(): int
     {
         return ConfigNumber::positive($this->scopeConfig->getValue(self::XML_PATH_MAX_CHANGES_PER_RUN), self::DEFAULT_MAX_CHANGES_PER_RUN);
+    }
+
+    /**
+     * The run history is removed this long after a run; 0 keeps it
+     */
+    public function keepRunsDays(): int
+    {
+        return ConfigNumber::zeroMeansOff($this->scopeConfig->getValue(self::XML_PATH_KEEP_RUNS_DAYS), self::DEFAULT_KEEP_RUNS_DAYS);
     }
 
     public function emailIdentity(): string

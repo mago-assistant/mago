@@ -41,6 +41,10 @@
                 <enabled>0</enabled>
                 <max_items_per_job>100</max_items_per_job>
                 <max_items_without_ai>1000</max_items_without_ai>
+                <remind_after_hours>24</remind_after_hours>
+                <proposal_expiry_days>14</proposal_expiry_days>
+                <keep_jobs_days>90</keep_jobs_days>
+                <keep_change_log_days>365</keep_change_log_days>
                 <time_budget_seconds>20</time_budget_seconds>
                 <ai_token_budget>300000</ai_token_budget>
             </jobs>
@@ -48,6 +52,7 @@
                 <enabled>0</enabled>
                 <max_changes_per_run>50</max_changes_per_run>
                 <email_identity>general</email_identity>
+                <keep_runs_days>90</keep_runs_days>
             </automations>
             <docs>
                 <enabled>0</enabled>
