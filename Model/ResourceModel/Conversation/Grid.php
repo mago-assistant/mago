@@ -17,7 +17,7 @@ use Magento\Framework\View\Element\UiComponent\DataProvider\SearchResult;
  */
 class Grid extends SearchResult implements SearchResultInterface
 {
-    private const GRID_COLUMNS = ['entity_id', 'admin_user_id', 'title', 'created_at', 'updated_at'];
+    private const GRID_COLUMNS = ['entity_id', 'admin_user_id', 'title', 'source', 'created_at', 'updated_at'];
 
     private const INPUT_TOKEN_PRICE_PER_MILLION = 3.0;
     private const OUTPUT_TOKEN_PRICE_PER_MILLION = 15.0;

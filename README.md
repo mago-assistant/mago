@@ -102,6 +102,9 @@ See [docs/skills-examples.md](docs/skills-examples.md) for more example prompts 
 - **ACL-based permissions** — read/write access controlled per admin role
 - **Write confirmation** — every write asks first; irreversible actions (cancel, refund, delete) show their impact and need an explicit acknowledgement, several writes in one turn become a tick list
 - **Answer widgets** — stat cards, charts, tables and record lists in the answer where the data allows it (see [docs/ui-components.md](docs/ui-components.md))
+- **Field assist** — click a form field, click the Mago icon next to its label (or press Ctrl/Cmd+I)
+  and ask: "add 15%", "write a meta description". The proposal shows next to the field and only
+  lands in it when you click "Use this value"; see [docs/field-assist.md](docs/field-assist.md)
 - **Form access** — reads and stages field changes on the admin form open in the browser
   (including unsaved edits), but never saves: changes are only staged into the form's own fields,
   same as typing them in, and the administrator's own Save click is what persists anything
@@ -182,6 +185,21 @@ chat: the **Button** in the admin header, the **Chat Bar** (an "Ask Mago" field 
 centre of every admin page; what you type there opens the panel and is sent from it), or
 **Button and Chat Bar** (the default). The chat bar hides while the panel is open.
 
+### Field assist (on by default)
+
+`Stores > Configuration > Mago Assistant > Field Assist` puts the Mago icon next to the label of the
+form field you are on. Ask for a value and the assistant shows a preview next to the field: old and
+new value, the option labels of a select, a word diff for a textarea. **Use this value** puts it in the field,
+**Undo** takes it back, and nothing is saved until you click Save on the page. Ask a question about
+the field and you get a short answer instead. It never invents facts such as a weight or an EAN: it
+says it cannot know them.
+
+Customer, order and admin user forms, hidden and secret fields never get the icon. **AI Service**
+lets field assist run on a faster, cheaper model than the chat; *Same as chat* is the default.
+Conversations started there show **Started From: Field assist** in the Conversations grid, and
+Statistics splits requests and cost between the chat and field assist. Details in
+[docs/field-assist.md](docs/field-assist.md).
+
 ### Voice input (off by default)
 
 `Stores > Configuration > Mago Assistant > Voice Input > Enabled` adds a microphone button next to
@@ -211,6 +229,7 @@ only appears in browsers with built-in speech recognition, such as Chrome, Edge 
 | Inventory | `stock_level` (without MSI), `stock_level_msi` (with MSI) | Read |
 | Documentation | `docs_search` | Read |
 | Form Access | `page_form` | Read / Stage (never saves) |
+| Field Assist | `field_assist` (only inside field assist) | Propose (applied by the admin, never saves) |
 
 Lists that can run longer than the answer shows (low stock, product search, top products, top
 refunded and dead stock) get a download row with **CSV** and **Excel** links, right under the

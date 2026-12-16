@@ -28,6 +28,7 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use MagoAssistant\Mago\Service\Http\EventStreamHeaders;
+use MagoAssistant\Mago\Service\Inline\InlineTurnStarter;
 use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 
@@ -60,7 +61,8 @@ class Stream extends Action implements HttpPostActionInterface
         private readonly ConversationPolicyInterface $conversationPolicy,
         private readonly ProposalSuperseder $proposalSuperseder,
         private readonly PromptRequestContext $promptRequestContext,
-        private readonly ImageAttachmentValidator $imageAttachmentValidator
+        private readonly ImageAttachmentValidator $imageAttachmentValidator,
+        private readonly InlineTurnStarter $inlineTurnStarter
     ) {
         parent::__construct($context);
     }
@@ -101,6 +103,14 @@ class Stream extends Action implements HttpPostActionInterface
             $this->pageContextHolder->set($pageContext, $this->pageContextNormalizer->isDenied($rawPageContext));
             // What the host sent under requestContext, for the prompt contributors that ask for it
             $this->promptRequestContext->set($postData['context'] ?? null);
+            // A field assist request names the field it is about; one the assistant may not work on
+            // is refused before anything is stored
+            $inlineRefusal = $this->inlineTurnStarter->start($postData, $pageContext);
+            if ($inlineRefusal !== null) {
+                $this->sendSse('error', ['error' => $inlineRefusal]);
+                $this->sendSse('done', []);
+                return $this->finishResponse();
+            }
 
             // Debug-gated AND masked: the raw typed message is exactly what decision 1 keeps out of
             // persistence, and this log has no conversation to tokenise into, so values are masked
@@ -130,8 +140,9 @@ class Stream extends Action implements HttpPostActionInterface
             $adminUserId = (int)$user->getId();
             $adminName = $user->getFirstName() ?: $user->getUserName();
 
-            // Slash commands run against Magento directly and need no AI provider
-            if ($this->commandRunner->isCommand($message)) {
+            // Slash commands run against Magento directly and need no AI provider. Field assist has no
+            // confirmation card to show a command's write on, so there a slash is just text.
+            if (!$this->inlineTurnStarter->isActive() && $this->commandRunner->isCommand($message)) {
                 return $this->runCommand($message, $conversationId, $adminUserId, $adminName);
             }
 
@@ -154,6 +165,7 @@ class Stream extends Action implements HttpPostActionInterface
             $this->privacyService->beginConversation($conversationId);
             $message = $message !== '' ? $this->privacyService->scrubText($message) : '';
             if ($isNewConversation) {
+                $this->inlineTurnStarter->tagNewConversation($conversationId);
                 $titleSource = $message !== ''
                     ? $message
                     : ('Image: ' . ($attachments[0]['name'] ?? 'attachment'));
@@ -448,6 +460,12 @@ class Stream extends Action implements HttpPostActionInterface
 
         if (isset($postData['attachments'])) {
             $postData['attachments'] = $this->imageAttachmentValidator->summarize($postData['attachments']);
+        }
+
+        // The focused field's full value can be a whole description; only which field it was is logged
+        if (isset($postData[InlineTurnStarter::REQUEST_KEY])) {
+            $inline = $postData[InlineTurnStarter::REQUEST_KEY];
+            $postData[InlineTurnStarter::REQUEST_KEY] = ['path' => is_array($inline) ? ($inline['path'] ?? null) : null];
         }
 
         if (!isset($postData['page_context'])) {

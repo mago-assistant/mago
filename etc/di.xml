@@ -41,7 +41,10 @@
     <preference for="MagoAssistant\Mago\Api\Ai\PromptContributorInterface" type="MagoAssistant\Mago\Model\Ai\CompositePromptContributor"/>
     <type name="MagoAssistant\Mago\Model\Ai\CompositePromptContributor">
         <arguments>
-            <argument name="contributors" xsi:type="array"/>
+            <argument name="contributors" xsi:type="array">
+                <!-- Adds nothing outside a field assist turn -->
+                <item name="mago_inline_assist" xsi:type="object">MagoAssistant\Mago\Model\Ai\InlinePromptContribution</item>
+            </argument>
         </arguments>
     </type>
 
@@ -446,7 +449,9 @@
             <argument name="blockedFormFields" xsi:type="object">MagoAssistant\Mago\Service\Form\BlockedFormFields\Proxy</argument>
             <argument name="exampleQuestions" xsi:type="object">MagoAssistant\Mago\Service\Welcome\ExampleQuestions\Proxy</argument>
             <!-- Other modules add MagoAssistant\Mago\Api\PanelConfigProviderInterface items here -->
-            <argument name="panelConfigProviders" xsi:type="array"/>
+            <argument name="panelConfigProviders" xsi:type="array">
+                <item name="mago_inline_assist" xsi:type="object">MagoAssistant\Mago\Model\Inline\PanelConfig</item>
+            </argument>
         </arguments>
     </type>
 
@@ -544,6 +549,51 @@
                 <item name="write_fields" xsi:type="object">MagoAssistant\Mago\Service\Skills\Form\PageForm\WriteFieldsAction</item>
             </argument>
         </arguments>
+    </type>
+
+    <!-- Field assist: the proposal tool. Not in the ToolRegistry list on purpose: only a field assist
+         turn offers it (Plugin\Inline\RestrictToolsDuringInlineTurn) -->
+    <type name="MagoAssistant\Mago\Service\Skills\Form\FieldAssist">
+        <arguments>
+            <argument name="actions" xsi:type="array">
+                <item name="propose_values" xsi:type="object">MagoAssistant\Mago\Service\Skills\Form\FieldAssist\ProposeValuesAction</item>
+            </argument>
+        </arguments>
+    </type>
+    <!-- The read tools a field assist turn may use, cut down to their read actions. Add a tool name
+         here to offer it in field assist too. -->
+    <type name="MagoAssistant\Mago\Service\Inline\InlineToolSet">
+        <arguments>
+            <argument name="fieldAssist" xsi:type="object">MagoAssistant\Mago\Service\Skills\Form\FieldAssist\Proxy</argument>
+            <argument name="allowedToolNames" xsi:type="array">
+                <item name="page_form" xsi:type="string">page_form</item>
+                <item name="docs_search" xsi:type="string">docs_search</item>
+                <item name="product_data" xsi:type="string">product_data</item>
+                <item name="category_data" xsi:type="string">category_data</item>
+                <item name="cms_data" xsi:type="string">cms_data</item>
+                <item name="config_reader" xsi:type="string">config_reader</item>
+                <item name="coupon_manager" xsi:type="string">coupon_manager</item>
+                <item name="stock_level" xsi:type="string">stock_level</item>
+                <item name="stock_level_msi" xsi:type="string">stock_level_msi</item>
+            </argument>
+        </arguments>
+    </type>
+    <type name="MagoAssistant\Mago\Model\Inline\PanelConfig">
+        <arguments>
+            <argument name="toolRegistry" xsi:type="object">MagoAssistant\Mago\Service\Tool\ToolRegistry\Proxy</argument>
+            <argument name="inlineToolSet" xsi:type="object">MagoAssistant\Mago\Service\Inline\InlineToolSet\Proxy</argument>
+        </arguments>
+    </type>
+    <type name="MagoAssistant\Mago\Service\Tool\ToolRegistry">
+        <plugin name="mago_inline_restrict_tools" type="MagoAssistant\Mago\Plugin\Inline\RestrictToolsDuringInlineTurn"/>
+    </type>
+    <type name="MagoAssistant\Mago\Service\Tool\ToolCallGate">
+        <plugin name="mago_inline_refuse_writes" type="MagoAssistant\Mago\Plugin\Inline\RefuseWritesDuringInlineTurn"/>
+        <plugin name="mago_inline_refuse_unsafe_tokens" type="MagoAssistant\Mago\Plugin\Inline\RefuseUnsafeTokensInProposals"/>
+    </type>
+    <type name="MagoAssistant\Mago\Api\Config\RepositoryInterface">
+        <plugin name="mago_inline_ai_service" type="MagoAssistant\Mago\Plugin\Inline\UseInlineAiService"/>
+        <plugin name="mago_inline_skip_answer_widgets" type="MagoAssistant\Mago\Plugin\Inline\SkipAnswerWidgetsDuringInlineTurn"/>
     </type>
 
     <!-- Skills Grid DataProvider -->

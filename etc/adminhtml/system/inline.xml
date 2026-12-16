@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<include xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_include.xsd">
+    <group id="inline" translate="label comment" type="text" sortOrder="35" showInDefault="1" showInWebsite="0" showInStore="0">
+        <label>Field Assist</label>
+        <comment>Click a field on an admin form and the assistant icon appears next to its label. Ask for a value ("add 15%", "write a meta description") and the assistant shows a preview next to the field. Apply puts the value in the field; nothing is saved until you click Save on the page.</comment>
+        <attribute type="expanded">1</attribute>
+        <field id="enabled" translate="label comment" type="select" sortOrder="10" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Enabled</label>
+            <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+            <comment>Show the assistant icon on fields of admin forms. Customer, order and admin user forms, hidden and secret fields never get it.</comment>
+        </field>
+        <field id="ai_service" translate="label comment" type="select" sortOrder="20" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>AI Service</label>
+            <source_model>MagoAssistant\Mago\Model\Config\Source\InlineAiService</source_model>
+            <comment>Field assist answers short questions, so a faster, cheaper model often does the job. "Same as chat" uses the AI service of API Settings.</comment>
+            <depends>
+                <field id="enabled">1</field>
+            </depends>
+        </field>
+    </group>
+</include>
