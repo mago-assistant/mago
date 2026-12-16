@@ -653,6 +653,8 @@
         <arguments>
             <argument name="handlers" xsi:type="array">
                 <item name="scheduled_prompt" xsi:type="object">MagoAssistant\Mago\Service\Automation\Handler\ScheduledPromptHandler</item>
+                <item name="product_watch" xsi:type="object">MagoAssistant\Mago\Service\Automation\Handler\ProductWatchHandler</item>
+                <item name="category_sync" xsi:type="object">MagoAssistant\Mago\Service\Automation\Handler\CategorySyncHandler</item>
                 <item name="health_check" xsi:type="object">MagoAssistant\Mago\Service\Automation\Handler\HealthCheckHandler</item>
             </argument>
         </arguments>
@@ -662,8 +664,14 @@
             <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
         </arguments>
     </type>
+    <preference for="MagoAssistant\Mago\Service\Automation\Handler\CategoryProductsInterface" type="MagoAssistant\Mago\Service\Automation\Handler\CategoryProducts"/>
     <preference for="MagoAssistant\Mago\Service\Automation\Handler\HealthProbeInterface" type="MagoAssistant\Mago\Service\Automation\Handler\HealthProbe"/>
     <type name="MagoAssistant\Mago\Service\Automation\Handler\HealthCheckHandler">
+        <arguments>
+            <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
+        </arguments>
+    </type>
+    <type name="MagoAssistant\Mago\Service\Automation\Handler\ProductWatchHandler">
         <arguments>
             <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
         </arguments>
@@ -677,10 +685,14 @@
         <arguments>
             <argument name="labels" xsi:type="array">
                 <item name="scheduled_prompt" xsi:type="string" translate="true">Scheduled question</item>
+                <item name="product_watch" xsi:type="string" translate="true">Product watch</item>
+                <item name="category_sync" xsi:type="string" translate="true">Category sync</item>
                 <item name="health_check" xsi:type="string" translate="true">Health check</item>
             </argument>
             <argument name="changeExamples" xsi:type="array">
                 <item name="scheduled_prompt" xsi:type="string" translate="true">Send the overview at 8:00 instead</item>
+                <item name="product_watch" xsi:type="string" translate="true">Also tell me about products with 2 or fewer in stock</item>
+                <item name="category_sync" xsi:type="string" translate="true">Make it the top 20</item>
                 <item name="health_check" xsi:type="string" translate="true">Also check that reviews come in</item>
             </argument>
         </arguments>
@@ -769,6 +781,8 @@
             <argument name="actions" xsi:type="array">
                 <item name="list_automations" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations\ListAutomationsAction</item>
                 <item name="create_scheduled_question" xsi:type="object">MagoCreateScheduledQuestionAction</item>
+                <item name="create_product_watch" xsi:type="object">MagoCreateProductWatchAction</item>
+                <item name="create_category_sync" xsi:type="object">MagoCreateCategorySyncAction</item>
                 <item name="create_health_check" xsi:type="object">MagoCreateHealthCheckAction</item>
                 <item name="change_automation" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations\ChangeAutomationAction</item>
             </argument>
@@ -777,6 +791,16 @@
     <virtualType name="MagoCreateScheduledQuestionAction" type="MagoAssistant\Mago\Service\Skills\Automation\Automations\CreateAutomationAction">
         <arguments>
             <argument name="kind" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations\ScheduledQuestionKind</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="MagoCreateProductWatchAction" type="MagoAssistant\Mago\Service\Skills\Automation\Automations\CreateAutomationAction">
+        <arguments>
+            <argument name="kind" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations\ProductWatchKind</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="MagoCreateCategorySyncAction" type="MagoAssistant\Mago\Service\Skills\Automation\Automations\CreateAutomationAction">
+        <arguments>
+            <argument name="kind" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations\CategorySyncKind</argument>
         </arguments>
     </virtualType>
     <virtualType name="MagoCreateHealthCheckAction" type="MagoAssistant\Mago\Service\Skills\Automation\Automations\CreateAutomationAction">

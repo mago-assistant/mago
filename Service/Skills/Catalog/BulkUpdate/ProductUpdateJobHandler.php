@@ -24,6 +24,12 @@ class ProductUpdateJobHandler implements JobHandlerInterface
     public const ACL_PRODUCTS = 'Magento_Catalog::products';
     public const ACL_UPDATE_ATTRIBUTES = 'Magento_Catalog::update_attributes';
 
+    /**
+     * Set on a job whose products an automation chose by their sales: approving or resuming it needs
+     * permission to see sales, like choosing those products yourself
+     */
+    public const USES_SALES_DATA = 'uses_sales_data';
+
     /** An item's own category change, used instead of the job's, e.g. add one product and remove another */
     public const ITEM_CATEGORIES = 'categories';
 
@@ -38,7 +44,7 @@ class ProductUpdateJobHandler implements JobHandlerInterface
 
     public function getRequiredAclResources(Job $job): array
     {
-        return isset($job->definition['selection']['top_sellers'])
+        return isset($job->definition['selection']['top_sellers']) || ($job->definition[self::USES_SALES_DATA] ?? false) === true
             ? [self::ACL_PRODUCTS, self::ACL_UPDATE_ATTRIBUTES, UpdatePreparer::ACL_SALES]
             : [self::ACL_PRODUCTS, self::ACL_UPDATE_ATTRIBUTES];
     }
