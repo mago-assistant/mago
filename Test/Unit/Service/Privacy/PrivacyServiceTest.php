@@ -10,6 +10,7 @@ use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -137,6 +138,37 @@ class PrivacyServiceTest extends TestCase
 
         self::assertSame('jan@example.com', $input['search']);
         self::assertSame('lookup_customer', $input['action']);
+    }
+
+    #[Test]
+    #[DataProvider('emailTokensWithADomain')]
+    public function itDropsADomainTheModelPutBehindAnEmailToken(string $argument, string $expected): void
+    {
+        $vault = new ConversationVault();
+        $vault->tokenise('jane@example.com', 'email');
+        $vault->tokenise('Jane', 'name');
+
+        $input = $this->service($vault)->rehydrateArguments(['filters' => ['search' => $argument]]);
+
+        self::assertSame($expected, $input['filters']['search']);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function emailTokensWithADomain(): array
+    {
+        return [
+            'domain' => ['mago://email_1@gmail.com', 'jane@example.com'],
+            'run-on domain' => ['mago://email_1@gmail.com.00zo5F...x-y.co.uk', 'jane@example.com'],
+            'bracket token, only known to older conversations' => ['[email_1]@gmail.com', '[email_1]'],
+            'escaped token' => ['mago://email\\_1@gmail.com', 'jane@example.com'],
+            'in a sentence' => ['Mail mago://email_1@gmail.com. Thanks', 'Mail jane@example.com. Thanks'],
+            'unchanged token' => ['mago://email_1', 'jane@example.com'],
+            'other type' => ['mago://name_1@gmail.com', 'Jane@gmail.com'],
+            'unknown token' => ['mago://email_12@gmail.com', 'mago://email_12'],
+            'typed address' => ['john@gmail.com', 'john@gmail.com'],
+        ];
     }
 
     #[Test]
