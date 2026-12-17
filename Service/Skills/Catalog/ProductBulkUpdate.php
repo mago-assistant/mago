@@ -6,12 +6,16 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Catalog;
 
+use MagoAssistant\Mago\Api\Tool\PresentableToolInterface;
 use MagoAssistant\Mago\Service\Skills\AbstractSkill;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductUpdateJobHandler;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\QueueUpdateAction;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextDryRun;
 
-class ProductBulkUpdate extends AbstractSkill
+class ProductBulkUpdate extends AbstractSkill implements PresentableToolInterface
 {
+    private const ACTION_PREVIEW = 'preview_update';
+
     public function getName(): string
     {
         return 'product_bulk_update';
@@ -22,6 +26,26 @@ class ProductBulkUpdate extends AbstractSkill
         return 'Change many products at once in the background: status, visibility, prices, special prices with '
             . 'dates, cost, any other attribute, or categories, for products selected by SKU, category, attribute, '
             . 'stock or sales. Also per-product values from an attached CSV, and texts written by AI per product.';
+    }
+
+    public function getDisplayName(): string
+    {
+        return (string)__('Product bulk update');
+    }
+
+    /**
+     * A text preview has the AI write real example texts, which takes a minute or more: the status line
+     * says so, instead of only the tool's name
+     */
+    public function getStatusMessage(string $action, array $input): ?string
+    {
+        if ($action !== self::ACTION_PREVIEW) {
+            return null;
+        }
+
+        return is_array($input['generate_text'] ?? null)
+            ? (string)__('Writing %1 sample texts with AI; this can take a minute…', TextDryRun::SIZE)
+            : (string)__('Preparing a preview…');
     }
 
     public function getMagentoAcl(array $input = []): string

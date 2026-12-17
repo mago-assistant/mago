@@ -23,7 +23,8 @@ class PreviewSample
         private readonly ProductCatalogInterface $catalog,
         private readonly TextGenerationStep $textGenerationStep,
         private readonly ChangeLabels $labels,
-        private readonly StoreValuesInterface $storeValues
+        private readonly StoreValuesInterface $storeValues,
+        private readonly DryRunTextsInterface $dryRunTexts
     ) {
     }
 
@@ -84,14 +85,15 @@ class PreviewSample
      */
     private function planRows(PreparedUpdate $update): array
     {
-        $productIds = array_slice($update->productIds, 0, self::SIZE);
+        $dryRun = $update->change->textGeneration === null ? [] : $this->dryRunTexts->forPlan($update->planId);
+        $productIds = $dryRun === [] ? array_slice($update->productIds, 0, self::SIZE) : array_keys($dryRun);
         $labels = $this->catalog->labels($productIds);
 
         return array_map(
-            function (int $productId) use ($update, $labels): array {
+            function (int $productId) use ($update, $labels, $dryRun): array {
                 $plan = $update->change->textGeneration === null
                     ? $this->planner->plan($productId, $update->change, $update->valuesFor($productId))
-                    : $this->textPlan($productId, $update->change);
+                    : $this->textPlan($productId, $update->change, $dryRun[$productId] ?? null);
                 $removed = $this->removedStoreValues($productId, $update->change);
 
                 return [
@@ -106,19 +108,22 @@ class PreviewSample
     }
 
     /**
-     * The text itself is only written when the job runs; the sample shows what it replaces
+     * The text the dry run wrote, or when there was none, a note that it is written when the job runs
      */
-    private function textPlan(int $productId, ProductChange $change): ProductPlan
+    private function textPlan(int $productId, ProductChange $change, ?DryRunText $dryRun): ProductPlan
     {
         $attribute = (string)$change->textGeneration?->attribute;
-        if ($this->textGenerationStep->keepsExistingText($productId, $change)) {
+        if ($dryRun === null && $this->textGenerationStep->keepsExistingText($productId, $change)) {
             return ProductPlan::skip($productId, 'Keeps its text.');
+        }
+        if ($dryRun !== null && !$dryRun->isUsable()) {
+            return ProductPlan::skip($productId, sprintf('The AI could not write a usable text in two tries: %s', $dryRun->problem));
         }
 
         $current = $this->catalog->attributeValues($productId, [$attribute], $change->storeId)[$attribute];
 
         return ProductPlan::changes($productId, [], null, [
-            new FieldChange($attribute, $current === null ? null : mb_strimwidth($current, 0, 80, '…'), self::AI_PLACEHOLDER),
+            new FieldChange($attribute, $current === null ? null : mb_strimwidth($current, 0, 80, '…'), $dryRun->text ?? self::AI_PLACEHOLDER),
         ]);
     }
 

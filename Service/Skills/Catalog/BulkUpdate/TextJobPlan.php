@@ -10,11 +10,11 @@ use MagoAssistant\Mago\Service\Usage\UsageStats;
 
 /**
  * What a "write texts with AI" job will cost and how it stops for the admin: the products that get a
- * text, a token estimate, the budget, the test batch and the failure ratio.
+ * text, a token estimate, the budget and the failure ratio. A dry run before the confirmation
+ * replaces a test batch: the admin judges real texts before anything is saved.
  */
 final class TextJobPlan
 {
-    public const TEST_BATCH = 10;
     public const MAX_FAILURE_RATIO = 0.1;
 
     /** The instructions, rules and product data of one request, measured on sample products */
@@ -45,14 +45,6 @@ final class TextJobPlan
     }
 
     /**
-     * Reviewed texts are all checked by the admin, so they need no test batch
-     */
-    public function pauseAfterItems(): ?int
-    {
-        return $this->isReviewed || $this->productsToWrite <= self::TEST_BATCH ? null : self::TEST_BATCH;
-    }
-
-    /**
      * @return list<string>
      */
     public function lines(): array
@@ -60,9 +52,7 @@ final class TextJobPlan
         return array_values(array_filter([
             $this->isReviewed
                 ? 'Nothing is saved until you approve it: every text waits for you on the job page.'
-                : ($this->pauseAfterItems() === null
-                    ? null
-                    : sprintf('The first %d texts are saved, then the job pauses so you can check them before it does the rest.', self::TEST_BATCH)),
+                : 'Each text is saved as soon as it is written. The products from the dry run get exactly the texts it wrote.',
             sprintf(
                 'Estimated AI cost at Claude Sonnet prices: about $%1$s. Safety limit: the job pauses at %3$s tokens, about $%2$s at those prices.',
                 number_format(max(0.01, $this->estimatedCost()), 2),
