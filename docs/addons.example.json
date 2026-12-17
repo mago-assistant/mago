@@ -1,6 +1,13 @@
 {
   "addons": [
     {
+      "name": "Mago Assistant",
+      "package": "mago-assistant/magento2-mago",
+      "version": "1.2.0",
+      "released_at": "2026-12-11",
+      "changelog_url": "https://github.com/mago-assistant/mago/releases/tag/v1.2.0"
+    },
+    {
       "name": "OpenKVK",
       "package": "mago-assistant/magento2-openkvk",
       "description": "Look up a Dutch company by KvK number or name, straight from the chat.",

@@ -16,6 +16,7 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInstalledPackages;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -25,6 +26,9 @@ final class AddonFeedTest extends TestCase
         . '{"name":"VIES","package":"mago-assistant/magento2-vies","released_at":"2026-09-22"},'
         . '{"name":"Issue Tracker","package":"mago-assistant/magento2-issue-tracker","released_at":"2026-09-20"},'
         . '{"name":"Fourth","package":"v/fourth","released_at":"2026-09-01"}]}';
+
+    private const CORE_FEED = '{"addons":[{"name":"Mago","package":"mago-assistant/magento2-mago","version":"1.10.0",'
+        . '"changelog_url":"https://example.com/v1.10.0"}]}';
 
     private array $store = [];
 
@@ -199,5 +203,74 @@ final class AddonFeedTest extends TestCase
 
         self::assertCount(1, $feed->getLatest(1));
         self::assertSame([], $feed->getLatest(0));
+    }
+
+    #[Test]
+    #[DataProvider('installedVersions')]
+    public function itReportsANewerMagoVersion(string $installed, bool $isOutdated): void
+    {
+        $packages = (new FakeInstalledPackages())->withPackage(FeedClient::CORE_PACKAGE, $installed);
+        $feed = $this->feed(self::CORE_FEED, installed: $packages);
+        $feed->getLatest();
+
+        self::assertSame(
+            $isOutdated ? ['version' => 'v1.10.0', 'changelog_url' => 'https://example.com/v1.10.0'] : null,
+            $feed->getCoreUpdate()
+        );
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function installedVersions(): array
+    {
+        return [
+            'older' => ['v1.9.0', true],
+            'older, tag without v' => ['1.9.0', true],
+            'release candidate of the latest' => ['v1.10.0-rc1', true],
+            'same' => ['v1.10.0', false],
+            'newer' => ['v2.0.0', false],
+            'branch' => ['dev-main', false],
+            'version branch' => ['1.x-dev', false],
+            'not installed through Composer' => ['', false],
+        ];
+    }
+
+    /**
+     * The version is shown while the settings page renders, which must not wait for the feed.
+     */
+    #[Test]
+    public function itDoesNotFetchTheFeedToLookForAnUpdate(): void
+    {
+        $packages = (new FakeInstalledPackages())->withPackage(FeedClient::CORE_PACKAGE, 'v1.9.0');
+
+        self::assertNull($this->feed(self::CORE_FEED, installed: $packages)->getCoreUpdate());
+        self::assertSame([], $this->store);
+    }
+
+    #[Test]
+    public function itReportsNoUpdateOnceTheFeedIsSwitchedOff(): void
+    {
+        $packages = (new FakeInstalledPackages())->withPackage(FeedClient::CORE_PACKAGE, 'v1.9.0');
+        $this->feed(self::CORE_FEED, installed: $packages)->getLatest();
+
+        $off = (new FakeConfigRepository())->withAddonFeedEnabled(false);
+        self::assertNull($this->feed(self::CORE_FEED, installed: $packages, config: $off)->getCoreUpdate());
+    }
+
+    #[Test]
+    public function itReportsNoUpdateWhenTheFeedDoesNotMentionMago(): void
+    {
+        $packages = (new FakeInstalledPackages())->withPackage(FeedClient::CORE_PACKAGE, 'v1.9.0');
+        $feed = $this->feed(installed: $packages);
+        $feed->getLatest();
+
+        self::assertNull($feed->getCoreUpdate());
+    }
+
+    #[Test]
+    public function itNeverListsMagoAsAnAddOn(): void
+    {
+        self::assertSame([], $this->feed(self::CORE_FEED)->getLatest());
     }
 }

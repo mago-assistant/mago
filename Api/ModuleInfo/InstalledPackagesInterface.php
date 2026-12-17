@@ -19,6 +19,12 @@ interface InstalledPackagesInterface
     public function getVersion(string $packageName): string;
 
     /**
+     * @param string $packageName
+     * @return string The commit the package was installed from, or '' when Composer does not know it
+     */
+    public function getReference(string $packageName): string;
+
+    /**
      * The package a directory belongs to, for modules that register themselves from a subdirectory
      * of their package and are therefore invisible to Magento's own composer.json reader.
      *

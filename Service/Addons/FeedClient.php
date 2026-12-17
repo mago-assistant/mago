@@ -24,6 +24,9 @@ class FeedClient
 
     /** Where the panel sends someone who wants more than the two it has room for */
     public const OVERVIEW_URL = 'https://askmago.com/add-ons';
+
+    /** Mago itself is in the feed too: not as an add-on, but to tell which version is the latest */
+    public const CORE_PACKAGE = 'mago-assistant/magento2-mago';
     private const USER_AGENT = 'MagoAssistant-Mago';
 
     /** Short on purpose: this runs inside an admin request, and no screen is worth holding for a feed */
@@ -100,22 +103,38 @@ class FeedClient
                 continue;
             }
 
-            $url = trim((string)($entry['url'] ?? ''));
             $addons[] = [
                 'name' => $name,
                 'package' => $package,
                 'description' => trim((string)($entry['description'] ?? '')),
-                // Only an https link is kept: the panel renders it as a link an admin will click.
-                'url' => preg_match('#^https://#i', $url) ? $url : '',
+                'url' => $this->link($entry['url'] ?? ''),
+                'changelog_url' => $this->link($entry['changelog_url'] ?? ''),
                 'version' => trim((string)($entry['version'] ?? '')),
                 'released_at' => trim((string)($entry['released_at'] ?? '')),
                 'icon' => $this->icon($entry['icon'] ?? ''),
             ];
         }
 
-        usort($addons, static fn (array $a, array $b): int => strcmp($b['released_at'], $a['released_at']));
+        // Newest first, after Mago itself: that entry must not fall off the end when its release is older
+        usort($addons, static fn (array $a, array $b): int => [
+            $b['package'] === self::CORE_PACKAGE,
+            $b['released_at'],
+        ] <=> [
+            $a['package'] === self::CORE_PACKAGE,
+            $a['released_at'],
+        ]);
 
         return array_slice($addons, 0, self::MAX_ENTRIES);
+    }
+
+    /**
+     * Only an https link is kept: it ends up on an admin screen as a link an administrator will click.
+     */
+    private function link(mixed $value): string
+    {
+        $url = trim((string)(is_scalar($value) ? $value : ''));
+
+        return preg_match('#^https://#i', $url) ? $url : '';
     }
 
     /**

@@ -10,12 +10,14 @@ use Magento\Backend\Block\Template\Context;
 use Magento\Config\Block\System\Config\Form\Field;
 use Magento\Framework\Data\Form\Element\AbstractElement;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
+use MagoAssistant\Mago\Service\Addons\AddonFeed;
 
 class VersionField extends Field
 {
     public function __construct(
         Context $context,
         private readonly ConfigRepository $configRepository,
+        private readonly AddonFeed $addonFeed,
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -29,6 +31,21 @@ class VersionField extends Field
 
     protected function _getElementHtml(AbstractElement $element): string
     {
-        return '<strong>' . $this->escapeHtml($this->configRepository->getExtensionVersion()) . '</strong>';
+        $parts = ['<strong>' . $this->escapeHtml($this->configRepository->getExtensionVersion()) . '</strong>'];
+
+        $update = $this->addonFeed->getCoreUpdate();
+        if ($update !== null) {
+            $parts[] = $this->escapeHtml(__('New version %1 is available', $update['version']));
+        }
+        if ($update !== null && $update['changelog_url'] !== '') {
+            $parts[] = sprintf(
+                '<a href="%s" target="_blank" rel="noopener noreferrer" aria-label="%s">%s</a>',
+                $this->escapeUrl($update['changelog_url']),
+                $this->escapeHtmlAttr((string)__('View changes in %1 (opens in a new tab)', $update['version'])),
+                $this->escapeHtml(__('View changes'))
+            );
+        }
+
+        return implode(' &middot; ', $parts);
     }
 }

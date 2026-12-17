@@ -12,14 +12,14 @@ use Magento\Framework\App\Config\ScopeCodeResolver;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\ProductMetadataInterface;
 use Magento\Framework\App\ResourceConnection;
-use Magento\Framework\Component\ComponentRegistrarInterface;
 use Magento\Framework\Encryption\EncryptorInterface;
-use Magento\Framework\Filesystem\Driver\File as FileDriver;
 use Magento\Framework\Locale\ResolverInterface as LocaleResolver;
 use Magento\Framework\Serialize\Serializer\Json;
 use Magento\Framework\Stdlib\DateTime\DateTime;
 use Magento\Store\Model\StoreManagerInterface;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepositoryInterface;
+use MagoAssistant\Mago\Api\ModuleInfo\InstalledPackagesInterface;
+use MagoAssistant\Mago\Api\ModuleInfo\RepositoryInterface as ModuleInfoRepositoryInterface;
 
 class Repository extends System\BaseRepository implements ConfigRepositoryInterface
 {
@@ -37,10 +37,10 @@ class Repository extends System\BaseRepository implements ConfigRepositoryInterf
         ResourceConnection $resourceConnection,
         ScopeCodeResolver $scopeCodeResolver,
         DateTime $dateTime,
-        ComponentRegistrarInterface $componentRegistrar,
-        FileDriver $fileDriver,
         private readonly SystemPromptBuilder $systemPromptBuilder,
-        private readonly LocaleResolver $localeResolver
+        private readonly LocaleResolver $localeResolver,
+        private readonly ModuleInfoRepositoryInterface $moduleInfo,
+        private readonly InstalledPackagesInterface $installedPackages
     ) {
         parent::__construct(
             $storeManager,
@@ -52,15 +52,27 @@ class Repository extends System\BaseRepository implements ConfigRepositoryInterf
             $encryptor,
             $resourceConnection,
             $scopeCodeResolver,
-            $dateTime,
-            $componentRegistrar,
-            $fileDriver
+            $dateTime
         );
     }
 
     public function getExtensionVersion(): string
     {
-        return 'v' . ($this->getComposerData()['version'] ?? '0.0.0');
+        $version = $this->moduleInfo->getVersionInfo(self::EXTENSION_CODE)['version'];
+        if ($version === '') {
+            return 'unknown';
+        }
+
+        // A branch moves, so its name alone does not say which code is installed
+        if (str_contains($version, 'dev')) {
+            $reference = $this->installedPackages->getReference(
+                $this->moduleInfo->getPackageName(self::EXTENSION_CODE)
+            );
+
+            return $reference === '' ? $version : $version . ' (' . substr($reference, 0, 7) . ')';
+        }
+
+        return 'v' . ltrim($version, 'v');
     }
 
     public function getMagentoVersion(): string

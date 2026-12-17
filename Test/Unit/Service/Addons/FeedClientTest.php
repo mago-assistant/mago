@@ -72,15 +72,34 @@ final class FeedClientTest extends TestCase
             'name' => 'Odd one',
             'package' => 'v/odd',
             'url' => 'javascript:alert(1)',
+            'changelog_url' => 'javascript:alert(1)',
             'onclick' => 'alert(1)',
             'html' => '<script>alert(1)</script>',
         ]]]))->fetch();
 
         self::assertSame(
-            ['name', 'package', 'description', 'url', 'version', 'released_at', 'icon'],
+            ['name', 'package', 'description', 'url', 'changelog_url', 'version', 'released_at', 'icon'],
             array_keys($addons[0])
         );
         self::assertSame('', $addons[0]['url']);
+        self::assertSame('', $addons[0]['changelog_url']);
+    }
+
+    /**
+     * The list is cut to the newest ten, and a Mago release can be older than ten add-ons.
+     */
+    #[Test]
+    public function itKeepsMagoItselfHoweverOldItsReleaseIs(): void
+    {
+        $entries = array_map(
+            static fn (int $i): array => ['name' => "A$i", 'package' => "v/a$i", 'released_at' => '2026-09-24'],
+            range(1, 12)
+        );
+        $entries[] = ['name' => 'Mago', 'package' => FeedClient::CORE_PACKAGE, 'released_at' => '2026-01-01'];
+
+        $addons = $this->client((string)json_encode(['addons' => $entries]))->fetch();
+
+        self::assertContains(FeedClient::CORE_PACKAGE, array_column($addons, 'package'));
     }
 
     /**

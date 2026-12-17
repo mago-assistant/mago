@@ -13,12 +13,20 @@ use MagoAssistant\Mago\Api\ModuleInfo\InstalledPackagesInterface;
  */
 class FakeInstalledPackages implements InstalledPackagesInterface
 {
-    /** @var array<string, array{version: string, install_path: string}> */
+    /** @var array<string, array{version: string, install_path: string, reference: string}> */
     private array $packages = [];
 
-    public function withPackage(string $packageName, string $version, string $installPath = ''): self
-    {
-        $this->packages[$packageName] = ['version' => $version, 'install_path' => $installPath];
+    public function withPackage(
+        string $packageName,
+        string $version,
+        string $installPath = '',
+        string $reference = ''
+    ): self {
+        $this->packages[$packageName] = [
+            'version' => $version,
+            'install_path' => $installPath,
+            'reference' => $reference,
+        ];
 
         return $this;
     }
@@ -26,6 +34,11 @@ class FakeInstalledPackages implements InstalledPackagesInterface
     public function getVersion(string $packageName): string
     {
         return $this->packages[$packageName]['version'] ?? '';
+    }
+
+    public function getReference(string $packageName): string
+    {
+        return $this->packages[$packageName]['reference'] ?? '';
     }
 
     public function findPackageByPath(string $path): string
