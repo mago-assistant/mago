@@ -123,7 +123,8 @@ class PrivacyService
             if (is_array($value)) {
                 $input[$key] = $this->rehydrateArguments($value, $argumentTokens);
             } elseif (is_string($value)) {
-                $input[$key] = $this->vault->rehydrate($this->canonicalTokens($value), $argumentTokens);
+                $value = (string)preg_replace(self::EMAIL_TOKEN_WITH_DOMAIN, '$1', $this->canonicalTokens($value));
+                $input[$key] = $this->vault->rehydrate($value, $argumentTokens);
             }
         }
 
@@ -164,6 +165,13 @@ class PrivacyService
      */
     private const ESCAPED_SCHEME_TOKEN = '/mago\\\\?:\\\\?\/\\\\?\/([a-z]+)\\\\?_(\d+)/';
     private const ESCAPED_BRACKET_TOKEN = '/\\\\?\[([a-z]+)\\\\?_(\d+)\\\\?\]/';
+
+    /**
+     * An email token the model completed into something that looks like an address, such as
+     * "mago://email_1@gmail.com". The token already stands for the whole address, so a lookup with the
+     * domain behind it finds nobody and the customer seems not to exist.
+     */
+    private const EMAIL_TOKEN_WITH_DOMAIN = '/(mago:\/\/email_\d+|\[email_\d+\])@[^\s"\'<>,;()]*\w/';
 
     /**
      * A token cut off at the end of a streamed delta, escaped or not. Every branch consumes at least
