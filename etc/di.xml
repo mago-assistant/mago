@@ -830,6 +830,11 @@
                 type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\CategoryNames"/>
     <preference for="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductFactsInterface"
                 type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductFacts"/>
+    <type name="MagoAssistant\Mago\Model\Job\Processes">
+        <arguments>
+            <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
+        </arguments>
+    </type>
     <type name="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\StartTime">
         <arguments>
             <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
