@@ -1,0 +1,57 @@
+<?php
+/**
+ * Copyright © Mago Assistant
+ */
+
+use Magento\Framework\Escaper;
+use MagoAssistant\Mago\Block\Adminhtml\System\Config\CustomerAttributeClasses;
+
+/** @var CustomerAttributeClasses $block */
+/** @var Escaper $escaper */
+
+$element = $block->getData('element');
+$attributes = $block->getAttributes();
+?>
+<?php if ($attributes === []): ?>
+    <p><?= $escaper->escapeHtml(__('This store has no customer attributes of its own.')) ?></p>
+<?php else: ?>
+    <table class="admin__control-table">
+        <thead>
+            <tr>
+                <th scope="col"><?= $escaper->escapeHtml(__('Attribute')) ?></th>
+                <th scope="col"><?= $escaper->escapeHtml(__('The AI sees')) ?></th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php foreach ($attributes as $attribute): ?>
+                <?php $fieldId = $element->getHtmlId() . '_' . $attribute->code; ?>
+                <tr>
+                    <td>
+                        <label for="<?= $escaper->escapeHtmlAttr($fieldId) ?>">
+                            <?= $escaper->escapeHtml($attribute->label) ?>
+                            <br>
+                            <code><?= $escaper->escapeHtml($attribute->code) ?></code>
+                        </label>
+                    </td>
+                    <td>
+                        <select
+                            id="<?= $escaper->escapeHtmlAttr($fieldId) ?>"
+                            name="<?= $escaper->escapeHtmlAttr($element->getName() . '[' . $attribute->code . ']') ?>"
+                            class="select admin__control-select"
+                            <?= $element->getData('disabled') ? 'disabled' : '' ?>
+                        >
+                            <?php foreach ($block->getChoices($attribute) as $value => $label): ?>
+                                <option
+                                    value="<?= $escaper->escapeHtmlAttr($value) ?>"
+                                    <?= $value === $block->getSelected($attribute) ? 'selected' : '' ?>
+                                >
+                                    <?= $escaper->escapeHtml($label) ?>
+                                </option>
+                            <?php endforeach ?>
+                        </select>
+                    </td>
+                </tr>
+            <?php endforeach ?>
+        </tbody>
+    </table>
+<?php endif ?>

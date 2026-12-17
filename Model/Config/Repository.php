@@ -108,6 +108,14 @@ class Repository extends System\BaseRepository implements ConfigRepositoryInterf
         return ctype_digit($value) ? (int)$value : 90;
     }
 
+    public function getCustomerAttributeClasses(): array
+    {
+        return array_filter(
+            $this->getStoreValueArray(self::XML_PATH_CUSTOMER_ATTRIBUTE_CLASSES),
+            static fn (mixed $class): bool => is_string($class) && $class !== ''
+        );
+    }
+
     public function getAiServiceId(): string
     {
         return trim((string)$this->getStoreValue(self::XML_PATH_AI_SERVICE));

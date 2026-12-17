@@ -10,6 +10,7 @@ use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\AbstractSkill;
+use MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\CustomerAttributesAction;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -32,6 +33,11 @@ final class FieldClassificationCoverageTest extends TestCase
             $ref = new \ReflectionClass($class);
             if ($ref->isAbstract() || $ref->isInterface() || $ref->isSubclassOf(AbstractSkill::class)) {
                 // AbstractSkill subclasses delegate to their actions, which are checked themselves.
+                continue;
+            }
+
+            // Builds its rules from the store's own attributes; CustomerAttributesActionTest covers them.
+            if ($class === CustomerAttributesAction::class) {
                 continue;
             }
 

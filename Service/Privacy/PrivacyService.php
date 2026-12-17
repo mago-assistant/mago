@@ -141,7 +141,7 @@ class PrivacyService
      * a write either: it is the text a prompt injection arrives in, and copying it into store data
      * would publish whatever the customer wrote under the store's name.
      */
-    private const CUSTOMER_WRITTEN_TYPES = '/(?:\[|mago:\/\/)(?:reviewtext|reviewtitle|nickname)_\d+\]?/';
+    private const CUSTOMER_WRITTEN_TYPES = '/(?:\[|mago:\/\/)(?:reviewtext|reviewtitle|nickname|customertext)_\d+\]?/';
 
     /**
      * Every masked value except an admin URL: personal data, customer data and ids. They may be
