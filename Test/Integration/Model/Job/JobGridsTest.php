@@ -10,9 +10,13 @@ use Magento\Framework\App\ResourceConnection;
 use MagoAssistant\Mago\Api\Job\FieldChange;
 use MagoAssistant\Mago\Api\Job\ItemOutcome;
 use MagoAssistant\Mago\Api\Job\ItemStatus;
+use MagoAssistant\Mago\Api\Job\JobStatus;
 use MagoAssistant\Mago\Model\ChangeLog\ChangeLogInterface;
 use MagoAssistant\Mago\Model\Job\JobItemRepositoryInterface;
 use MagoAssistant\Mago\Model\Job\JobRepositoryInterface;
+use MagoAssistant\Mago\Model\ResourceModel\Job\Grid;
+use MagoAssistant\Mago\Model\Job\JobViewCounts;
+use MagoAssistant\Mago\Model\Job\JobView;
 use MagoAssistant\Mago\Test\Integration\MagentoObjectManager;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -50,6 +54,29 @@ final class JobGridsTest extends TestCase
 
         self::assertSame(['Waiting job'], array_column($collection->getData(), 'title'));
         self::assertSame('2', $collection->getFirstItem()->getData('attention_items'));
+    }
+
+    #[Test]
+    public function theCountsAboveTheGridOpenTheSameJobsTheShowFilterLists(): void
+    {
+        $counts = MagentoObjectManager::get()->create(JobViewCounts::class);
+        $before = $counts->all();
+        $waiting = $this->fixture->createJob($this->fixture->products(1), true, 'Waiting job');
+        $this->fixture->createJob($this->fixture->products(1), false, 'Later job', new \DateTimeImmutable('+1 day', new \DateTimeZone('UTC')));
+        $this->jobs->updateCounters($waiting, ['proposed' => 1]);
+        $cancelled = $this->fixture->createJob($this->fixture->products(1), false, 'Cancelled job');
+        $this->jobs->changeStatus($cancelled, JobStatus::Cancelled);
+
+        $after = $counts->all();
+        $collection = MagentoObjectManager::get()->create('MagoJobGridCollection');
+        $collection->addFieldToFilter('admin_user_id', JobFixture::ADMIN_USER_ID);
+        $collection->addFieldToFilter(Grid::VIEW_FIELD, ['eq' => JobView::Scheduled->value]);
+
+        self::assertSame(1, $after[JobView::WaitingForApproval->value] - $before[JobView::WaitingForApproval->value]);
+        self::assertSame(1, $after[JobView::Scheduled->value] - $before[JobView::Scheduled->value]);
+        self::assertSame($before[JobView::Done->value], $after[JobView::Done->value]);
+        self::assertSame(1, $after[JobView::Stopped->value] - $before[JobView::Stopped->value], 'A cancelled job has a chip too');
+        self::assertSame(['Later job'], array_column($collection->getData(), 'title'));
     }
 
     #[Test]

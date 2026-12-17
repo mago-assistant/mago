@@ -2228,3 +2228,58 @@ body.mago-active.mago-fullsize .page-wrapper {
         white-space: normal;
     }
 }
+
+// The counts above the Background Jobs grid; each one filters the grid
+.mago-job-views {
+    display: flex;
+    flex-wrap: wrap;
+    gap: @mago-size__6;
+    margin: 0 0 @mago-size__20;
+
+    .mago-job-view-chip {
+        border: 1px solid #ccc;
+        border-radius: 999px;
+        padding: @mago-size__6 @mago-size__12;
+        background: #fff;
+        cursor: pointer;
+
+        &.is-urgent .mago-job-view-count {
+            color: #e22626;
+            font-weight: 600;
+        }
+
+        &.is-active {
+            border-color: #333;
+            background: #333;
+            color: #fff;
+
+            .mago-job-view-count {
+                color: #fff;
+            }
+        }
+    }
+
+    .mago-job-view-count {
+        margin-left: @mago-size__6;
+        color: #777;
+    }
+}
+
+// Filtering the products of a job on their status
+.mago-job-item-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: @mago-size__12;
+    margin: 0 0 @mago-size__12;
+
+    a {
+        padding: @mago-size__6 0;
+        border-bottom: 2px solid transparent;
+
+        &.is-on {
+            border-bottom-color: #333;
+            color: #333;
+            font-weight: 600;
+        }
+    }
+}

@@ -245,6 +245,36 @@ final class JobControlTest extends TestCase
     }
 
     #[Test]
+    public function itRetriesOneFailedProductAndLeavesTheOtherFailuresAlone(): void
+    {
+        $this->store->saveOutcome(1, ItemOutcome::failed('Price must be positive'));
+        $this->store->saveOutcome(2, ItemOutcome::failed('Price must be positive'));
+        $this->store->saveOutcome(3, ItemOutcome::applied([]));
+        $this->store->changeStatus($this->jobId, JobStatus::Completed);
+
+        self::assertTrue($this->control->retryItem($this->jobId, 2));
+        self::assertFalse($this->control->retryItem($this->jobId, 3), 'Only a failed product can be retried');
+
+        self::assertSame(JobStatus::Queued, $this->store->getById($this->jobId)?->status);
+        self::assertSame(ItemStatus::Pending, $this->store->itemStatus(2));
+        self::assertSame(ItemStatus::Failed, $this->store->itemStatus(1));
+    }
+
+    #[Test]
+    public function itRetriesNothingOnceTheJobUsedUpItsAiBudget(): void
+    {
+        $jobId = $this->store->create(new NewJob('fake_update', 7, 'Texts', [], [new NewJobItem('product', '1')], null, null, 1000));
+        $item = $this->store->itemsWithStatus($jobId, ItemStatus::Pending, 1)[0];
+        $this->store->saveOutcome($item->id, ItemOutcome::failed('Too long'));
+        $this->store->addAiTokens($jobId, 1000);
+        $this->store->changeStatus($jobId, JobStatus::Completed);
+
+        self::assertFalse($this->control->retryItem($jobId, $item->id));
+        self::assertSame(0, $this->control->retryFailed($jobId));
+        self::assertSame(ItemStatus::Failed, $this->store->itemStatus($item->id));
+    }
+
+    #[Test]
     public function itRetriesNothingWhileTheJobIsStillRunning(): void
     {
         $this->store->saveOutcome(2, ItemOutcome::failed('Price must be positive'));

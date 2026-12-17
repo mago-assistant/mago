@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Model\ResourceModel\Job;
 
+use MagoAssistant\Mago\Model\Job\JobView;
 use Magento\Framework\Api\Search\SearchResultInterface;
 use Magento\Framework\DB\Select;
 use Magento\Framework\View\Element\UiComponent\DataProvider\SearchResult;
@@ -38,6 +39,9 @@ class Grid extends SearchResult implements SearchResultInterface
     ];
 
     private const ATTENTION_FIELD = 'attention_items';
+
+    /** The "Show" filter: one of the JobView cases, so the counts above the grid open the same list */
+    public const VIEW_FIELD = 'view';
     private const ATTENTION_EXPRESSION = 'main_table.proposed_items + main_table.failed_items + main_table.unverified_items';
 
     private const JOINED_FIELDS = [
@@ -70,6 +74,14 @@ class Grid extends SearchResult implements SearchResultInterface
     {
         if ($field === self::ATTENTION_FIELD) {
             $this->getSelect()->where($this->_getConditionSql(self::ATTENTION_EXPRESSION, $condition));
+
+            return $this;
+        }
+        if ($field === self::VIEW_FIELD) {
+            $view = JobView::tryFrom((string)(is_array($condition) ? ($condition['eq'] ?? '') : $condition));
+            if ($view !== null) {
+                $this->getSelect()->where($view->condition('main_table'));
+            }
 
             return $this;
         }
