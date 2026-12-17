@@ -24,6 +24,9 @@ use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use MagoAssistant\Mago\Service\Http\EventStreamHeaders;
 use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
+use MagoAssistant\Mago\Service\Conversation\ReplayHistory;
+use MagoAssistant\Mago\Service\Conversation\ToolHistoryWriter;
+
 
 class Confirm extends Action implements HttpPostActionInterface
 {
@@ -47,7 +50,9 @@ class Confirm extends Action implements HttpPostActionInterface
         private readonly ConfirmationClaim $confirmationClaim,
         private readonly EventStreamHeaders $eventStreamHeaders,
         private readonly ImageAttachmentValidator $imageAttachmentValidator,
-        private readonly ConfigRepository $configRepository
+        private readonly ConfigRepository $configRepository,
+        private readonly ReplayHistory $replayHistory,
+        private readonly ToolHistoryWriter $toolHistoryWriter
     ) {
         parent::__construct($context);
     }
@@ -144,12 +149,7 @@ class Confirm extends Action implements HttpPostActionInterface
             $messages = $this->navigationNoteInjector->annotate($this->conversationRepository->getMessages($conversationId));
 
             // Collect tool response IDs to validate tool_call chains
-            $toolResponseIds = [];
-            foreach ($messages as $msg) {
-                if (($msg['role'] ?? '') === 'tool' && !empty($msg['tool_call_id'])) {
-                    $toolResponseIds[$msg['tool_call_id']] = true;
-                }
-            }
+            $toolResponseIds = $this->replayHistory->answeredCallIds($messages);
 
             $formattedMessages = [];
             foreach ($messages as $msg) {
@@ -226,9 +226,10 @@ class Confirm extends Action implements HttpPostActionInterface
             // sit on the row that asked for them, and repeating them here would tag and trace the
             // same call twice in a reloaded conversation.
             $executedTools = $result['tool_calls'] ?? null;
-            if (empty($executedTools)) {
+            if (empty($executedTools) && empty($result['stored_reads'])) {
                 $executedTools = $result['executed_tool_calls'] ?? null;
             }
+            $this->toolHistoryWriter->storeReads($conversationId, $result);
             $newMessageId = $this->conversationRepository->addMessage(
                 $conversationId,
                 'assistant',

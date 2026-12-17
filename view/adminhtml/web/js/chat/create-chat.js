@@ -876,6 +876,11 @@ define([
                 // card there too or the admin is left without Allow / Not now (#364).
                 var hasText = !!(m.content || '').trim();
                 var isPending = parseInt(m.pending_confirmation, 10) === 1;
+                // The reads of a turn are stored as their own row; live they are lines in the bubble
+                // of the answer or card that follows, so they wait for that row instead of making one.
+                if (m.role === 'assistant' && !hasText && !isPending && tools.length && tools.every(function(t) { return t.stored_read; })) {
+                    return;
+                }
                 var isConfirmRow = m.role === 'assistant' && tools.length && (!hasText || isPending);
                 if (isConfirmRow) {
                     addDateSep(m.created_at);
@@ -1397,7 +1402,9 @@ define([
         } else if (status === 'done' || status === 'failed') {
             var statusEl = msgEl.querySelector('.mago-tool-status[data-tool="' + toolName + '"]:not(.is-done)');
             if (statusEl) {
-                statusEl.magoSetState(status, status === 'done' ? doneMessage : null);
+                // A failed call must not keep reading "Running …": it names the tool that did not
+                // work, and the reason sits in its tooltip
+                statusEl.magoSetState(status, status === 'done' ? doneMessage : t('Did not work: %1', skillTitle(toolName)));
                 statusEl.classList.add('mago-tool-status', 'mago-readline', 'is-done');
                 if (status === 'failed' && message) {
                     statusEl.title = message;
@@ -2066,7 +2073,7 @@ define([
                 items: tools.map(function(t, i) {
                     return {id: t.id || String(i), label: toolLabel(t), meta: summarizeInput(t.input), params: cardParams(t), needsAck: !!(t.irreversible || t.caution)};
                 }),
-                ackLabel: irreversible.length ? t('I understand what these change, and that some cannot be undone') : t('I understand what these change'),
+                ackLabel: irreversible.length ? t('I understand what these do, and that some cannot be undone') : t('I understand what these do'),
                 confirmLabel: function(n) { return 'Run ' + n; },
                 classes: hooks,
                 // The server runs a ticked irreversible or cautioned write only with this acknowledgement
@@ -2075,14 +2082,18 @@ define([
             });
         } else if (first && (first.irreversible || first.caution)) {
             // S07: the write has no undo, or changes something to weigh first (#245), so it asks with
-            // its impact list and a ticked acknowledgement.
+            // its impact list and a ticked acknowledgement. A cautioned write whose impact lines say
+            // what it does leads with them: its tool description is written for the AI, and its
+            // arguments fold away under "Technical details".
+            var isDescribedByImpacts = !first.irreversible && !!(first.impacts && first.impacts.length);
             card = UI.skillIrreversible({
                 title: title,
                 tool: first.name,
-                text: text,
+                text: isDescribedByImpacts ? null : text,
                 params: cardParams(first),
+                detailsLabel: isDescribedByImpacts ? t('Technical details') : null,
                 impacts: first.impacts || [],
-                ackLabel: first.irreversible ? 'I understand this cannot be undone' : t('I understand what this changes'),
+                ackLabel: first.irreversible ? 'I understand this cannot be undone' : t('I understand what this does'),
                 confirmLabel: 'Allow',
                 classes: hooks,
                 // The button only fires once the box is ticked; the server checks that it was

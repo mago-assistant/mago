@@ -27,6 +27,8 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUserContext;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use MagoAssistant\Mago\Service\Conversation\ReplayHistory;
+use MagoAssistant\Mago\Service\Conversation\ToolHistoryWriter;
 
 /**
  * The list of conversations the REST API returns.
@@ -89,7 +91,9 @@ final class ChatManagementListTest extends TestCase
             new ListedConversations($this->repository, new CompositePolicy($policies)),
             new CompositePolicy($policies),
             new ProposalSuperseder($this->repository, new Json()),
-            new ImageAttachmentValidator(new Json())
+            new ImageAttachmentValidator(new Json()),
+            new ToolHistoryWriter($this->repository),
+            new ReplayHistory()
         );
     }
 }

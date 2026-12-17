@@ -2022,6 +2022,61 @@ final class ChatServiceTest extends TestCase
     }
 
     #[Test]
+    public function theReadsBeforeACardAreKeptWithTheirResultsForTheConversationAfterAllow(): void
+    {
+        $this->grants = ['cms_data' => 'write'];
+        $write = $this->toolCallResponse('update_page', ['content' => 'x']);
+        $write['tool_calls'][0]['id'] = 'call_2';
+        $this->responses = [$this->toolCallResponse('list_pages'), $write];
+
+        $result = $this->chatService->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertTrue($result['pending_confirmation']);
+        self::assertSame(['call_2'], array_column($result['tool_calls'], 'id'));
+        $reads = $result['stored_reads'] ?? [];
+        self::assertSame(['call_1'], array_column($reads['tool_calls'] ?? [], 'id'));
+        self::assertTrue($reads['tool_calls'][0][ChatService::STORED_READ] ?? false);
+        self::assertSame(['call_1'], array_keys($reads['results'] ?? []));
+    }
+
+    #[Test]
+    public function theReadsBeforeAnAnswerAreKeptWithTheirResultsForTheNextTurns(): void
+    {
+        $this->responses = [$this->toolCallResponse('list_pages'), ['content' => 'There are two pages.', 'tool_calls' => []]];
+
+        $result = $this->chatService->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertSame(['call_1'], array_column($result['stored_reads']['tool_calls'] ?? [], 'id'));
+        self::assertSame(['call_1'], array_keys($result['stored_reads']['results'] ?? []));
+    }
+
+    #[Test]
+    public function theRestPathKeepsTheReadsOfATurnToo(): void
+    {
+        $this->responses = [$this->toolCallResponse('list_pages'), ['content' => 'There are two pages.', 'tool_calls' => []]];
+
+        $result = $this->chatService->processMessage([$this->userMessage()], null, self::ADMIN_ID);
+
+        self::assertSame(['call_1'], array_column($result['stored_reads']['tool_calls'] ?? [], 'id'));
+        self::assertSame(['call_1'], array_keys($result['stored_reads']['results'] ?? []));
+    }
+
+    #[Test]
+    public function aCardWithoutReadsBeforeItKeepsNothingExtra(): void
+    {
+        $this->grants = ['cms_data' => 'write'];
+        $this->responses = $this->proposedTwice($this->toolCallResponse('update_page', ['content' => 'x']));
+
+        $result = $this->chatService->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertTrue($result['pending_confirmation']);
+        self::assertArrayNotHasKey('stored_reads', $result);
+    }
+
+    #[Test]
     public function itKeepsTheExecutedToolCallsWhenTheAnswerAfterThemIsRePresented(): void
     {
         $this->responses = [

@@ -1614,7 +1614,9 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
     }
 
     // S07 Irreversible: impact list and a ticked acknowledgement before the button arms.
-    // {title, tool, text, params, impacts: [...], ackLabel, confirmLabel, onConfirm, onCancel, classes: {actions, confirm, cancel}}
+    // With detailsLabel the params fold away under that label, after the impacts: for a write whose
+    // impact lines already say what it does, the raw arguments are for checking, not for reading.
+    // {title, tool, text, params, detailsLabel, impacts: [...], ackLabel, confirmLabel, onConfirm, onCancel, classes: {actions, confirm, cancel}}
     function skillIrreversible(opts) {
         var L = labels(opts);
         var classes = opts.classes || {};
@@ -1637,11 +1639,15 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
         return el('div', 'mago-widget mago-skill is-danger is-flush', [
             skillHead({title: opts.title || L.cannotUndo, tool: opts.tool}, 'danger', el('span', 'mago-skill-icon', icon('alert', 16, 2.2))),
             el('div', 'mago-skill-body', [
-                el('div', 'mago-ask-text', content(opts.text)),
-                paramTable(opts.params),
+                opts.text ? el('div', 'mago-ask-text', content(opts.text)) : null,
+                opts.detailsLabel ? null : paramTable(opts.params),
                 opts.impacts && opts.impacts.length ? el('div', 'mago-impacts', opts.impacts.map(function (i) {
                     return el('div', 'mago-impact', [el('span', 'mago-impact-mark', '−'), content(i)]);
                 })) : null,
+                opts.detailsLabel && opts.params && opts.params.length ? el('details', 'mago-bulk-details', [
+                    el('summary', 'mago-bulk-details-toggle', opts.detailsLabel),
+                    paramTable(opts.params)
+                ]) : null,
                 ack,
                 el('div', 'mago-actions is-tight' + (classes.actions ? ' ' + classes.actions : ''), [confirm, cancel])
             ])
@@ -1667,7 +1673,7 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
         if (items.some(function (it) { return it.needsAck; })) {
             checkbox = el('input', 'mago-check-input');
             checkbox.type = 'checkbox';
-            ack = el('label', 'mago-check', [checkbox, el('span', 'mago-check-box', icon('check', 12, 3.2)), el('span', 'mago-check-label', opts.ackLabel || 'I understand what these change')]);
+            ack = el('label', 'mago-check', [checkbox, el('span', 'mago-check-box', icon('check', 12, 3.2)), el('span', 'mago-check-label', opts.ackLabel || 'I understand what these do')]);
             checkbox.addEventListener('change', function () { sync(); });
         }
         function isAcknowledged() {
