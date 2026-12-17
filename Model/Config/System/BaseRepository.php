@@ -12,22 +12,18 @@ use Magento\Framework\App\Config\ScopeCodeResolver;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\ProductMetadataInterface;
 use Magento\Framework\App\ResourceConnection;
-use Magento\Framework\Component\ComponentRegistrarInterface;
 use Magento\Framework\Encryption\EncryptorInterface;
 use Magento\Framework\Exception\NoSuchEntityException;
-use Magento\Framework\Filesystem\Driver\File as FileDriver;
 use Magento\Framework\Serialize\Serializer\Json;
 use Magento\Framework\Stdlib\DateTime\DateTime;
 use Magento\Store\Api\Data\StoreInterface;
 use Magento\Store\Model\ScopeInterface;
 use Magento\Store\Model\StoreManagerInterface;
-use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepositoryInterface;
 
 class BaseRepository
 {
     private array $loadedStores = [];
     private array $baseUrls = [];
-    private ?array $composerData = null;
 
     public function __construct(
         protected StoreManagerInterface $storeManager,
@@ -39,9 +35,7 @@ class BaseRepository
         protected EncryptorInterface $encryptor,
         protected ResourceConnection $resourceConnection,
         protected ScopeCodeResolver $scopeCodeResolver,
-        protected DateTime $dateTime,
-        protected ComponentRegistrarInterface $componentRegistrar,
-        protected FileDriver $fileDriver
+        protected DateTime $dateTime
     ) {
     }
 
@@ -132,33 +126,5 @@ class BaseRepository
         }
 
         return $this->baseUrls[$storeId];
-    }
-
-    protected function getComposerData(): array
-    {
-        if ($this->composerData !== null) {
-            return $this->composerData;
-        }
-
-        $this->composerData = [];
-
-        $path = $this->componentRegistrar->getPath('module', ConfigRepositoryInterface::EXTENSION_CODE);
-        if (!$path) {
-            return $this->composerData;
-        }
-
-        try {
-            $filePath = $path . '/composer.json';
-            if ($this->fileDriver->isExists($filePath)) {
-                $decoded = $this->json->unserialize(
-                    $this->fileDriver->fileGetContents($filePath)
-                );
-                $this->composerData = is_array($decoded) ? $decoded : [];
-            }
-        } catch (\Throwable $e) {
-            $this->composerData = [];
-        }
-
-        return $this->composerData;
     }
 }

@@ -67,13 +67,43 @@ class AddonFeed
         $addons = [];
         foreach ($this->cached() ?? $this->fetchAndCache() as $addon) {
             // An add-on already installed is not news; the panel is there to show what is new.
-            if ($this->installedPackages->getVersion((string)($addon['package'] ?? '')) !== '') {
+            $package = (string)($addon['package'] ?? '');
+            if ($package === FeedClient::CORE_PACKAGE || $this->installedPackages->getVersion($package) !== '') {
                 continue;
             }
             $addons[] = $addon;
         }
 
         return array_slice($addons, 0, max(0, $limit));
+    }
+
+    /**
+     * The latest version of Mago when it is newer than the installed one.
+     *
+     * This runs while the settings page is being rendered, so it only looks at what the panel's own
+     * request has already fetched.
+     *
+     * @return array{version: string, changelog_url: string}|null
+     */
+    public function getCoreUpdate(): ?array
+    {
+        if (!$this->configRepository->isAddonFeedEnabled()) {
+            return null;
+        }
+
+        // A branch has no version to compare, and whoever installed one does not wait for a release
+        $installed = $this->installedPackages->getVersion(FeedClient::CORE_PACKAGE);
+        if ($installed === '' || str_contains($installed, 'dev')) {
+            return null;
+        }
+
+        $latest = array_column($this->cached() ?? [], null, 'package')[FeedClient::CORE_PACKAGE] ?? [];
+        $version = ltrim((string)($latest['version'] ?? ''), 'v');
+        if (!version_compare($version, ltrim($installed, 'v'), '>')) {
+            return null;
+        }
+
+        return ['version' => 'v' . $version, 'changelog_url' => (string)($latest['changelog_url'] ?? '')];
     }
 
     /**

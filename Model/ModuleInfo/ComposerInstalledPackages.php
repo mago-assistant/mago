@@ -23,6 +23,15 @@ class ComposerInstalledPackages implements InstalledPackagesInterface
         return (string)InstalledVersions::getPrettyVersion($packageName);
     }
 
+    public function getReference(string $packageName): string
+    {
+        if ($packageName === '' || !InstalledVersions::isInstalled($packageName)) {
+            return '';
+        }
+
+        return (string)InstalledVersions::getReference($packageName);
+    }
+
     public function findPackageByPath(string $path): string
     {
         $modulePath = $this->normalize($path);

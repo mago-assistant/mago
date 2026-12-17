@@ -10,7 +10,6 @@ use Magento\Config\Model\ResourceModel\Config as ConfigData;
 use Magento\Config\Model\ResourceModel\Config\Data\CollectionFactory as ConfigDataCollectionFactory;
 use Magento\Framework\App\Config\ScopeCodeResolver;
 use Magento\Framework\App\ResourceConnection;
-use Magento\Framework\Filesystem\Driver\File as FileDriver;
 use Magento\Framework\Serialize\Serializer\Json;
 use Magento\Framework\Stdlib\DateTime\DateTime;
 use Magento\Store\Model\ScopeInterface;
@@ -18,8 +17,9 @@ use MagoAssistant\Mago\Api\Config\RepositoryInterface;
 use MagoAssistant\Mago\Model\Config\Repository;
 use MagoAssistant\Mago\Model\Config\SystemPromptBuilder;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLocaleResolver;
-use MagoAssistant\Mago\Test\Unit\Fakes\FakeComponentRegistrar;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeEncryptor;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeInstalledPackages;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeModuleInfoRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeProductMetadata;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeScopeConfig;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeStoreManager;
@@ -29,6 +29,35 @@ use PHPUnit\Framework\TestCase;
 
 class RepositoryTest extends TestCase
 {
+    private ?FakeModuleInfoRepository $moduleInfo = null;
+    private ?FakeInstalledPackages $installedPackages = null;
+
+    #[Test]
+    #[DataProvider('extensionVersions')]
+    public function itReportsTheInstalledVersion(string $version, string $reference, string $expected): void
+    {
+        $this->moduleInfo = (new FakeModuleInfoRepository())
+            ->withModule(RepositoryInterface::EXTENSION_CODE, 'mago-assistant/magento2-mago', $version);
+        $this->installedPackages = (new FakeInstalledPackages())
+            ->withPackage('mago-assistant/magento2-mago', $version, reference: $reference);
+
+        self::assertSame($expected, $this->repository([])->getExtensionVersion());
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function extensionVersions(): array
+    {
+        return [
+            'tag' => ['v1.2.0', '7fa5a644c9af', 'v1.2.0'],
+            'tag without v' => ['1.2.0', '7fa5a644c9af', 'v1.2.0'],
+            'branch' => ['dev-main', '7fa5a644c9af', 'dev-main (7fa5a64)'],
+            'branch without a known commit' => ['dev-main', '', 'dev-main'],
+            'unknown' => ['', '', 'unknown'],
+        ];
+    }
+
     #[Test]
     public function aStoreViewSettingCannotSwitchTheAssistantBackOn(): void
     {
@@ -172,10 +201,10 @@ class RepositoryTest extends TestCase
             $this->withoutConstructor(ResourceConnection::class),
             $this->withoutConstructor(ScopeCodeResolver::class),
             $this->withoutConstructor(DateTime::class),
-            new FakeComponentRegistrar(),
-            $this->withoutConstructor(FileDriver::class),
             $this->withoutConstructor(SystemPromptBuilder::class),
-            new FakeLocaleResolver()
+            new FakeLocaleResolver(),
+            $this->moduleInfo ?? new FakeModuleInfoRepository(),
+            $this->installedPackages ?? new FakeInstalledPackages()
         );
     }
 

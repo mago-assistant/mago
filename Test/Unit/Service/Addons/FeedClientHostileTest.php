@@ -110,7 +110,7 @@ final class FeedClientHostileTest extends TestCase
         ]]);
 
         self::assertSame(
-            ['name', 'package', 'description', 'url', 'version', 'released_at', 'icon'],
+            ['name', 'package', 'description', 'url', 'changelog_url', 'version', 'released_at', 'icon'],
             array_keys($addons[0])
         );
     }

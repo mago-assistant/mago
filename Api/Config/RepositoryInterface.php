@@ -44,6 +44,8 @@ interface RepositoryInterface
     public const XML_PATH_DOCS_REF = 'mago/docs/ref';
     public const XML_PATH_DOCS_TOP_K = 'mago/docs/top_k';
     /**
+     * The installed version, such as "v1.2.0", "dev-main (7fa5a64)" for a branch or "unknown"
+     *
      * @return string
      */
     public function getExtensionVersion(): string;

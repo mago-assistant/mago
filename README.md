@@ -158,8 +158,10 @@ Answer Feedback, Skills & Permissions, and a shortcut to Configuration.
 
 ### New add-ons in the chat panel (off by default)
 
-`Stores > Configuration > Mago Assistant > Add-ons > Show new add-ons` puts the newest Mago
-add-ons in the panel's welcome state. It is **off by default**, because switching it on lets the
+`Stores > Configuration > Mago Assistant > Add-ons > Show new add-ons and updates` puts the newest Mago
+add-ons in the panel's welcome state. The same feed says which Mago version is the latest: when it
+is newer than yours, the Version field under `General` says so, with a link to the changes. It is
+**off by default**, because switching it on lets the
 store reach out to a host that is not yours: `https://askmago.com/addons.json`, a public JSON
 document, fetched the first time an administrator opens the panel and then cached for a week.
 
