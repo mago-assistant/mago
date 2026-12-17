@@ -124,7 +124,7 @@ class AuditFiltersActionTest extends TestCase
     #[Test]
     public function anUnknownStoreViewIsRefused(): void
     {
-        self::assertStringContainsString('Unknown or inactive store view', $this->audit(['store' => 'nope'])['error']);
+        self::assertSame('missing_store_view', $this->audit(['store' => 'nope'])['error_code']);
     }
 
     /**

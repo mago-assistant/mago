@@ -76,7 +76,7 @@ final class EmptyCategoriesActionTest extends TestCase
     public function anUnknownOrInactiveStoreViewIsAnError(): void
     {
         self::assertSame(
-            ['error' => 'Unknown store view: closed'],
+            ['error' => 'Choose a store view.', 'error_code' => 'missing_store_view'],
             $this->action([])->execute(['action' => 'empty_categories', 'store' => 'closed'], 1)
         );
         self::assertSame([], $this->calls);

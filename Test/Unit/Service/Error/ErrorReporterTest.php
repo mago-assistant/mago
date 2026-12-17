@@ -186,6 +186,29 @@ final class ErrorReporterTest extends TestCase
     }
 
     /**
+     * "Failed to create page: <what the REST client reported>" is one failure, so support needs one search
+     */
+    #[Test]
+    public function aWrappedFailureKeepsTheReferenceItIsAlreadyLoggedUnder(): void
+    {
+        $inner = $this->reporter->reportRouteFailure(new \RuntimeException('SQLSTATE[23000]'));
+
+        $reference = $this->reporter->logMessage('Tool Error', 'Failed to create page: ' . $inner);
+
+        self::assertStringEndsWith($reference, $inner);
+        $log = $this->logger->getMessages();
+        self::assertCount(2, $log);
+        self::assertStringContainsString('[' . $reference . ']', $log[0]);
+        self::assertStringContainsString('[' . $reference . '] Failed to create page', $log[1]);
+    }
+
+    #[Test]
+    public function aReferenceFromSomewhereElseIsNotReused(): void
+    {
+        self::assertNotSame('deadbeef', $this->reporter->logMessage('Tool Error', 'Failed. Reference: deadbeef'));
+    }
+
+    /**
      * Magento's own validation tells the model what to change; a driver exception carries the query
      */
     #[Test]

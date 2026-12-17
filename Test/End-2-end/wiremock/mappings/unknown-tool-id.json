@@ -14,10 +14,10 @@
             "contains": "\"role\":\"tool\""
           },
           {
-            "contains": "Unknown indexer"
+            "contains": "Choose an available ID. Use the status action to list the options."
           },
           {
-            "contains": "valid_indexers"
+            "doesNotMatch": "(?s).*Unknown indexer.*"
           }
         ]
       },
@@ -101,10 +101,10 @@
             "contains": "\"role\":\"tool\""
           },
           {
-            "contains": "Unknown cache type"
+            "contains": "Choose an available ID. Use the status action to list the options."
           },
           {
-            "contains": "valid_cache_types"
+            "doesNotMatch": "(?s).*Unknown cache type.*"
           }
         ]
       },

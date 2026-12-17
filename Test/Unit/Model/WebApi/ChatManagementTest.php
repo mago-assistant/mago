@@ -18,13 +18,12 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
-use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeChatService;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUserContext;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -50,7 +49,7 @@ final class ChatManagementTest extends TestCase
             new FakeUserContext(self::ADMIN_USER_ID),
             new Json(),
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
-            new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
+            PrivacyFixture::service($vault),
             new ConfirmationClaim($this->repository, new Json(), new CompositePolicy()),
             new ListedConversations($this->repository, new CompositePolicy()),
             new CompositePolicy(),
@@ -197,7 +196,7 @@ final class ChatManagementTest extends TestCase
             new FakeUserContext(self::ADMIN_USER_ID),
             new Json(),
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
-            new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
+            PrivacyFixture::service($vault),
             new ConfirmationClaim($this->repository, new Json(), new CompositePolicy([$policy])),
             new ListedConversations($this->repository, new CompositePolicy([$policy])),
             new CompositePolicy([$policy]),

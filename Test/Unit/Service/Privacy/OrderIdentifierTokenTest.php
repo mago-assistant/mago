@@ -7,10 +7,10 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Privacy;
 
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\GetDocumentAction;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\ListDocumentsAction;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -28,7 +28,7 @@ final class OrderIdentifierTokenTest extends TestCase
     {
         $vault = new ConversationVault();
 
-        return [new PrivacyFilter($vault, new PiiHeuristic()), $vault];
+        return [PrivacyFixture::filter($vault), $vault];
     }
 
     /**

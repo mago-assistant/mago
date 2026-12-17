@@ -7,9 +7,8 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Privacy;
 
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -17,7 +16,7 @@ class PrivacyServiceTest extends TestCase
 {
     private function service(ConversationVault $vault): PrivacyService
     {
-        return new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic());
+        return PrivacyFixture::service($vault);
     }
 
     #[Test]
@@ -33,17 +32,21 @@ class PrivacyServiceTest extends TestCase
     }
 
     #[Test]
-    public function aShortIdCannotBreakUpAPhoneNumberOrAnEmailBeforeMasking(): void
+    public function itRebuildsKnownMessagesAndNeverReplaysMalformedOrSpoofedFailuresAsText(): void
     {
-        $vault = new ConversationVault();
-        $service = $this->service($vault);
-        $id = $vault->tokenise('1', 'customer');
-        $tokens = [];
-        $service->rehydrateArguments(['id' => $id], $tokens);
+        $service = $this->service(new ConversationVault());
+        $messages = $service->scrubMessages([
+            ['role' => 'tool', 'content' => '{"error_code":"missing_sku","error":"OLD_MARKER"}'],
+            ['role' => 'tool', 'content' => '{"error":"OLD_MARKER"'],
+            ['role' => 'tool', 'content' => '{"error":"The tool failed. Check what changed before trying again. Reference: 123abcde OLD_MARKER"}'],
+            ['role' => 'tool', 'content' => '{"rows":[{"error":"OLD_MARKER"}]}'],
+            ['role' => 'tool', 'content' => '{"skipped":true}'],
+        ]);
 
-        $result = $service->filterToolResult([], ['error' => 'ID 1: 0612345678, user1@example.test'], $tokens);
-
-        self::assertSame(['error' => 'ID mago://customer_1: mago://phone_1, mago://email_1'], $result);
+        self::assertStringNotContainsString('OLD_MARKER', (string)json_encode($messages));
+        self::assertSame('Provide the product SKU.', json_decode($messages[0]['content'], true)['error']);
+        self::assertSame('{"skipped":true}', $messages[4]['content']);
+        self::assertSame($messages, $service->scrubMessages($messages));
     }
 
     #[Test]

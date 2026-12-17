@@ -53,7 +53,9 @@ class Load extends Action implements HttpPostActionInterface
             }
 
             $conversation = $this->conversationRepository->getByIdForUser($conversationId, $adminUserId);
-            $messages = $this->conversationRepository->getMessages($conversationId);
+            $messages = $this->privacyService->filterStoredFailures(
+                $this->conversationRepository->getMessages($conversationId)
+            );
 
             // Stored messages are tokenised and go out that way, with the conversation's own vault
             // values beside them: the panel renders each message first and only then puts the

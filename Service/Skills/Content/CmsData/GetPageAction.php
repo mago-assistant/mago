@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Content\CmsData;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class GetPageAction implements ActionInterface
@@ -90,13 +91,13 @@ class GetPageAction implements ActionInterface
 
             $items = $result['items'] ?? [];
             if (empty($items)) {
-                return ['error' => 'Page not found: ' . $identifier];
+                return ToolError::NotFound->result();
             }
             $result = reset($items);
         }
 
         if (isset($result['error'])) {
-            return ['error' => 'Page not found: ' . $identifier];
+            return $result;
         }
 
         return [

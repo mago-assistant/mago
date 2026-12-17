@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Sales\OrderManager;
 
 use Magento\Framework\AuthorizationInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\AbstractDocument;
 
 class GetDocumentAction implements ActionInterface
@@ -73,7 +74,10 @@ class GetDocumentAction implements ActionInterface
         }
 
         if (!$this->authorization->isAllowed($documentType->getAclResource())) {
-            return ['error' => 'You do not have permission to access ' . $typeName . ' documents'];
+            return [
+                'error_code' => ToolError::AccessDenied->value,
+                'error' => 'You do not have permission to access ' . $typeName . ' documents',
+            ];
         }
 
         $documentNumber = $params['document_number'] ?? '';
@@ -83,7 +87,7 @@ class GetDocumentAction implements ActionInterface
 
         $documents = $documentType->list(['document_number' => $documentNumber])->documents(1);
         if ($documents === []) {
-            return ['error' => 'No ' . str_replace('_', ' ', $typeName) . ' has number ' . $documentNumber];
+            return ToolError::NotFound->result();
         }
 
         return $documents[0];

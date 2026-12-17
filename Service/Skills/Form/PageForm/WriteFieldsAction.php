@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Form\PageForm;
 
 use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Block\Adminhtml\ChatPanel;
 use MagoAssistant\Mago\Model\Form\PageContext;
@@ -201,7 +202,7 @@ class WriteFieldsAction extends AbstractPageFormAction implements ValidatingActi
 
         $targetMismatch = $this->findTargetMismatch($params, $pageContext);
         if ($targetMismatch !== null) {
-            return ['error' => $targetMismatch];
+            return ['error_code' => ToolError::StaleForm->value, 'error' => $targetMismatch];
         }
 
         $changes = $this->normalizeChanges($params['changes'] ?? null);
@@ -209,9 +210,7 @@ class WriteFieldsAction extends AbstractPageFormAction implements ValidatingActi
             return $this->missingChangesResult();
         }
 
-        $refusal = $this->findRefusedChange($changes, $pageContext);
-
-        return $refusal !== null ? ['error' => $refusal] : null;
+        return $this->findRefusedChange($changes, $pageContext);
     }
 
     private function findNavigationRefusal(array $params, bool $hasNoRoute): ?array
@@ -457,26 +456,39 @@ class WriteFieldsAction extends AbstractPageFormAction implements ValidatingActi
     /**
      * @param array<int,array{path:string,value:string}> $changes
      */
-    private function findRefusedChange(array $changes, PageContext $pageContext): ?string
+    private function findRefusedChange(array $changes, PageContext $pageContext): ?array
     {
         foreach ($changes as $change) {
             $field = $this->findField($pageContext, $change['path']);
             if ($field === null) {
-                return '"' . $change['path'] . '" is not a field on this form. Call describe_form to '
-                    . 'see the available field paths.';
+                return [
+                    'error_code' => ToolError::UnknownField->value,
+                    'error' => '"' . $change['path'] . '" is not a field on this form. Call describe_form to '
+                        . 'see the available field paths.',
+                ];
             }
-            if ($field['disabled']) {
-                return '"' . $change['path'] . '" is disabled on this form and cannot be written to.';
+            $lock = $this->findLock($field, $change['path'], $pageContext->namespace);
+            if ($lock !== null) {
+                return ['error_code' => ToolError::LockedField->value, 'error' => $lock];
             }
-            if ($field['hidden'] ?? false) {
-                return '"' . $change['path'] . '" is a hidden field on this form (a record id or a value carried '
-                    . 'along), never shown to the administrator, so it is not written to from the chat.';
-            }
-            if ($this->blockedFormFields->isBlocked($pageContext->namespace, $change['path'])) {
-                return 'Changing "' . $change['path'] . '" from the chat is turned off: a wrong value in the '
-                    . 'setting it stores can hand the storefront to someone else. Edit the field on the page '
-                    . 'yourself, where Magento checks the value.';
-            }
+        }
+
+        return null;
+    }
+
+    private function findLock(array $field, string $path, string $namespace): ?string
+    {
+        if ($field['disabled']) {
+            return '"' . $path . '" is disabled on this form and cannot be written to.';
+        }
+        if ($field['hidden'] ?? false) {
+            return '"' . $path . '" is a hidden field on this form (a record id or a value carried '
+                . 'along), never shown to the administrator, so it is not written to from the chat.';
+        }
+        if ($this->blockedFormFields->isBlocked($namespace, $path)) {
+            return 'Changing "' . $path . '" from the chat is turned off: a wrong value in the '
+                . 'setting it stores can hand the storefront to someone else. Edit the field on the page '
+                . 'yourself, where Magento checks the value.';
         }
 
         return null;

@@ -240,8 +240,8 @@ card shows to the administrator.
 A `confirm` event also carries each tool call's `id`. With several writes in one turn the panel
 shows a tick list where nothing starts ticked; the confirm request then sends the ticked ids as `tool_call_ids`, and
 `executeConfirmedTools()` answers every unticked call with `{"skipped": true, ...}` without
-running it. A tool that returns an `error` key is reported to the panel with a `tool_status` of
-`failed` and the error as `message`.
+running it. A tool failure gives the panel a `tool_status` of `failed`. The status, stored
+result and provider request all use the same [Mago error message](building-a-tool.md#reporting-a-failure).
 
 #### `PresentableToolInterface`
 
@@ -868,7 +868,8 @@ Add a `system.xml` field under `Stores > Configuration > Mago Assistant > Tools`
 - **Classify every output field** (`getFieldClassification()`, required since 2.0.0) — the privacy filter strips any field you do not declare, so an incomplete map silently empties your tool's output. Fields that can carry personal data are `PiiClass::STRIP` (or `TOKENISE` for bare linkable ids); see `docs/privacy-mode/README.md` for the four canonical shapes.
 - **Depend on an optional module? Implement `AvailabilityAwareToolInterface`** — return `false` from `isAvailable()` when the module is off, and the registry leaves the tool out entirely. Do not inject services of that module in the constructor: the registry instantiates every tool, so a missing dependency breaks all of them. `Service\Skills\Inventory\StockLevelMsi` shows the pattern.
 - **Never return secrets** — API keys, passwords, tokens should never appear in tool output. They would be sent to the LLM.
-- **Handle errors gracefully** — throw exceptions with clear messages. The ChatService catches them and reports to the user.
+- **Report validation failures** with a [tool error code](building-a-tool.md#reporting-a-failure).
+  An exception or a plain error string gives the user a reference for support.
 
 ---
 

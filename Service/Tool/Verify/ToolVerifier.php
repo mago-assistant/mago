@@ -10,6 +10,7 @@ use MagoAssistant\Mago\Api\Acl;
 use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
 use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
+use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
 use MagoAssistant\Mago\Service\Manifest\ManifestChecker;
 use MagoAssistant\Mago\Service\Manifest\ManifestTool;
@@ -93,8 +94,17 @@ class ToolVerifier
      */
     public function run(ToolInterface $tool, array $params): ToolRun
     {
-        $result = $tool->execute($params);
-        $classes = $tool->getFieldClassification($this->actionOf($params));
+        try {
+            $classes = $tool->getFieldClassification($this->actionOf($params));
+            $refusal = $tool instanceof ValidatingToolInterface && !$tool->isReadOnlyAction($params)
+                ? $tool->findRefusal($params)
+                : null;
+            $result = $refusal ?? $tool->execute($params);
+        } catch (\Throwable $e) {
+            $modelView = $this->privacyFilter->filter([], ['error' => $e]);
+
+            return new ToolRun(['error' => $e->getMessage()], $modelView, [$this->reportError($modelView['error'])]);
+        }
         $modelView = $this->privacyFilter->filter($classes, $result);
 
         return new ToolRun(

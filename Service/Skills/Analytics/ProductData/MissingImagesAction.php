@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 use Magento\Catalog\Api\ProductTypeListInterface;
 use Magento\Store\Api\Data\StoreInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\ActiveStores;
@@ -125,7 +126,7 @@ class MissingImagesAction implements ActionInterface
     {
         $stores = $this->activeStores->select(trim((string)($params['store'] ?? '')));
         if ($stores === null) {
-            return ['error' => 'Unknown store view: ' . trim((string)($params['store'] ?? ''))];
+            return ToolError::MissingStoreView->result();
         }
 
         $typeInput = trim((string)($params['type'] ?? ''));

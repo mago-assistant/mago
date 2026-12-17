@@ -104,7 +104,7 @@ TEXT;
 
         $parent = $this->apiClient->get('products/' . urlencode($parentSku), [], $adminUserId);
         if (isset($parent['error'])) {
-            return ['error' => 'Configurable parent not found: ' . $parentSku];
+            return $parent;
         }
         if (($parent['type_id'] ?? '') !== 'configurable') {
             return ['error' => 'Product "' . $parentSku . '" is not a configurable product'];

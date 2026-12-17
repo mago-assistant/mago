@@ -7,11 +7,10 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Privacy;
 
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
-use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\LookupCustomerAction;
 use MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\RecentSignupsAction;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -39,7 +38,7 @@ final class CustomerIdentifierTokenTest extends TestCase
     {
         $vault = new ConversationVault();
 
-        return [new PrivacyFilter($vault, new PiiHeuristic()), $vault];
+        return [PrivacyFixture::filter($vault), $vault];
     }
 
     /**
@@ -109,7 +108,7 @@ final class CustomerIdentifierTokenTest extends TestCase
     public function aMaskedCityWrittenBackIsFlaggedForTheConfirmationWarning(): void
     {
         $vault = new ConversationVault();
-        $service = new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic());
+        $service = PrivacyFixture::service($vault);
 
         self::assertTrue($service->containsPersonalToken(['city' => 'mago://city_1']));
     }
@@ -118,7 +117,7 @@ final class CustomerIdentifierTokenTest extends TestCase
     public function aMaskedNameWrittenBackIsFlaggedForTheConfirmationWarning(): void
     {
         $vault = new ConversationVault();
-        $service = new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic());
+        $service = PrivacyFixture::service($vault);
 
         self::assertTrue($service->containsPersonalToken(['firstname' => 'mago://name_1']));
         self::assertFalse($service->containsSensitiveToken(['firstname' => 'mago://name_1']));

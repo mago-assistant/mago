@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Docs\DocsSearch;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Model\Doc\Repository as DocRepository;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
@@ -81,7 +82,7 @@ class GetDocAction implements ActionInterface
 
         $doc = $this->docRepository->getById($id);
         if ($doc === null) {
-            return ['error' => 'Doc not found: ' . $id];
+            return ToolError::NotFound->result();
         }
 
         $content = (string)($doc['content'] ?? '');

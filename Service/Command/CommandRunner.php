@@ -8,8 +8,11 @@ namespace MagoAssistant\Mago\Service\Command;
 
 use Magento\Framework\AuthorizationInterface;
 use MagoAssistant\Mago\Api\Command\CommandInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
+use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
+use MagoAssistant\Mago\Service\Error\ToolFailureFormatter;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 
 /**
@@ -25,7 +28,8 @@ class CommandRunner
         private readonly CommandRegistry $registry,
         private readonly AuthorizationInterface $authorization,
         private readonly ToolRegistry $toolRegistry,
-        private readonly ToolAccess $toolAccess
+        private readonly ToolAccess $toolAccess,
+        private readonly ToolFailureFormatter $failures
     ) {
     }
 
@@ -271,31 +275,51 @@ class CommandRunner
         // Denied before validation: it may already reach the service the admin was not granted
         $denial = $this->toolAccess->denialReason($tool, $toolCall['input'], $adminUserId);
         if ($denial !== null) {
-            return '**Error:** ' . $denial;
+            return '**Error:** ' . ToolError::AccessDenied->result()['error'];
         }
-        $refusal = $tool->findRefusal($toolCall['input']);
-        if ($refusal === null) {
-            return null;
+        try {
+            $refusal = $tool->findRefusal($toolCall['input']);
+            if ($refusal === null) {
+                return null;
+            }
+            $alternatives = $this->renderValidIds($tool, $refusal);
+        } catch (\Throwable $e) {
+            $refusal = ['error' => $e];
+            $alternatives = '';
         }
 
-        return '**Error:** ' . (string)($refusal['error'] ?? 'The tool refused this call.')
-            . $this->renderValidIds($refusal);
+        // The reply is saved as assistant text and reaches the provider on the next turn.
+        return '**Error:** ' . $this->failures->format($refusal)['error'] . $alternatives;
     }
 
     /**
-     * The ids a refusal offers instead, from its valid_* list of ['id' => ..., 'title' => ...] pairs
+     * Only offer IDs already declared in the tool's public parameter schema. A refusal
+     * can otherwise put arbitrary diagnostic text in its list of alternatives.
      *
      * @param array<string, mixed> $refusal
      * @return string
      */
-    private function renderValidIds(array $refusal): string
+    private function renderValidIds(ToolInterface $tool, array $refusal): string
     {
         $validIds = array_merge(...array_values(array_map(
             static fn (array $pairs): array => array_column($pairs, 'id'),
             array_filter($refusal, $this->isValidIdList(...), ARRAY_FILTER_USE_BOTH)
         )));
 
-        return $validIds === [] ? '' : "\n\nValid IDs: `" . implode('`, `', $validIds) . '`';
+        if ($validIds === []) {
+            return '';
+        }
+        $requested = array_fill_keys(array_filter($validIds, 'is_string'), true);
+        $declared = [];
+        foreach ($tool->getParameterSchema()['properties'] ?? [] as $property) {
+            foreach ($property['enum'] ?? [] as $id) {
+                if (is_string($id) && isset($requested[$id])) {
+                    $declared[] = $id;
+                }
+            }
+        }
+
+        return $declared === [] ? '' : "\n\nValid IDs: `" . implode('`, `', $declared) . '`';
     }
 
     /**

@@ -6,10 +6,8 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Tool\Verify;
 
-use MagoAssistant\Mago\Service\Privacy\ConversationVault;
+use Magento\Framework\Exception\LocalizedException;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Api\Acl;
 use MagoAssistant\Mago\Service\Tool\Verify\AclResourceIndex;
 use MagoAssistant\Mago\Service\Tool\Verify\CheckStatus;
@@ -25,6 +23,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeOptInTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Service\Manifest\ManifestChecker;
 use MagoAssistant\Mago\Service\Manifest\ManifestTool;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -235,10 +234,44 @@ final class ToolVerifierTest extends TestCase
 
         $run = $this->verifier()->run($tool, ['action' => 'check']);
 
+        self::assertStringContainsString('Reference: ', $run->modelView['error']);
+        self::assertStringNotContainsString('VIES is unreachable', $run->modelView['error']);
         self::assertSame(
-            ['The tool returned an error: VIES is unreachable'],
+            ['The tool returned an error: ' . $run->modelView['error']],
             $this->messagesWith(CheckStatus::Warning, $run->checks)
         );
+    }
+
+    #[Test]
+    public function aRefusedWriteShowsOnlyTheKnownMessageAndNeverRuns(): void
+    {
+        $tool = $this->createMock(ManifestTool::class);
+        $tool->method('isReadOnlyAction')->willReturn(false);
+        $tool->expects(self::once())->method('findRefusal')->willReturn([
+            'error_code' => 'missing_store_view',
+            'error' => 'DIAGNOSTIC_MARKER',
+        ]);
+        $tool->expects(self::never())->method('execute');
+
+        $run = $this->verifier()->run($tool, ['action' => 'update']);
+
+        self::assertSame(['error' => 'Choose a store view.', 'error_code' => 'missing_store_view'], $run->modelView);
+        self::assertSame(
+            ['The tool returned an error: Choose a store view.'],
+            $this->messagesWith(CheckStatus::Warning, $run->checks)
+        );
+    }
+
+    #[Test]
+    public function aThrownExceptionIsAlsoReportedByReference(): void
+    {
+        $tool = $this->createStub(ManifestTool::class);
+        $tool->method('execute')->willThrowException(new LocalizedException(__('DIAGNOSTIC_MARKER')));
+
+        $run = $this->verifier()->run($tool, []);
+
+        self::assertStringContainsString('Reference: ', $run->modelView['error']);
+        self::assertStringNotContainsString('DIAGNOSTIC_MARKER', (string)json_encode([$run->modelView, $run->checks]));
     }
 
     #[Test]
@@ -340,7 +373,7 @@ final class ToolVerifierTest extends TestCase
     private function verifier(?ManifestChecker $manifestChecker = null): ToolVerifier
     {
         return new ToolVerifier(
-            new PrivacyFilter(new ConversationVault(), new PiiHeuristic()),
+            PrivacyFixture::filter(),
             new AclResourceIndex(FakeAclResourceProvider::withResources(self::ACL)),
             new ToolAccess(new FakeAuthorization(), new FakePermissionChecker()),
             $manifestChecker

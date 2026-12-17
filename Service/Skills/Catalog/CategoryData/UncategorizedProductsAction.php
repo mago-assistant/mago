@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Catalog\CategoryData;
 
 use Magento\Store\Api\Data\StoreInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -103,7 +104,7 @@ class UncategorizedProductsAction implements ActionInterface
     {
         $stores = $this->activeStores->select(trim((string)($params['store'] ?? '')));
         if ($stores === null) {
-            return ['error' => 'Unknown store view: ' . trim((string)($params['store'] ?? ''))];
+            return ToolError::MissingStoreView->result();
         }
 
         $onlyLive = filter_var($params['only_live'] ?? true, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? true;

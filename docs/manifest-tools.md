@@ -250,8 +250,8 @@ actions; `mago:tool:verify` fails on a name that differs between two actions.
   nothing, or cannot be read as the type `as` names, is left out of the body: `as="int"` takes a
   whole number only (`5.7` and `abc` are left out, never rounded), and `as="list"` wraps a single
   value without splitting it on commas.
-- A step that fails stops the action. Steps before it are not undone; when one of them wrote, the
-  error says which, so the model does not repeat it.
+- A step that fails stops the action. Earlier writes remain in effect. Check what changed
+  before retrying. Support can use the reference to look up the failed step in the local log.
 - The confirmation card lists what the model sent and, below it, the calls as they are sent: per
   step the method and the route with its values filled in, the store view, and for a `POST` or
   `PUT` the whole body, including every `<field value="...">` and manifest default. A step whose
@@ -302,10 +302,9 @@ id) reaches the model as `{"result": true}`, also when the action has `<pick>` e
 answered that way is left out unless the manifest gives `result` a rule, and so is a field called
 `result` inside a record.
 
-**Reserved field names.** `error` is the tool's own error message and `client_directive` is how a
-built-in tool steers the admin's browser: a route field with either name is always left out of a
-result. A response containing only an `error` string stops the action before the next step. The
-client discards the string and returns a generic failure with a log reference.
+**Reserved field names.** Mago reserves `error` and `error_code` for failures and `client_directive`
+for browser actions. It leaves these fields out of route records. A response containing only
+an `error` string, with or without an `error_code`, stops the action as a failed call.
 The chat turns `_links` and `admin_url` in a result into links in its answer, so a route field with
 either name is always left out as well, at every depth: the links of a result come from the
 action's `<link>` and from nowhere else. `items`, `total_count`, `result`, `label` and `url` are what the tool
@@ -351,8 +350,9 @@ Three things to weigh yourself:
   descriptions to the model. Make it `public` only when the merchant controls where it comes from.
 - **Text written by staff** is treated as trusted. If staff paste customer text into it (an order
   note quoting an e-mail), it is customer text.
-- **Error messages of your routes** can appear in the store's local logs. Keep customer text out of
-  them. The model receives a fixed explanation or a generic failure with a log reference.
+- **Tool failures** use the [shared error format](building-a-tool.md#reporting-a-failure).
+  Field rules cannot make a diagnostic public. Keep personal data out of route errors
+  because support can read the masked diagnostic in the local log.
 
 And three ways to break the rule without meaning to:
 
@@ -401,8 +401,8 @@ Next to the checks every tool gets, a manifest tool is checked for:
 - things that read as if they work and do nothing: a `when` that is more than one placeholder, a
   `<pick>` or link `from` that names a field inside another;
 - what reaches the model: a link label naming a field that is not public (fails), an action without
-  field rules, a catch-all that is not `strip`, a public catch-all, public free text, a `<pick>` without a rule, a rule for `error`
-  or for `url` next to links (warnings);
+  field rules, a catch-all that is not `strip`, a public catch-all, public free text, a `<pick>` without a rule,
+  a rule for `error` or `error_code`, or a rule for `url` next to links (warnings);
 - no `TODO` left over from the draft.
 
 When the tool is not found, the command says where to look: the manifest was left out (see

@@ -10,9 +10,7 @@ use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
-use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Skills\SwitchOnCheck;
 use MagoAssistant\Mago\Service\Tool\Verify\AclResourceIndex;
 use MagoAssistant\Mago\Service\Tool\Verify\ToolCheck;
@@ -22,6 +20,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeOptInTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -112,7 +111,7 @@ final class SwitchOnCheckTest extends TestCase
     private function verifier(): ToolVerifier
     {
         return new ToolVerifier(
-            new PrivacyFilter(new ConversationVault(), new PiiHeuristic()),
+            PrivacyFixture::filter(),
             new AclResourceIndex(FakeAclResourceProvider::withResources(self::DECLARED_ACL)),
             new ToolAccess(new FakeAuthorization(), new FakePermissionChecker())
         );

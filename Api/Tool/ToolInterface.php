@@ -30,7 +30,8 @@ interface ToolInterface
     public function getParameterSchema(): array;
 
     /**
-     * Execute the tool with given parameters
+     * Execute the tool with given parameters. Return a ToolError result for a known
+     * validation failure. A plain error string is a local diagnostic.
      *
      * @param array $params
      * @return array

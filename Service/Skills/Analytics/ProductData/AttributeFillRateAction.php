@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 
 use MagoAssistant\Mago\Api\Data\ExportColumn;
 use MagoAssistant\Mago\Api\Skill\ExportableActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\ActiveStores;
@@ -128,6 +129,9 @@ class AttributeFillRateAction implements ExportableActionInterface
     public function execute(array $params, int $adminUserId): array
     {
         $resolved = $this->resolve($params);
+        if ($resolved instanceof ToolError) {
+            return $resolved->result();
+        }
         if (is_string($resolved)) {
             return ['error' => $resolved];
         }
@@ -200,20 +204,20 @@ class AttributeFillRateAction implements ExportableActionInterface
     {
         $resolved = $this->resolve($params);
 
-        return is_string($resolved) ? [] : $this->leastFilledFirst($this->built($resolved['scope'])['attributes']);
+        return is_array($resolved) ? $this->leastFilledFirst($this->built($resolved['scope'])['attributes']) : [];
     }
 
     /**
      * @param array<array-key,mixed> $params
-     * @return string|array{scope:AttributeFillRateScope,store:?StoreInterface,attribute_set:string} The error when
-     *     the store view or attribute set is unknown
+     * @return ToolError|string|array{scope:AttributeFillRateScope,store:?StoreInterface,attribute_set:string}
+     *     The error when the store view or attribute set is unknown
      */
-    private function resolve(array $params): string|array
+    private function resolve(array $params): ToolError|string|array
     {
         $storeCode = trim((string)($params['store'] ?? ''));
         $store = $storeCode === '' ? null : ($this->activeStores->select($storeCode)[0] ?? null);
         if ($storeCode !== '' && $store === null) {
-            return 'Unknown store view: ' . $storeCode;
+            return ToolError::MissingStoreView;
         }
 
         $setInput = trim((string)($params['attribute_set'] ?? ''));

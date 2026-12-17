@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Content\CmsData;
 
 use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -118,7 +119,10 @@ class CreateBlockAction implements CautionedActionInterface
         $storeId = (int)($params['store_id'] ?? 0);
         $storeCode = $this->scopeContext->getRestStoreCode($storeId);
         if ($storeCode === null) {
-            return ['error' => $this->scopeContext->getUnknownStoreViewError($storeId)];
+            return [
+                'error_code' => ToolError::MissingStoreView->value,
+                'error' => $this->scopeContext->getUnknownStoreViewError($storeId),
+            ];
         }
 
         $block = [

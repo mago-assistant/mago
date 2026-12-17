@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Content;
 
 use Magento\Catalog\Api\Data\ProductInterface;
 use Magento\Catalog\Api\ProductRepositoryInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
@@ -73,7 +74,10 @@ class ContentGenerator implements ToolInterface
 
         $storeId = (int)($params['store_id'] ?? 0);
         if ($storeId !== 0 && !$this->scopeContext->hasStoreView($storeId)) {
-            return ['error' => $this->scopeContext->getUnknownStoreViewError($storeId)];
+            return [
+                'error_code' => ToolError::MissingStoreView->value,
+                'error' => $this->scopeContext->getUnknownStoreViewError($storeId),
+            ];
         }
         $scopeLabel = $storeId === 0
             ? 'default scope (shared by all store views)'
@@ -82,7 +86,7 @@ class ContentGenerator implements ToolInterface
         try {
             $product = $this->productRepository->get($sku, false, $storeId);
         } catch (\Throwable $e) {
-            return ['error' => 'Product not found: ' . $sku];
+            return ToolError::NotFound->result();
         }
 
         // If content is provided, this is a save action

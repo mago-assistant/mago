@@ -59,7 +59,9 @@ return [
 return [PiiClass::ANY => [PiiClass::PUBLIC]];
 ```
 
-Do not declare `error` (envelope, always kept and heuristic-rescrubbed). Do not declare `admin_url`
+Mago handles [tool failures](../building-a-tool.md#reporting-a-failure) before field classification
+and checks stored results again when a chat reopens. Reserve `error` and `error_code` for failures.
+A nested integer count such as `last_24h.error` needs its own field rule. Do not declare `admin_url`
 (always stripped centrally, it embeds the admin secret key; the panel re-attaches deep links
 UI-side). A field carrying a full backend URL under another name is `[PiiClass::TOKENISE, 'url']`
 (AdminNavigator does this): the provider sees `[url_N]`, display rehydration hands the admin the

@@ -87,7 +87,7 @@ class GetBySkuAction implements ActionInterface
         $result = $this->apiClient->get('products/' . urlencode($sku), [], $adminUserId);
 
         if (isset($result['error'])) {
-            return ['error' => 'Product not found: ' . $sku];
+            return $result;
         }
 
         $customAttributes = [];

@@ -18,9 +18,6 @@ use MagoAssistant\Mago\Service\Api\InProcess\RouteResolver;
 use MagoAssistant\Mago\Service\Manifest\ManifestChecker;
 use MagoAssistant\Mago\Service\Manifest\ManifestTool;
 use MagoAssistant\Mago\Service\Manifest\Placeholders;
-use MagoAssistant\Mago\Service\Privacy\ConversationVault;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 use MagoAssistant\Mago\Service\Tool\Verify\AclResourceIndex;
 use MagoAssistant\Mago\Service\Tool\Verify\ToolVerifier;
@@ -31,6 +28,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
 use MagoAssistant\Mago\Test\Unit\Fakes\ManifestToolBuilder;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
@@ -139,7 +137,7 @@ final class VerifyManifestToolTest extends TestCase
         return new CommandTester(new VerifyTool(
             new ToolRegistry(null, [], [$provider]),
             new ToolVerifier(
-                new PrivacyFilter(new ConversationVault(), new PiiHeuristic()),
+                PrivacyFixture::filter(),
                 $aclIndex,
                 new ToolAccess(new FakeAuthorization(), new FakePermissionChecker()),
                 new ManifestChecker($routes, $aclIndex, $moduleManager, new Placeholders())

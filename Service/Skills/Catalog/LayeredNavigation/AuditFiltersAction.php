@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation;
 use Magento\Store\Api\Data\StoreInterface;
 use Magento\Store\Model\StoreManagerInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\ActiveStores;
 
@@ -105,7 +106,7 @@ class AuditFiltersAction implements ActionInterface
     {
         $store = $this->store(trim((string)($params['store'] ?? '')));
         if ($store === null) {
-            return ['error' => 'Unknown or inactive store view: ' . trim((string)($params['store'] ?? ''))];
+            return ToolError::MissingStoreView->result();
         }
         $storeId = (int)$store->getId();
         $category = $this->category(trim((string)($params['category'] ?? '')), $storeId);

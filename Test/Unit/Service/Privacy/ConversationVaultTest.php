@@ -80,23 +80,6 @@ class ConversationVaultTest extends TestCase
     }
 
     #[Test]
-    public function itRestoresTheExactLegacyTokenEvenWhenAShortValueOccursInAnotherToken(): void
-    {
-        $storage = $this->inMemoryStorage();
-        $storage->rows[7] = [['token' => 'mago://tax_id_3', 'value' => '3', 'type' => 'tax_id']];
-        $vault = new ConversationVault($storage);
-        $vault->beginConversation(7);
-        $name = $vault->tokenise('Sample 3', 'name');
-        $tokens = [];
-
-        self::assertSame('ID 3', $vault->rehydrate('ID mago://tax_id_3', $tokens));
-        self::assertSame(
-            'No match for ' . $name . ' with ID mago://tax_id_3',
-            $vault->concealArguments($vault->concealKnownValues('No match for Sample 3 with ID 3'), $tokens)
-        );
-    }
-
-    #[Test]
     public function anUnknownTokenIsNotReadAsTheKnownTokenItStartsWith(): void
     {
         $vault = new ConversationVault();

@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Catalog\CategoryData;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -104,7 +105,7 @@ class EmptyCategoriesAction implements ActionInterface
     {
         $stores = $this->activeStores->select(trim((string)($params['store'] ?? '')));
         if ($stores === null) {
-            return ['error' => 'Unknown store view: ' . trim((string)($params['store'] ?? ''))];
+            return ToolError::MissingStoreView->result();
         }
 
         $limit = ResultLimit::fromParams($params, self::DEFAULT_LIMIT);

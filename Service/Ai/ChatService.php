@@ -17,6 +17,7 @@ use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
 use MagoAssistant\Mago\Api\Tool\PresentableToolInterface;
 use MagoAssistant\Mago\Api\Tool\ExportableToolInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Api\Tool\UpfrontGuidanceToolInterface;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
@@ -546,22 +547,27 @@ class ChatService implements ChatServiceInterface
                 continue;
             }
             // Before the card, for every write: the card would look right while a broken character is saved.
-            $controlCharacter = $this->toolCallGate->findControlCharacter(
-                $this->inputForAction($tool, $toolCall['input'] ?? [])
-            );
-            if ($controlCharacter !== null) {
-                $refusals[$toolCall['id']] = $this->toolCallGate->controlCharacterRefusal($controlCharacter);
+            $input = $toolCall['input'] ?? [];
+            if ($this->toolCallGate->containsControlCharacter($this->inputForAction($tool, $input))) {
+                $refusals[$toolCall['id']] = ToolError::InvalidCharacter->result();
                 continue;
             }
-            if ($tool instanceof AdminAwareValidatingToolInterface && $adminUserId) {
-                $refusal = $tool->findRefusalFor($toolCall['input'] ?? [], $adminUserId);
-            } elseif ($tool instanceof ValidatingToolInterface) {
-                $refusal = $tool->findRefusal($toolCall['input'] ?? []);
-            } else {
-                continue;
-            }
-            if ($refusal !== null) {
-                $refusals[$toolCall['id']] = $refusal;
+            try {
+                if ($tool instanceof AdminAwareValidatingToolInterface && $adminUserId) {
+                    $refusal = $tool->findRefusalFor($input, $adminUserId);
+                } elseif ($tool instanceof ValidatingToolInterface) {
+                    $refusal = $tool->findRefusal($input);
+                } else {
+                    continue;
+                }
+                if ($refusal !== null) {
+                    $refusals[$toolCall['id']] = $this->privacyService->filterToolResult(
+                        $tool->getFieldClassification((string)($input['action'] ?? '')),
+                        $refusal
+                    );
+                }
+            } catch (\Throwable $e) {
+                $refusals[$toolCall['id']] = $this->privacyService->filterToolResult([], ['error' => $e]);
             }
         }
 
@@ -723,7 +729,7 @@ class ChatService implements ChatServiceInterface
     }
 
     /**
-     * The tool_status event that closes a call: "done", or "failed" with the tool's own error text
+     * The tool_status event that closes a call: "done", or "failed" with Mago's error text
      *
      * @param string $toolName
      * @param array<string, mixed> $result
@@ -752,7 +758,7 @@ class ChatService implements ChatServiceInterface
      * Compared as the stored row holds them, so with their privacy tokens on both sides.
      *
      * @param array<string, mixed> $toolCall
-     * @return array{error: string}|null
+     * @return array{error:string,error_code:string}|null
      */
     private function changedSinceShown(array $toolCall, ?int $adminUserId): ?array
     {
@@ -769,8 +775,7 @@ class ChatService implements ChatServiceInterface
             return null;
         }
 
-        return ['error' => 'What this action sends has changed since it was shown, so nothing was done. '
-            . 'Propose the action again, so the admin can confirm what is sent now.'];
+        return ToolError::ChangedCall->result();
     }
 
     /**
@@ -1056,7 +1061,7 @@ class ChatService implements ChatServiceInterface
     {
         $tool = $this->toolRegistry->getTool($toolCall['name'], $adminUserId);
         if (!$tool) {
-            return ['error' => 'Tool not found: ' . $toolCall['name']];
+            return ToolError::UnknownTool->result();
         }
 
         // Only what the action declares runs, which is also all the confirmation card shows: a key
@@ -1065,14 +1070,11 @@ class ChatService implements ChatServiceInterface
         $this->logDroppedArguments($tool, $toolCall, $input);
         $denial = $this->getDenialReason($tool, $input, $adminUserId);
         if ($denial !== null) {
-            return ['error' => $denial];
+            return ToolError::AccessDenied->result();
         }
 
-        // The tool's own declaration of how the invoked action's output crosses to the LLM (#97).
-        $classes = $tool->getFieldClassification((string)($input['action'] ?? ''));
-        $argumentTokens = [];
-
         try {
+            $classes = $tool->getFieldClassification((string)($input['action'] ?? ''));
             $this->debugLogger->addLog('Tool Execute', [
                 'tool' => $toolCall['name'],
                 'action' => $input['action'] ?? null,
@@ -1083,44 +1085,30 @@ class ChatService implements ChatServiceInterface
             // (#114); the confirmation card shows them in plain text with a warning instead.
             // Checked BEFORE rehydration.
             if (!$tool->isReadOnlyAction($input) && $this->privacyService->containsSensitiveToken($input)) {
-                return ['error' => 'This action would write an admin URL into data. Ask the '
-                    . 'administrator to enter it directly on the form or in the request.'];
+                return ToolError::AdminUrl->result();
             }
             // Also on the paths without a pre-card refusal (REST, a confirmed call).
-            $controlCharacter = $tool->isReadOnlyAction($input)
-                ? null
-                : $this->toolCallGate->findControlCharacter($input);
-            if ($controlCharacter !== null) {
-                return $this->toolCallGate->controlCharacterRefusal($controlCharacter);
+            if (!$tool->isReadOnlyAction($input) && $this->toolCallGate->containsControlCharacter($input)) {
+                return ToolError::InvalidCharacter->result();
             }
             if (!$tool->isReadOnlyAction($input) && $this->privacyService->containsCustomerWrittenToken($input)) {
-                return ['error' => 'This action would copy text a customer wrote (a review, its title or '
-                    . 'the reviewer\'s nickname) into store data, which is never done. Ask the administrator '
-                    . 'to enter the text directly on the form or in the request.'];
+                return ToolError::CustomerText->result();
             }
             // The model only ever saw tokens for scrubbed values, so swap them back to real values on
             // every execution path (read, stream, confirm); the persistent vault resolves tokens from
             // earlier turns and across the confirm round-trip. A token the vault cannot resolve
             // (forged, or minted in another conversation) must never reach a write: it would persist
             // "[order_1]" verbatim into real data. Refuse instead.
-            $input = $this->privacyService->rehydrateArguments($input, $argumentTokens);
+            $input = $this->privacyService->rehydrateArguments($input);
             if (!$tool->isReadOnlyAction($input) && $this->privacyService->containsToken($input)) {
-                return ['error' => 'This action refers to a value that is masked for privacy. Ask the '
-                    . 'administrator to enter it directly on the form or in the request.'];
+                return ToolError::MaskedValue->result();
             }
             if ($adminUserId !== null) {
                 $input['_admin_user_id'] = $adminUserId;
             }
-            return $this->presentToolResult($tool, $input, $tool->execute($input), $classes, $argumentTokens);
+            return $this->presentToolResult($tool, $input, $tool->execute($input), $classes);
         } catch (\Throwable $e) {
-            $error = $this->errorReporter->reportToolFailure('Tool Error ' . $toolCall['name'], $e);
-            // The exception message can embed a rehydrated argument, so it goes through the filter
-            // (its "error" envelope is re-scrubbed) rather than straight to the LLM.
-            return $this->privacyService->filterToolResult(
-                $classes,
-                ['error' => $error],
-                $argumentTokens + $this->errorReporter->takeReferenceMessages()
-            );
+            return $this->privacyService->filterToolResult([], ['error' => $e]);
         }
     }
 
@@ -1131,15 +1119,13 @@ class ChatService implements ChatServiceInterface
      *
      * @param array<string,array{0:string,1?:string}> $classes
      * @param array<string, mixed> $result
-     * @param array<array-key,string> $argumentTokens
      * @return array<string, mixed>
      */
     private function presentToolResult(
         ToolInterface $tool,
         array $input,
         array $result,
-        array $classes,
-        array $argumentTokens
+        array $classes
     ): array {
         $toolName = $tool->getName();
         $linksBefore = count($this->pendingEntityLinks);
@@ -1151,11 +1137,7 @@ class ChatService implements ChatServiceInterface
             // entity id against the open form and stages the real values, so a token there makes
             // every form write fail the identity check.
             $directive = $this->clientDirectiveOf($result);
-            $result = $this->privacyService->filterToolResult(
-                $classes,
-                $this->withoutClientDirective($result),
-                $argumentTokens + $this->errorReporter->takeReferenceMessages()
-            );
+            $result = $this->privacyService->filterToolResult($classes, $this->withoutClientDirective($result));
             // An entity a write just created or changed carries an edit link; hold it for the answer
             // that follows and take it out of what the model sees, so the panel shows the link
             // deterministically instead of relying on the model to copy the token into its prose.
@@ -1165,7 +1147,9 @@ class ChatService implements ChatServiceInterface
                 'is_error' => isset($result['error']),
                 'field_count' => count($result),
             ]);
-            $presented = $this->capToolResult($this->withClientDirective($result, $directive), $toolName);
+            $presented = isset($result['error'])
+                ? $result
+                : $this->capToolResult($this->withClientDirective($result, $directive), $toolName);
 
             return $presented;
         } finally {

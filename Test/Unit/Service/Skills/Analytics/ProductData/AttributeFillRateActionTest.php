@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Analytics\ProductData;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Analytics\ProductData\AttributeFillRateAction;
 use MagoAssistant\Mago\Service\Skills\Analytics\ProductData\AttributeFillRateScope;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\ActiveStores;
@@ -100,7 +101,7 @@ final class AttributeFillRateActionTest extends TestCase
 
         $result = $this->action($report)->execute(['action' => 'attribute_fill_rate', 'store' => 'closed'], 1);
 
-        self::assertSame(['error' => 'Unknown store view: closed'], $result);
+        self::assertSame(ToolError::MissingStoreView->result(), $result);
         self::assertSame([], $report->scopes);
     }
 

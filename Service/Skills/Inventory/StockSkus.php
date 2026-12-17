@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Inventory;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
+
 /**
  * The SKUs of a stock_level or stock_level_msi call, read once: "skus" for several products, "sku"
  * for one. Magento matches SKUs case-insensitively, so repeats that differ only in case count once.
@@ -37,14 +39,23 @@ final readonly class StockSkus
         return new self(array_values($unique));
     }
 
-    public function findRefusal(string $toolName): ?string
+    public function findRefusal(): ?ToolError
     {
         return match (true) {
-            $this->skus === [] => $toolName . ' needs skus, or sku for one product',
-            count($this->skus) > self::MAX_SKUS => 'At most ' . self::MAX_SKUS . ' SKUs per call, '
-                . count($this->skus) . ' were given. Split them over several calls.',
+            $this->skus === [] => ToolError::MissingSku,
+            count($this->skus) > self::MAX_SKUS => ToolError::TooManySkus,
             default => null,
         };
+    }
+
+    /**
+     * An unknown SKU is an answer, not a failure: as an "error" the row would lose the SKU it is about.
+     *
+     * @return array{sku: string, found: false}
+     */
+    public static function notFoundRow(string $sku): array
+    {
+        return ['sku' => $sku, 'found' => false];
     }
 
     public static function key(string $sku): string

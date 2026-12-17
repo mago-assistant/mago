@@ -15,6 +15,7 @@ use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
 use MagoAssistant\Mago\Api\Tool\UpfrontGuidanceToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class IndexerManager implements
@@ -198,6 +199,7 @@ class IndexerManager implements
         }
 
         return [
+            'error_code' => ToolError::InvalidId->value,
             'error' => sprintf('Unknown indexer "%s". It is not one of this store\'s indexers.', $this->truncateId($id)),
             'valid_indexers' => $this->idTitlePairs($indexers),
         ];

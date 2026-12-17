@@ -522,11 +522,13 @@ class ManifestChecker
                 . 'prompt injection arrives'
             );
         }
-        if (isset($fields['error'])) {
-            $checks[] = ToolCheck::warning(
-                $label . ' declares a field called error. That name is the tool\'s own error message, so a '
-                . 'route field called error is always left out of the result'
-            );
+        foreach (['error', 'error_code'] as $name) {
+            if (isset($fields[$name])) {
+                $checks[] = ToolCheck::warning(
+                    $label . ' declares a field called ' . $name . '. Mago reserves that name for failures '
+                    . 'and leaves it out of route records'
+                );
+            }
         }
         if ($action['links'] !== [] && ($fields['url'][0] ?? 'tokenise') !== 'tokenise') {
             $checks[] = ToolCheck::warning(

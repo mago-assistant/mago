@@ -22,6 +22,7 @@ use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
 use MagoAssistant\Mago\Api\Tool\ExportableToolInterface;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Export\ExportRefusedException;
 
 abstract class AbstractSkill implements
@@ -147,7 +148,7 @@ abstract class AbstractSkill implements
         }
 
         if (!$this->isAllowed($params, $action)) {
-            return ['error' => 'You do not have permission to access this data'];
+            return ToolError::AccessDenied->result();
         }
 
         return $action->execute($params, (int)($params['_admin_user_id'] ?? 0));

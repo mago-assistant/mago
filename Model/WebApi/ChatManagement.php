@@ -121,7 +121,9 @@ class ChatManagement implements ChatManagementInterface
         try {
             $adminUserId = $this->requireAdminUserId();
             $conversation = $this->conversationRepository->getByIdForUser($conversationId, $adminUserId);
-            $messages = $this->conversationRepository->getMessages($conversationId);
+            $messages = $this->privacyService->filterStoredFailures(
+                $this->conversationRepository->getMessages($conversationId)
+            );
 
             // Stored copies are tokenised; rehydrate for the caller like the panel's Load does
             // (#97 decision 5). The list endpoint keeps tokenised titles: rehydrating would need a
@@ -343,6 +345,9 @@ class ChatManagement implements ChatManagementInterface
                 'role' => $msg['role'],
                 'content' => $msg['content'] ?? '',
             ];
+            if ($msg['role'] === 'tool' && isset($msg['tool_call_id'])) {
+                $entry['tool_call_id'] = (string)$msg['tool_call_id'];
+            }
 
             if (!empty($msg['tool_calls'])) {
                 $toolCalls = $msg['tool_calls'];

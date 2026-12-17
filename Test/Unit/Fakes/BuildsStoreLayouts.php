@@ -10,7 +10,6 @@ use Magento\Store\Api\Data\GroupInterface;
 use Magento\Store\Api\Data\StoreInterface;
 use Magento\Store\Api\Data\WebsiteInterface;
 use Magento\Store\Model\StoreManagerInterface;
-use PHPUnit\Framework\MockObject\MockObject;
 
 /**
  * Store manager doubles for the two layouts the scope logic has to tell apart.
@@ -21,7 +20,7 @@ trait BuildsStoreLayouts
      * One website "Main Website" (base) with store group "Main Website Store" holding the store
      * views "Hyva" (id 1, default) and "Luma" (id 2).
      */
-    protected function multiStoreManager(): StoreManagerInterface&MockObject
+    protected function multiStoreManager(): StoreManagerInterface
     {
         $hyva = $this->storeView(1, 'default', 'Hyva', 1, 1);
         $luma = $this->storeView(2, 'luma', 'Luma', 1, 1);
@@ -37,7 +36,7 @@ trait BuildsStoreLayouts
     /**
      * One website with a single store view "Hyva" (id 1).
      */
-    protected function singleStoreManager(): StoreManagerInterface&MockObject
+    protected function singleStoreManager(): StoreManagerInterface
     {
         $hyva = $this->storeView(1, 'default', 'Hyva', 1, 1);
 
@@ -59,8 +58,8 @@ trait BuildsStoreLayouts
         array $groups,
         array $stores,
         StoreInterface $defaultStore
-    ): StoreManagerInterface&MockObject {
-        $storeManager = $this->createMock(StoreManagerInterface::class);
+    ): StoreManagerInterface {
+        $storeManager = $this->createStub(StoreManagerInterface::class);
         $storeManager->method('getWebsites')->willReturn($websites);
         $storeManager->method('getGroups')->willReturn($groups);
         $storeManager->method('getStores')->willReturn($stores);
@@ -71,7 +70,7 @@ trait BuildsStoreLayouts
 
     protected function website(int $id, string $code, string $name, int $defaultGroupId): WebsiteInterface
     {
-        $website = $this->createMock(WebsiteInterface::class);
+        $website = $this->createStub(WebsiteInterface::class);
         $website->method('getId')->willReturn($id);
         $website->method('getCode')->willReturn($code);
         $website->method('getName')->willReturn($name);
@@ -82,7 +81,7 @@ trait BuildsStoreLayouts
 
     protected function group(int $id, string $name, int $websiteId, int $defaultStoreId): GroupInterface
     {
-        $group = $this->createMock(GroupInterface::class);
+        $group = $this->createStub(GroupInterface::class);
         $group->method('getId')->willReturn($id);
         $group->method('getName')->willReturn($name);
         $group->method('getWebsiteId')->willReturn($websiteId);
@@ -99,7 +98,7 @@ trait BuildsStoreLayouts
         int $groupId,
         bool $isActive = true
     ): StoreInterface {
-        $store = $this->createMock(StoreInterface::class);
+        $store = $this->createStub(StoreInterface::class);
         $store->method('getId')->willReturn($id);
         $store->method('getCode')->willReturn($code);
         $store->method('getName')->willReturn($name);

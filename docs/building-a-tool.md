@@ -89,8 +89,7 @@ The methods, and what goes wrong with each:
 - `getFieldClassification(string $action = '')`: a whitelist, see step 4.
 - `getInstructions()`: reaches the model only after the first call. Use it for how to present the
   result, never for how to call the tool.
-- `execute(array $params)`: return an array. For an expected failure (an external service is down,
-  nothing found) return `['error' => '...']` so the model can explain it.
+- `execute(array $params)` returns an array. Use a [tool error](#reporting-a-failure) when the action fails.
 
 Optional interfaces in `MagoAssistant\Mago\Api\Tool`:
 
@@ -105,6 +104,45 @@ Optional interfaces in `MagoAssistant\Mago\Api\Tool`:
 
 Use Magento repositories and `SearchCriteriaBuilder`, never raw SQL, and inject
 `Magento\Framework\HTTP\Client\Curl` for external HTTP with an explicit timeout.
+
+### Reporting a failure
+
+In `execute()` or `findRefusal()`, choose a reason from
+[`MagoAssistant\Mago\Api\Tool\ToolError`](../Api/Tool/ToolError.php). For example, a tool that
+requires a store view can ask the merchant to choose one.
+
+```php
+use MagoAssistant\Mago\Api\Tool\ToolError;
+
+if (empty($params['store'])) {
+    return ToolError::MissingStoreView->result();
+}
+```
+
+The provider sees `{"error":"Choose a store view.","error_code":"missing_store_view"}`.
+For a missing SKU use `ToolError::MissingSku->result()`. Mago builds the message from the
+code and discards any accompanying text or fields. Keep `error` and `error_code` reserved
+for failures. A tool can also return just `['error_code' => 'missing_store_view']`.
+
+A helper that cannot return a result throws `ToolErrorException` with the same reason, for
+example `throw new ToolErrorException(ToolError::InvalidPeriod)`.
+
+A lookup that finds nothing is `ToolError::NotFound`. When one call looks up several records,
+report a miss in its own row, such as `['sku' => 'A-1', 'found' => false]`. An `error` in a row
+replaces the whole row, so nobody can tell which record it was about.
+
+`InternalApiClientInterface` adds the code for a denied permission or a missing record. Return
+that result unchanged to keep the reason; text you put around it only reaches the local log.
+
+An unrecognized code, a thrown exception or an existing `['error' => '...']` result still
+marks the action as failed. Mago logs the diagnostic with its usual masking in
+`var/log/mago-error.log`. The provider and conversation history get a generic message with
+the same reference as the log entry. Leave personal data and secrets out of diagnostics.
+Never put a diagnostic in an ordinary public field such as `message`.
+
+Run `bin/magento mago:tool:verify` with your tool name and sample parameters to check the
+filtered message. Its warning shows the same text as the provider preview. Use `--show-raw`
+only when it is safe to print the original result locally.
 
 ## 4. Classify every returned field
 
@@ -135,8 +173,7 @@ model can still count and list the records, link to them and pass the token back
 the admin reads the real text in the panel; the model cannot read, quote, summarise or search it.
 Numbers, booleans, dates, ids and values from a fixed list the store defines are safe. Imported
 content (a supplier feed, a marketplace) is for you to weigh: `PUBLIC` only when the merchant
-controls its source. Do not quote stored customer text in an `error` either: that key always
-crosses. `mago:tool:verify` checks the shape of your rules, not what the fields hold. The full
+controls its source. `mago:tool:verify` checks the shape of your rules, not what the fields hold. The full
 rule, with the ways to break it by accident, is in
 [manifest-tools.md](manifest-tools.md#text-someone-else-wrote-never-goes-to-the-model).
 
@@ -147,7 +184,8 @@ How the privacy filter applies the map:
   of scalars inherits the rule of the key it sits under.
 - A scalar without a rule is stripped silently. When the assistant answers as if data is missing,
   check this map first.
-- `error` always crosses, so a failure can be explained.
+- Mago formats [failures](#reporting-a-failure) before applying field rules. A catch-all rule
+  cannot expose the diagnostic or turn a failed action into a success.
 - `admin_url` classified as `PUBLIC` is tokenised anyway, because it embeds the admin secret key.
   Left out of the map, it is stripped like any other field.
 - An explicit `STRIP` on a key drops the whole subtree under it.

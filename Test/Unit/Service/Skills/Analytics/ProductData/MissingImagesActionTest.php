@@ -10,6 +10,7 @@ use Magento\Catalog\Api\Data\ProductTypeInterface;
 use Magento\Catalog\Api\ProductTypeListInterface;
 use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 use MagoAssistant\Mago\Service\Skills\Analytics\ProductData\AttributeFillRateAction;
 use MagoAssistant\Mago\Service\Skills\Analytics\ProductData\MissingImagesAction;
@@ -210,7 +211,7 @@ final class MissingImagesActionTest extends TestCase
     public function anUnknownOrInactiveStoreViewIsAnError(): void
     {
         self::assertSame(
-            ['error' => 'Unknown store view: closed'],
+            ToolError::MissingStoreView->result(),
             $this->action([])->execute(['action' => 'missing_images', 'store' => 'closed'], 1)
         );
         self::assertSame([], $this->calls);

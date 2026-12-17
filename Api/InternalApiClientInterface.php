@@ -8,7 +8,8 @@ namespace MagoAssistant\Mago\Api;
 
 /**
  * Runs a Magento web API route on behalf of an admin user and hands back what the REST API would
- * have answered, decoded. A failure comes back as ['error' => message], never as an exception.
+ * have answered, decoded. A failure comes back as ['error' => message], never as an exception,
+ * with the ToolError value as error_code when Mago knows the reason.
  * Tools may pass that message to the model. Use a fixed explanation or a log reference and
  * keep the route's own exception text and parameters local.
  *

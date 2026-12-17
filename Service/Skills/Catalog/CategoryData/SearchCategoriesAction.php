@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Catalog\CategoryData;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -118,7 +119,7 @@ class SearchCategoriesAction implements ActionInterface
         }
         $stores = $this->activeStores->select(trim((string)($params['store'] ?? '')));
         if ($stores === null) {
-            return ['error' => 'Unknown store view: ' . trim((string)($params['store'] ?? ''))];
+            return ToolError::MissingStoreView->result();
         }
 
         /** @var array<string, array<string, mixed>> $matches One row per category and per store view values */
