@@ -35,14 +35,14 @@ class VersionField extends Field
 
         $update = $this->addonFeed->getCoreUpdate();
         if ($update !== null) {
-            $parts[] = $this->escapeHtml(__('New version %1 is available', $update['version']));
+            $parts[] = $this->escapeHtml((string)__('New version %1 is available', $update['version']));
         }
         if ($update !== null && $update['changelog_url'] !== '') {
             $parts[] = sprintf(
                 '<a href="%s" target="_blank" rel="noopener noreferrer" aria-label="%s">%s</a>',
                 $this->escapeUrl($update['changelog_url']),
                 $this->escapeHtmlAttr((string)__('View changes in %1 (opens in a new tab)', $update['version'])),
-                $this->escapeHtml(__('View changes'))
+                $this->escapeHtml((string)__('View changes'))
             );
         }
 
