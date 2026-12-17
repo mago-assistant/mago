@@ -41,6 +41,9 @@ class CustomerAttributesActionTest extends TestCase
 
     private FakeInternalApiClient $apiClient;
 
+    /** @var list<string> Customers found earlier in the conversation */
+    private array $foundCustomers = ['52'];
+
     #[Test]
     public function itReturnsLabelsAndReadableValues(): void
     {
@@ -48,7 +51,7 @@ class CustomerAttributesActionTest extends TestCase
 
         self::assertSame([
             'po_required' => 'Yes',
-            'order_limit' => '2500.0000',
+            'order_limit' => '2500',
             'segment' => 'Wholesale',
             'channels' => 'Web, Phone order',
             'relation_code' => 'ERP-778',
@@ -240,6 +243,23 @@ class CustomerAttributesActionTest extends TestCase
     }
 
     #[Test]
+    public function aSingleMatchComesWithAllReadableAttributes(): void
+    {
+        $action = $this->action();
+        $this->apiClient->withResponseForEvery(FakeInternalApiClient::GET, [
+            'items' => [['id' => 52, 'custom_attributes' => self::STORED]],
+            'total_count' => 1,
+        ]);
+
+        $result = $action->execute(['filter_attribute' => 'relation_code', 'value' => 'ERP-778'], 7);
+
+        self::assertSame(
+            ['po_required', 'order_limit', 'segment', 'channels', 'relation_code'],
+            array_keys($result['customers'][0]['attributes'])
+        );
+    }
+
+    #[Test]
     public function itRefusesAHiddenAttributeWithoutReadingTheCustomer(): void
     {
         $result = $this->read($this->action(), self::STORED, ['attributes' => ['contact_phone']]);
@@ -259,6 +279,29 @@ class CustomerAttributesActionTest extends TestCase
         self::assertSame([], $this->apiClient->callsOf(FakeInternalApiClient::GET));
     }
 
+    #[Test]
+    public function aGarbledTokenMeansTheOnlyCustomerOfTheConversation(): void
+    {
+        self::assertSame(
+            52,
+            $this->read($this->action(), self::STORED, ['customer' => 'mago://customer_id_1'])['customer_id']
+        );
+
+        $this->foundCustomers = ['52', '53'];
+        self::assertArrayHasKey(
+            'error',
+            $this->read($this->action(), self::STORED, ['customer' => 'mago://customer_id_1'])
+        );
+    }
+
+    #[Test]
+    public function aFilterThatCannotBeUsedDoesNotStopReadingTheCustomer(): void
+    {
+        $result = $this->read($this->action(), self::STORED, ['filter_attribute' => 'entity_id', 'value' => '52']);
+
+        self::assertSame('Yes', $result['attributes']['po_required']);
+    }
+
     /**
      * @return array<string, array{mixed}>
      */
@@ -269,6 +312,7 @@ class CustomerAttributesActionTest extends TestCase
             'path' => ['52/../../orders/1'],
             'name' => ['Sanne'],
             'zero' => ['0'],
+            'an id this conversation never showed' => ['1'],
             'list' => [['52']],
         ];
     }
@@ -426,13 +470,17 @@ class CustomerAttributesActionTest extends TestCase
         $adminUrl = $this->createStub(SecureAdminUrl::class);
         $adminUrl->method('getUrl')->willReturn('http://example.test/admin/customer/52');
         $this->apiClient = new FakeInternalApiClient();
+        $vault = new ConversationVault();
+        foreach ($this->foundCustomers as $id) {
+            $vault->tokenise($id, 'customer');
+        }
 
         return new CustomerAttributesAction($this->apiClient, $adminUrl, new CustomAttributes(
             $metadata,
             $setup,
             (new FakeConfigRepository())->withCustomerAttributeClasses($choices),
             $logger
-        ));
+        ), $vault);
     }
 
     /**

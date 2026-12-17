@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Analytics\CustomerData;
 
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
@@ -16,16 +17,21 @@ use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
  */
 class CustomerAttributesAction implements ActionInterface
 {
+    private const CUSTOMER_TOKEN = 'customer';
     private const MAX_MATCHES = 20;
     /** Goes with every answer: from the instructions alone the model reported a hidden attribute as empty */
     private const NOTE = 'Only the attributes in labels were read. Asked about anything else, say that you are not '
-        . 'allowed to read it or that it does not exist; never say that it is empty or not saved.';
+        . 'allowed to read it or that it does not exist; never say that it is empty or not saved. Numbers are '
+        . 'stored without a unit: give them as they are, without a currency. Always name '
+        . 'the customer as "customer" followed by the customer_id token: it tells the administrator whose '
+        . 'attributes these are, and it is what a follow-up question has to pass as customer.';
     private const NEWEST_FIRST = [['field' => 'created_at', 'direction' => 'DESC']];
 
     public function __construct(
         private readonly InternalApiClientInterface $apiClient,
         private readonly SecureAdminUrl $secureAdminUrl,
-        private readonly CustomAttributes $customAttributes
+        private readonly CustomAttributes $customAttributes,
+        private readonly ConversationVault $vault
     ) {
     }
 
@@ -59,8 +65,8 @@ class CustomerAttributesAction implements ActionInterface
             'customer' => [
                 'type' => 'string',
                 'description' => 'For customer_attributes to read one customer: the customer id token exactly as '
-                    . 'lookup_customer returned it in entity_id, or a search by filter_attribute in customer_id. A '
-                    . 'number only when the administrator typed a customer id; a relation code is not one.',
+                    . 'lookup_customer returned it in entity_id, or a search by filter_attribute in customer_id. '
+                    . 'Never a number: without the token, or when the administrator typed an id, search first.',
             ],
             'attributes' => [
                 'type' => 'array',
@@ -101,7 +107,7 @@ class CustomerAttributesAction implements ActionInterface
         );
 
         return [
-            'customer_id' => [PiiClass::TOKENISE, 'customer'],
+            'customer_id' => [PiiClass::TOKENISE, self::CUSTOMER_TOKEN],
             'admin_url' => [PiiClass::TOKENISE, 'url'],
             'attribute' => [PiiClass::PUBLIC],
             'label' => [PiiClass::PUBLIC],
@@ -120,13 +126,12 @@ class CustomerAttributesAction implements ActionInterface
             . 'value, so copy it exactly. When the administrator asks for something that is not in "labels", '
             . 'say that you cannot read it, also when you answer the rest of the question; never give another '
             . 'attribute\'s value for it. You can only read these attributes, not change them. A search returns '
-            . 'the number of customers and their ids, with the values of attributes when you name those, the '
-            . 'newest ' . self::MAX_MATCHES . ' when is_partial is true; use lookup_customer with an id when the '
-            . 'administrator wants to know who it is. Say which attribute you searched, with the name in '
-            . 'searched_by, above all '
-            . 'when nothing was found: the administrator may have meant another one. A customer for whom '
-            . 'nothing was saved is not in the result, also not when searching for No: mention that when you '
-            . 'report a number of customers with No.';
+            . 'the number of customers and their ids, with their attributes when you name those or when there '
+            . 'is one match, the newest ' . self::MAX_MATCHES . ' when is_partial is true; use lookup_customer '
+            . 'with an id when the administrator wants to know who it is. Say which attribute you searched, with '
+            . 'the name in searched_by, above all when nothing was found: the administrator may have meant '
+            . 'another one. A customer for whom nothing was saved is not in the result, also not when searching '
+            . 'for No: mention that when you report a number of customers with No.';
     }
 
     public function execute(array $params, int $adminUserId): array
@@ -140,7 +145,12 @@ class CustomerAttributesAction implements ActionInterface
             return ['error' => 'This store has no extra customer attributes the assistant may read.'];
         }
 
-        return $this->textParam($params, 'filter_attribute') === ''
+        // Some models fill in every parameter, so a filter that cannot be used does not stand in the way
+        $filterAttribute = $this->textParam($params, 'filter_attribute');
+        $isRead = $filterAttribute === ''
+            || (!isset($readable[$filterAttribute]) && $this->textParam($params, 'customer') !== '');
+
+        return $isRead
             ? $this->read($params, $readable, $adminUserId)
             : $this->search($params, $readable, $adminUserId);
     }
@@ -152,10 +162,10 @@ class CustomerAttributesAction implements ActionInterface
      */
     private function read(array $params, array $readable, int $adminUserId): array
     {
-        $customerId = $this->textParam($params, 'customer');
-        if (!ctype_digit($customerId) || (int)$customerId === 0) {
-            return ['error' => 'customer must be a customer id. Find the customer with lookup_customer first, or use '
-                . 'filter_attribute and value to search by one of these attributes.'];
+        $customerId = $this->customerId($this->textParam($params, 'customer'));
+        if ($customerId === null) {
+            return ['error' => 'customer is not the id token of a customer found in this conversation. Search first, '
+                . 'with filter_attribute and value or with lookup_customer, and use the id token from that result.'];
         }
 
         $selected = $this->selectedAttributes($params, $readable);
@@ -163,18 +173,33 @@ class CustomerAttributesAction implements ActionInterface
             return $this->notReadable($readable);
         }
 
-        $customer = $this->apiClient->get('customers/' . (int)$customerId, [], $adminUserId);
+        $customer = $this->apiClient->get('customers/' . $customerId, [], $adminUserId);
         if (isset($customer['error'])) {
             return ['error' => $customer['error']];
         }
 
         return [
-            'customer_id' => (int)$customerId,
+            'customer_id' => $customerId,
             'attributes' => $this->valuesOf($customer, $selected),
             'labels' => $this->labelsOf($selected),
-            'admin_url' => $this->customerUrl((int)$customerId),
+            'admin_url' => $this->customerUrl($customerId),
             'note' => self::NOTE,
         ];
+    }
+
+    /**
+     * Only a customer this conversation has found: without the token at hand the model made up a number, and the
+     * answer was about somebody else. A token that does not exist is a garbled one, which is no problem as long
+     * as there is only one customer it can stand for.
+     */
+    private function customerId(string $customer): ?int
+    {
+        $found = $this->vault->valuesOfType(self::CUSTOMER_TOKEN);
+        if (str_starts_with($customer, 'mago://') && count($found) === 1) {
+            return (int)$found[0];
+        }
+
+        return in_array($customer, $found, true) ? (int)$customer : null;
     }
 
     /**
@@ -212,7 +237,11 @@ class CustomerAttributesAction implements ActionInterface
 
         $customers = $result['items'] ?? [];
         $total = (int)($result['total_count'] ?? count($customers));
-        $selected = $this->requestedCodes($params) === [] ? [] : $this->selectedAttributes($params, $readable);
+        // A single match is the customer the administrator is asking about, so it comes with its attributes: in
+        // a follow-up question the model searches again instead of reading the customer by id
+        $selected = count($customers) === 1 || $this->requestedCodes($params) !== []
+            ? $this->selectedAttributes($params, $readable)
+            : [];
 
         return [
             'searched_by' => $attribute->label,

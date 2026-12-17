@@ -88,7 +88,7 @@ final readonly class CustomAttribute
 
         return match ($this->kind) {
             AttributeKind::Boolean => ['0' => 'No', '1' => 'Yes'][$value] ?? null,
-            AttributeKind::Number => is_numeric($value) ? $value : null,
+            AttributeKind::Number => is_numeric($value) ? $this->withoutTrailingZeros($value) : null,
             AttributeKind::Option => $this->options[$value] ?? null,
             AttributeKind::Options => $this->optionLabels(explode(',', $value)),
             AttributeKind::Text => $value,
@@ -117,6 +117,14 @@ final readonly class CustomAttribute
             'value' => $stored,
             'condition_type' => $this->kind === AttributeKind::Options ? 'finset' : 'eq',
         ];
+    }
+
+    /**
+     * A decimal comes out of the database as 2500.0000
+     */
+    private function withoutTrailingZeros(string $number): string
+    {
+        return str_contains($number, '.') ? rtrim(rtrim($number, '0'), '.') : $number;
     }
 
     private function optionValue(string $labelOrValue): ?string

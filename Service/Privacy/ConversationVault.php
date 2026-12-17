@@ -210,6 +210,23 @@ class ConversationVault
         return strtr($text, $argumentTokens);
     }
 
+    /**
+     * The values of one type this conversation holds, so a tool can tell an id that was shown from one that
+     * was made up.
+     *
+     * @return list<string>
+     */
+    public function valuesOfType(string $type): array
+    {
+        $prefix = PiiClass::tokenType($type) . "\0";
+        $keys = array_filter(
+            array_keys($this->tokenByValue),
+            static fn (string $key): bool => str_starts_with($key, $prefix)
+        );
+
+        return array_values(array_map(static fn (string $key): string => substr($key, strlen($prefix)), $keys));
+    }
+
     private function persist(string $token, string $value, string $type): void
     {
         if ($this->conversationId !== null && $this->storage !== null) {
