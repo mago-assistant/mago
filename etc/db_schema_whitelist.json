@@ -183,7 +183,8 @@
             "pause_after_items": true,
             "ai_token_budget": true,
             "ai_tokens_used": true,
-            "reminded_at": true
+            "reminded_at": true,
+            "starts_at": true
         },
         "index": {
             "MAGO_JOB_STATUS": true,

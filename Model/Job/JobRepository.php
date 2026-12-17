@@ -44,7 +44,8 @@ class JobRepository implements JobRepositoryInterface
                 'conversation_id' => $newJob->conversationId,
                 'title' => mb_substr($newJob->title, 0, 255),
                 'definition' => $this->json->serialize($newJob->definition),
-                'status' => $newJob->awaitsApproval ? JobStatus::Paused->value : JobStatus::Queued->value,
+                'status' => $this->initialStatus($newJob)->value,
+                'starts_at' => $newJob->startsAt?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
                 'status_message' => $newJob->awaitsApproval ? $this->approvalMessage(count($newJob->items)) : null,
                 'total_items' => count($newJob->items),
                 'proposed_items' => $newJob->awaitsApproval ? count($newJob->items) : 0,
@@ -303,8 +304,34 @@ class JobRepository implements JobRepositoryInterface
             (string)($row['status_message'] ?? ''),
             $row['pause_after_items'] === null ? null : (int)$row['pause_after_items'],
             $row['ai_token_budget'] === null ? null : (int)$row['ai_token_budget'],
-            (int)$row['ai_tokens_used']
+            (int)$row['ai_tokens_used'],
+            empty($row['starts_at']) ? null : new \DateTimeImmutable((string)$row['starts_at'], new \DateTimeZone('UTC'))
         );
+    }
+
+    private function initialStatus(NewJob $newJob): JobStatus
+    {
+        return match (true) {
+            $newJob->awaitsApproval => JobStatus::Paused,
+            $newJob->startsAt !== null => JobStatus::Scheduled,
+            default => JobStatus::Queued,
+        };
+    }
+
+    public function releaseDueJobs(): array
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $due = array_map('intval', $connection->fetchCol(
+            $connection->select()
+                ->from($this->table(self::JOB_TABLE), ['entity_id'])
+                ->where('status = ?', JobStatus::Scheduled->value)
+                ->where('starts_at <= UTC_TIMESTAMP()')
+        ));
+
+        return array_values(array_filter(
+            $due,
+            fn (int $jobId): bool => $this->transition($jobId, [JobStatus::Scheduled], JobStatus::Queued)
+        ));
     }
 
     private function table(string $name): string

@@ -188,7 +188,7 @@
         <column xsi:type="int" name="conversation_id" unsigned="true" nullable="true" comment="Conversation the job was started from"/>
         <column xsi:type="varchar" name="title" nullable="false" length="255" comment="Title"/>
         <column xsi:type="mediumtext" name="definition" nullable="false" comment="What the job does, JSON"/>
-        <column xsi:type="varchar" name="status" nullable="false" length="20" default="queued" comment="queued, running, paused, completed, failed, cancelled"/>
+        <column xsi:type="varchar" name="status" nullable="false" length="20" default="queued" comment="scheduled, queued, running, paused, completed, failed, cancelled"/>
         <column xsi:type="text" name="status_message" nullable="true" comment="Why the job is paused or failed"/>
         <column xsi:type="int" name="total_items" unsigned="true" nullable="false" default="0" comment="Items"/>
         <column xsi:type="int" name="applied_items" unsigned="true" nullable="false" default="0" comment="Applied items"/>
@@ -204,6 +204,7 @@
         <column xsi:type="timestamp" name="started_at" nullable="true" comment="Started At"/>
         <column xsi:type="timestamp" name="finished_at" nullable="true" comment="Finished At"/>
         <column xsi:type="timestamp" name="reminded_at" nullable="true" comment="When the admin was reminded that changes wait for them"/>
+        <column xsi:type="timestamp" name="starts_at" nullable="true" comment="Not before this moment, UTC: a job scheduled for later"/>
         <constraint xsi:type="primary" referenceId="PRIMARY">
             <column name="entity_id"/>
         </constraint>

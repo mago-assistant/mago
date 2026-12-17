@@ -37,7 +37,7 @@ final class JobFixture
     /**
      * @param array<string, string> $productsBySku sku => product id
      */
-    public function createJob(array $productsBySku, bool $awaitsApproval = false, string $title = 'Integration test job'): int
+    public function createJob(array $productsBySku, bool $awaitsApproval = false, string $title = 'Integration test job', ?\DateTimeImmutable $startsAt = null): int
     {
         return $this->jobs->create(new NewJob(
             self::JOB_TYPE,
@@ -52,7 +52,8 @@ final class JobFixture
             null,
             null,
             null,
-            $awaitsApproval
+            $awaitsApproval,
+            $startsAt
         ));
     }
 

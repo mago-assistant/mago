@@ -92,6 +92,9 @@ final class JobProgress
         if ($this->status === JobStatus::Queued) {
             return (string)__('Starts in a moment.');
         }
+        if ($this->status === JobStatus::Scheduled) {
+            return (string)__('Waits for its start time. Nothing is changed before then.');
+        }
 
         return (string)($this->total() === 1
             ? __('%1 of 1 product processed (%2%)', $this->processed(), $this->percentage())
