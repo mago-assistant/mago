@@ -61,6 +61,14 @@ final class RecipientResolverTest extends TestCase
     }
 
     #[Test]
+    public function itKnowsWhichAdminEachRecipientIsSoOnlyTheOwnerCanAskOn(): void
+    {
+        $recipients = $this->recipients(['manager@shop.test', 'agency@example.com']);
+
+        self::assertSame([self::OWNER, 8, null], array_map(static fn (Recipient $recipient): ?int => $recipient->adminUserId, $recipients));
+    }
+
+    #[Test]
     public function itEmailsTheOwnerOnceWhenTheirAddressIsAlsoListed(): void
     {
         self::assertCount(1, $this->recipients(['OWNER@shop.test']));

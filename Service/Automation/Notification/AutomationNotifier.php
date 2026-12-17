@@ -54,7 +54,8 @@ class AutomationNotifier
                 (string)$result->subject,
                 $this->answerHtml->forReader((string)$result->message, $recipient->maySeeCustomerData),
                 $url,
-                $jobUrl
+                $jobUrl,
+                $this->followUpUrl($automation, $recipient, $result)
             ));
             if ($isSent) {
                 $emailed[] = $recipient->name;
@@ -65,6 +66,22 @@ class AutomationNotifier
             && $this->deliver(fn () => $this->channel->inbox((string)$result->subject, $result->summary, $jobUrl ?: $url, $isProblem));
 
         return new Notified($emailed, $isInInbox);
+    }
+
+    /**
+     * Only the owner can open the run's conversation: it is theirs, the chat shows nobody else's
+     */
+    private function followUpUrl(Automation $automation, Recipient $recipient, RunResult $result): string
+    {
+        if ($result->conversationId === null || !FollowUp::canAsk($automation, (int)$recipient->adminUserId)) {
+            return '';
+        }
+
+        return $this->backendUrl->getUrl('mago/automations/view', [
+            'id' => $automation->id,
+            FollowUp::PARAM => $result->conversationId,
+            '_nosecret' => true,
+        ]);
     }
 
     private function deliver(callable $send): bool

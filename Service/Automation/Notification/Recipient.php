@@ -15,7 +15,8 @@ final class Recipient
     public function __construct(
         public readonly string $email,
         public readonly string $name,
-        public readonly bool $maySeeCustomerData
+        public readonly bool $maySeeCustomerData,
+        public readonly ?int $adminUserId = null
     ) {
     }
 }

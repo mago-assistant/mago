@@ -14,7 +14,10 @@ interface ChannelInterface
     /**
      * @param string $jobUrl The job whose changes wait for the recipient, or an empty string
      */
-    public function email(Recipient $recipient, string $subject, string $html, string $automationUrl, string $jobUrl): void;
+    /**
+     * @param string $followUpUrl Opens the run's conversation in the chat; only for the automation's owner, empty for others
+     */
+    public function email(Recipient $recipient, string $subject, string $html, string $automationUrl, string $jobUrl, string $followUpUrl = ''): void;
 
     /**
      * @param string $summary Never holds customer data: everyone with inbox access reads it

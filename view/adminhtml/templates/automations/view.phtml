@@ -124,6 +124,12 @@ $automation = $block->getAutomation();
                                     <details class="mago-automation-answer">
                                         <summary><?= $escaper->escapeHtml(__('Read the answer')) ?></summary>
                                         <div class="mago-automation-answer-body"><?= /* @noEscape */ $answer ?></div>
+                                        <?php if ($block->canAskAboutAnswers()): ?>
+                                            <button type="button" class="action-secondary mago-automation-follow-up"
+                                                    data-mago-follow-up="<?= (int)$run['conversation_id'] ?>">
+                                                <?= $escaper->escapeHtml(__('Ask Mago about this')) ?>
+                                            </button>
+                                        <?php endif; ?>
                                     </details>
                                 <?php endif; ?>
                                 <?php if ((int)($run['job_id'] ?? 0) > 0): ?>
@@ -143,6 +149,9 @@ $automation = $block->getAutomation();
         </div>
     </div>
 </div>
+<?php endif; ?>
+<?php if ($automation !== null && $block->getConversationToOpen() > 0): ?>
+    <span hidden data-mago-follow-up-on-load="<?= (int)$block->getConversationToOpen() ?>"></span>
 <?php endif; ?>
 <?php if ($automation !== null): ?>
     <?= /* @noEscape */ $secureRenderer->renderTag(
