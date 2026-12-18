@@ -13,6 +13,9 @@ use MagoAssistant\Mago\Api\Automation\AutomationStatus;
 use MagoAssistant\Mago\Block\Adminhtml\Job\JobActionButton;
 use MagoAssistant\Mago\Controller\Adminhtml\Automations\Control;
 use MagoAssistant\Mago\Model\Automation\AutomationRepositoryInterface;
+use MagoAssistant\Mago\Model\Config\AutomationsConfig;
+use MagoAssistant\Mago\Service\Automation\Handler\CategorySyncHandler;
+use MagoAssistant\Mago\Service\Automation\Handler\ProductWatchHandler;
 use MagoAssistant\Mago\Service\Automation\Handler\ScheduledPromptHandler;
 
 /**
@@ -25,6 +28,7 @@ class Container extends WidgetContainer
     public function __construct(
         Context $context,
         private readonly AutomationRepositoryInterface $automations,
+        private readonly AutomationsConfig $config,
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -49,7 +53,12 @@ class Container extends WidgetContainer
             $this->addControl($automation, Control::OPERATION_RUN_NOW, __('Run Now'), 'action-secondary', $this->runNowConfirmation($automation));
             $this->addControl($automation, Control::OPERATION_PAUSE, __('Pause'), 'action-secondary');
         } else {
-            $this->addControl($automation, Control::OPERATION_RESUME, __('Resume'), 'primary');
+            $this->addControl($automation, Control::OPERATION_RESUME, __('Resume'), 'primary', $this->isChangingProducts($automation) ? [
+                (string)__('Resume "%1"?', $automation->name),
+                (string)__('From its next run it changes products again without asking, up to %1 per run; more than that waits for your approval.', $this->config->maxChangesPerRun()),
+                (string)__('Resume'),
+                (string)__('Not yet'),
+            ] : null);
         }
         $this->addControl($automation, Control::OPERATION_DELETE, __('Delete'), 'delete', [
             (string)__('Delete "%1"?', $automation->name),
@@ -60,7 +69,7 @@ class Container extends WidgetContainer
     }
 
     /**
-     * A run that costs something is confirmed first; a check that only reads is not
+     * A run that costs something or changes the shop is confirmed first; a check that only reads is not
      *
      * @return array{0: string, 1: string, 2: string, 3: string}|null
      */
@@ -68,6 +77,7 @@ class Container extends WidgetContainer
     {
         $message = match (true) {
             $automation->type === ScheduledPromptHandler::TYPE => (string)__('Mago asks the AI your question now, which uses AI credits, and sends the answer the way a scheduled run does: recipients get a real email.'),
+            $this->isChangingProducts($automation) => (string)__('It changes products now without asking, up to %1 in this run; more than that waits for your approval.', $this->config->maxChangesPerRun()),
             default => null,
         };
 
@@ -77,6 +87,13 @@ class Container extends WidgetContainer
             (string)__('Run Now'),
             (string)__('Not now'),
         ];
+    }
+
+    private function isChangingProducts(Automation $automation): bool
+    {
+        return $automation->type === CategorySyncHandler::TYPE
+            || ($automation->type === ProductWatchHandler::TYPE
+                && ($automation->definition[ProductWatchHandler::ON_MATCH] ?? '') === ProductWatchHandler::ACTION_UPDATE);
     }
 
     /**

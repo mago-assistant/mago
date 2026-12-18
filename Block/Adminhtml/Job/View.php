@@ -18,6 +18,7 @@ use MagoAssistant\Mago\Model\Job\JobItemRepositoryInterface;
 use MagoAssistant\Mago\Model\Job\JobRepositoryInterface;
 use MagoAssistant\Mago\Service\Job\JobHandlerPool;
 use MagoAssistant\Mago\Service\Job\JobPermission;
+use MagoAssistant\Mago\Service\Automation\Handler\UnattendedChanges;
 use MagoAssistant\Mago\Service\Job\ChangeSummary;
 use MagoAssistant\Mago\Service\Job\JobControl;
 use MagoAssistant\Mago\Service\Job\JobDisplayStatus;
@@ -413,6 +414,24 @@ class View extends Template
     public function canUndoRejection(): bool
     {
         return in_array($this->getJob()?->status, [JobStatus::Paused, JobStatus::Queued, JobStatus::Running, JobStatus::Completed], true);
+    }
+
+    /**
+     * The automation that started this job, if one did
+     *
+     * @return array{name: string, url: string}|null
+     */
+    public function getAutomationOrigin(): ?array
+    {
+        $origin = $this->getJob()?->definition[UnattendedChanges::ORIGIN] ?? null;
+        if (!is_array($origin) || !isset($origin['id'])) {
+            return null;
+        }
+
+        return [
+            'name' => (string)($origin['name'] ?? ''),
+            'url' => $this->getUrl('mago/automations/view', ['id' => (int)$origin['id']]),
+        ];
     }
 
     public function getChangeLogUrl(): string

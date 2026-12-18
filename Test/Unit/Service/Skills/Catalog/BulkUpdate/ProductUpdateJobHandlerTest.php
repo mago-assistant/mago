@@ -16,6 +16,7 @@ use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductUpdateJobHandler
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextGenerationStep;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TierPrice;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\UpdatePlanner;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\UpdatePreparer;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeProductFacts;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeTextWriter;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAttributeCatalog;
@@ -212,6 +213,15 @@ final class ProductUpdateJobHandlerTest extends TestCase
         self::assertTrue($first->changes[0]->isOldInherited);
         self::assertSame(4, $first->changes[0]->storeId);
         self::assertFalse($second->changes[0]->isOldInherited);
+    }
+
+    #[Test]
+    public function aJobAnAutomationChoseBySalesNeedsTheSalesPermission(): void
+    {
+        $bySales = new Job(3, ProductUpdateJobHandler::TYPE, 7, null, 'Sync', [ProductUpdateJobHandler::USES_SALES_DATA => true], JobStatus::Paused, '');
+
+        self::assertContains(UpdatePreparer::ACL_SALES, $this->handler->getRequiredAclResources($bySales));
+        self::assertNotContains(UpdatePreparer::ACL_SALES, $this->handler->getRequiredAclResources($this->job(['set_values' => ['status' => '2']])));
     }
 
     private function job(array $change): Job
