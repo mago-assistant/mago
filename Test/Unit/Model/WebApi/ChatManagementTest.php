@@ -27,6 +27,8 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUserContext;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use MagoAssistant\Mago\Service\Conversation\ReplayHistory;
+use MagoAssistant\Mago\Service\Conversation\ToolHistoryWriter;
 
 final class ChatManagementTest extends TestCase
 {
@@ -55,7 +57,9 @@ final class ChatManagementTest extends TestCase
             new ListedConversations($this->repository, new CompositePolicy()),
             new CompositePolicy(),
             new ProposalSuperseder($this->repository, new Json()),
-            new ImageAttachmentValidator(new Json())
+            new ImageAttachmentValidator(new Json()),
+            new ToolHistoryWriter($this->repository),
+            new ReplayHistory()
         );
         $this->conversationId = $this->repository->create(self::ADMIN_USER_ID);
         $this->messageId = $this->repository->addMessage(
@@ -100,6 +104,22 @@ final class ChatManagementTest extends TestCase
 
         self::assertTrue($response['success'] ?? false);
         self::assertSame([['action' => 'create_rule']], $this->chatService->inputs());
+    }
+
+    /**
+     * Anthropic refuses a tool result without the id of the call it answers, so the follow-up turn
+     * after a REST confirmation failed while the write itself had run.
+     */
+    #[Test]
+    public function itSendsTheFollowUpTurnWithTheToolCallIdOfEveryToolResult(): void
+    {
+        $this->chatManagement->confirmAction($this->messageId);
+
+        $toolMessages = array_values(array_filter(
+            $this->chatService->receivedMessages[0] ?? [],
+            static fn (array $message): bool => $message['role'] === 'tool'
+        ));
+        self::assertSame(['call_1'], array_map(static fn (array $message): ?string => $message['tool_call_id'] ?? null, $toolMessages));
     }
 
     #[Test]
@@ -202,7 +222,9 @@ final class ChatManagementTest extends TestCase
             new ListedConversations($this->repository, new CompositePolicy([$policy])),
             new CompositePolicy([$policy]),
             new ProposalSuperseder($this->repository, new Json()),
-            new ImageAttachmentValidator(new Json())
+            new ImageAttachmentValidator(new Json()),
+            new ToolHistoryWriter($this->repository),
+            new ReplayHistory()
         );
     }
 
@@ -343,6 +365,19 @@ final class ChatManagementTest extends TestCase
             'in the route the value is encoded, as the call sends it'
         );
         self::assertSame($token, $toolCalls[0]['input']['to']);
+    }
+
+    #[Test]
+    public function getConversationReturnsALookupResultTokenisedAsStored(): void
+    {
+        $token = $this->vault->tokenise('jan@example.com', 'email');
+        $this->repository->addMessage($this->conversationId, 'tool', '{"email":"' . $token . '"}', null, false, 'call_7');
+
+        $messages = $this->decode($this->chatManagement->getConversation($this->conversationId))['messages'];
+        $tool = array_values(array_filter($messages, static fn (array $message): bool => $message['role'] === 'tool'))[0];
+
+        self::assertStringContainsString($token, $tool['content']);
+        self::assertStringNotContainsString('jan@example.com', $tool['content']);
     }
 
     #[Test]

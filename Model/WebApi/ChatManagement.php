@@ -21,9 +21,13 @@ use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
+use MagoAssistant\Mago\Service\Conversation\ToolHistoryWriter;
+use MagoAssistant\Mago\Service\Conversation\ReplayHistory;
 
 class ChatManagement implements ChatManagementInterface
 {
+    private const ROLE_TOOL = 'tool';
+
     public function __construct(
         private readonly ChatServiceInterface $chatService,
         private readonly ConversationRepositoryInterface $conversationRepository,
@@ -35,7 +39,9 @@ class ChatManagement implements ChatManagementInterface
         private readonly ListedConversations $listedConversations,
         private readonly ConversationPolicyInterface $conversationPolicy,
         private readonly ProposalSuperseder $proposalSuperseder,
-        private readonly ImageAttachmentValidator $imageAttachmentValidator
+        private readonly ImageAttachmentValidator $imageAttachmentValidator,
+        private readonly ToolHistoryWriter $toolHistoryWriter,
+        private readonly ReplayHistory $replayHistory
     ) {
     }
 
@@ -76,6 +82,7 @@ class ChatManagement implements ChatManagementInterface
             $response = $this->chatService->processMessage($formattedMessages, $conversationId, $adminUserId);
 
             $pendingConfirmation = !empty($response['pending_confirmation']);
+            $this->toolHistoryWriter->storeReads($conversationId, $response);
             $messageId = $this->conversationRepository->addMessage(
                 $conversationId,
                 'assistant',
@@ -129,7 +136,9 @@ class ChatManagement implements ChatManagementInterface
             $this->privacyService->beginConversation($conversationId);
             $conversation['title'] = $this->privacyService->displayText((string)($conversation['title'] ?? ''));
             foreach ($messages as $index => $message) {
-                if (isset($message['content']) && is_string($message['content'])) {
+                // What a lookup returned goes back as stored, tokenised: the admin never saw it as
+                // such, and it can hold customer data the answer only referred to
+                if (isset($message['content']) && is_string($message['content']) && ($message['role'] ?? '') !== self::ROLE_TOOL) {
                     $messages[$index]['content'] = $this->privacyService->displayText($message['content']);
                 }
                 $messages[$index]['tool_calls'] = $this->storedToolCallsForDisplay($message['tool_calls'] ?? null);
@@ -279,6 +288,7 @@ class ChatManagement implements ChatManagementInterface
             $messages = $this->conversationRepository->getMessages($conversationId);
             $formattedMessages = $this->formatMessagesForAi($messages);
             $response = $this->chatService->processMessage($formattedMessages, $conversationId, $adminUserId);
+            $this->toolHistoryWriter->storeReads($conversationId, $response);
 
             $responseMessageId = $this->conversationRepository->addMessage(
                 $conversationId,
@@ -304,6 +314,7 @@ class ChatManagement implements ChatManagementInterface
             $message = $this->confirmationClaim->claimToReject($messageId, $adminUserId);
 
             $conversationId = (int)$message['conversation_id'];
+            $this->toolHistoryWriter->storeRejection($conversationId, $message);
 
             $this->conversationRepository->addMessage(
                 $conversationId,
@@ -335,31 +346,59 @@ class ChatManagement implements ChatManagementInterface
         return $adminUserId;
     }
 
+    /**
+     * The stored conversation as the AI is shown it: a tool call only with its result, like the
+     * panel's Stream and Confirm controllers replay it (ReplayHistory)
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return array<int, array<string, mixed>>
+     */
     private function formatMessagesForAi(array $messages): array
     {
+        $answered = $this->replayHistory->answeredCallIds($messages);
         $formatted = [];
         foreach ($messages as $msg) {
-            $entry = [
-                'role' => $msg['role'],
-                'content' => $msg['content'] ?? '',
-            ];
-
-            if (!empty($msg['tool_calls'])) {
-                $toolCalls = $msg['tool_calls'];
-                if (is_string($toolCalls)) {
-                    try {
-                        $toolCalls = json_decode($toolCalls, true, 512, JSON_THROW_ON_ERROR);
-                    } catch (\Throwable $e) {
-                        $toolCalls = [];
-                    }
-                }
+            $entry = ['role' => $msg['role'], 'content' => $msg['content'] ?? ''];
+            if (($msg['role'] ?? '') === 'tool' && !isset($answered[(string)($msg['tool_call_id'] ?? '')])) {
+                continue;
+            }
+            if (($msg['role'] ?? '') === 'tool') {
+                $entry['tool_call_id'] = (string)$msg['tool_call_id'];
+            }
+            $toolCalls = $this->answeredCalls($msg['tool_calls'] ?? null, $answered);
+            if ($toolCalls !== []) {
                 $entry['tool_calls'] = $toolCalls;
             }
-
+            if ($toolCalls === [] && !empty($msg['tool_calls']) && trim((string)$entry['content']) === '') {
+                continue;
+            }
             $formatted[] = $entry;
         }
+
         return $formatted;
     }
+
+    /**
+     * The calls of a stored row when every one of them has its result; otherwise none, because a
+     * provider refuses a call without its result
+     *
+     * @param array<string, true> $answered
+     * @return list<array<string, mixed>>
+     */
+    private function answeredCalls(mixed $toolCalls, array $answered): array
+    {
+        if (is_string($toolCalls)) {
+            $toolCalls = json_decode($toolCalls, true);
+        }
+        if (!is_array($toolCalls) || $toolCalls === []) {
+            return [];
+        }
+        $calls = array_values(array_filter($toolCalls, 'is_array'));
+        $isResolved = array_filter($calls, static fn (array $call): bool => !isset($answered[(string)($call['id'] ?? '')])) === [];
+
+        return $isResolved ? $calls : [];
+    }
+
     /**
      * @param array<string, mixed> $payload
      */

@@ -137,7 +137,7 @@ previews which products change, by SKU). An invoice or shipment cannot be delete
 A write that can be reverted but changes something the admin should weigh first implements
 `MagoAssistant\Mago\Api\Tool\HighImpactToolInterface`: `getCautions(array $input, int $adminUserId)`
 returns the lines to show, empty when the plain card will do. `ChatService` adds `caution: true`
-and the lines as `impacts`; the panel shows the same card with "I understand what this changes".
+and the lines as `impacts`; the panel shows the same card with "I understand what this does".
 A skill action does the same by implementing `MagoAssistant\Mago\Api\Skill\CautionedActionInterface`
 (`getCautions(array $params, int $adminUserId)`); `AbstractSkill` passes the lines on, as it does
 for irreversible actions. Every discount write uses it: `coupon_manager` and

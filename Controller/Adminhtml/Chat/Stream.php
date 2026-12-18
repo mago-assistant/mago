@@ -24,12 +24,14 @@ use MagoAssistant\Mago\Service\Ai\Client;
 use MagoAssistant\Mago\Service\Command\CommandRunner;
 use MagoAssistant\Mago\Service\Conversation\NavigationNoteInjector;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
+use MagoAssistant\Mago\Service\Conversation\ReplayHistory;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use MagoAssistant\Mago\Service\Http\EventStreamHeaders;
 use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
+use MagoAssistant\Mago\Service\Conversation\ToolHistoryWriter;
 
 class Stream extends Action implements HttpPostActionInterface
 {
@@ -60,7 +62,9 @@ class Stream extends Action implements HttpPostActionInterface
         private readonly ConversationPolicyInterface $conversationPolicy,
         private readonly ProposalSuperseder $proposalSuperseder,
         private readonly PromptRequestContext $promptRequestContext,
-        private readonly ImageAttachmentValidator $imageAttachmentValidator
+        private readonly ImageAttachmentValidator $imageAttachmentValidator,
+        private readonly ReplayHistory $replayHistory,
+        private readonly ToolHistoryWriter $toolHistoryWriter
     ) {
         parent::__construct($context);
     }
@@ -181,12 +185,7 @@ class Stream extends Action implements HttpPostActionInterface
             $formattedMessages = [];
 
             // Collect all tool response IDs to validate tool_call chains
-            $toolResponseIds = [];
-            foreach ($messages as $msg) {
-                if (($msg['role'] ?? '') === 'tool' && !empty($msg['tool_call_id'])) {
-                    $toolResponseIds[$msg['tool_call_id']] = true;
-                }
-            }
+            $toolResponseIds = $this->replayHistory->answeredCallIds($messages);
 
             foreach ($messages as $msg) {
                 $role = $msg['role'] ?? 'user';
@@ -277,10 +276,11 @@ class Stream extends Action implements HttpPostActionInterface
             $pendingConfirmation = !empty($result['pending_confirmation']);
 
             $toolCalls = $result['tool_calls'] ?? null;
-            if (empty($toolCalls) && !empty($result['executed_tool_calls'])) {
+            if (empty($toolCalls) && !empty($result['executed_tool_calls']) && empty($result['stored_reads'])) {
                 $toolCalls = $result['executed_tool_calls'];
             }
 
+            $this->toolHistoryWriter->storeReads($conversationId, $result);
             $messageId = $this->conversationRepository->addMessage(
                 $conversationId,
                 'assistant',

@@ -67,6 +67,16 @@ final class RejectTest extends TestCase
     }
 
     #[Test]
+    public function theCancelledCallKeepsAResultSoTheAiKnowsItWasCancelled(): void
+    {
+        $this->controller()->execute();
+
+        $results = $this->repository->messagesWithRole($this->conversationId, 'tool');
+        self::assertSame(['call_1'], array_column($results, 'tool_call_id'));
+        self::assertTrue(json_decode((string)$results[0]['content'], true)['rejected_by_admin'] ?? false);
+    }
+
+    #[Test]
     public function itAnswersAlreadyHandledWhenTheProposalWasRejectedBefore(): void
     {
         $this->controller()->execute();
@@ -137,7 +147,8 @@ final class RejectTest extends TestCase
             new Json(),
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
             $this->createStub(FormKey::class),
-            $this->confirmationClaim(...$policies)
+            $this->confirmationClaim(...$policies),
+            new \MagoAssistant\Mago\Service\Conversation\ToolHistoryWriter($this->repository)
         );
     }
 }

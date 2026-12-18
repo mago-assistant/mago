@@ -86,6 +86,13 @@ class ChatService implements ChatServiceInterface
     private array $pendingEntityLinks = [];
 
     /**
+     * Marks a read that is stored as its own row with its result, ahead of the answer or card of its
+     * turn: the AI sees it again on the next turns, and a reloaded conversation draws it as a line in
+     * the bubble that follows, not as a bubble of its own
+     */
+    public const STORED_READ = 'stored_read';
+
+    /**
      * Past tense for what the stream showed while the call ran: the line stays on screen after
      * the call ended, and "Checking low stock..." reads as if it is still busy.
      */
@@ -141,6 +148,9 @@ class ChatService implements ChatServiceInterface
         $this->injectFollowUpInstructions($messages, $adminUserId, $instructedTools);
         $nudged = false;
         $rePresented = false;
+        $allToolCalls = [];
+        /** @var array<string, string> $readResults */
+        $readResults = [];
 
         for ($i = 0; $i < $maxIterations; $i++) {
             try {
@@ -167,7 +177,7 @@ class ChatService implements ChatServiceInterface
                     (string)($response['content'] ?? ''),
                     $this->takeEntityLinksMarkdown()
                 );
-                return $response;
+                return $response + $this->storedReads($allToolCalls, $readResults);
             }
 
             // Check if any tool call requires confirmation (permitted write action).
@@ -185,7 +195,7 @@ class ChatService implements ChatServiceInterface
                     'content' => $response['content'],
                     'tool_calls' => $describedCalls,
                     'pending_confirmation' => true,
-                ];
+                ] + $this->storedReads($allToolCalls, $readResults);
             }
 
             // Execute read-only tool calls and continue the loop
@@ -197,20 +207,22 @@ class ChatService implements ChatServiceInterface
 
             foreach ($response['tool_calls'] as $toolCall) {
                 $result = $this->executeTool($toolCall, $adminUserId);
+                $allToolCalls[] = $toolCall;
+                $readResults[(string)$toolCall['id']] = (string)json_encode(
+                    $this->withoutClientDirective($result),
+                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+                );
                 $messages[] = [
                     'role' => 'tool',
                     'tool_call_id' => $toolCall['id'],
-                    'content' => json_encode(
-                        $this->withoutClientDirective($result),
-                        JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
-                    ),
+                    'content' => $readResults[(string)$toolCall['id']],
                 ];
 
                 $this->injectToolInstructions($toolCall, $adminUserId, $messages, $instructedTools);
             }
         }
 
-        return ['content' => 'Maximum tool iterations reached.', 'tool_calls' => []];
+        return ['content' => 'Maximum tool iterations reached.', 'tool_calls' => []] + $this->storedReads($allToolCalls, $readResults);
     }
 
     public function processMessageStreaming(array $messages, callable $onChunk, ?int $conversationId = null, ?int $adminUserId = null): array
@@ -230,6 +242,8 @@ class ChatService implements ChatServiceInterface
         $nudged = false;
         $rePresented = false;
         $allToolCalls = [];
+        /** @var array<string, string> $readResults what each read returned, by tool call id, as the provider saw it */
+        $readResults = [];
 
         // The text the admin sees keeps its tokens, with the values beside them, so the panel can put
         // each value in as text after rendering the markdown; a token that splits across chunks is
@@ -295,6 +309,7 @@ class ChatService implements ChatServiceInterface
                 }
                 if (!empty($allToolCalls)) {
                     $response['executed_tool_calls'] = $allToolCalls;
+                    $response += $this->storedReads($allToolCalls, $readResults);
                 }
                 $linkMd = $this->takeEntityLinksMarkdown();
                 if ($linkMd !== '') {
@@ -339,7 +354,7 @@ class ChatService implements ChatServiceInterface
                     'content' => $response['content'],
                     'tool_calls' => $describedCalls,
                     'pending_confirmation' => true,
-                ];
+                ] + $this->storedReads($allToolCalls, $readResults);
             }
 
             // Execute read-only tools and loop
@@ -387,13 +402,14 @@ class ChatService implements ChatServiceInterface
                     ? $this->withStatus($toolCall, $runningMessage, $status, $elapsedMs)
                     : $toolCall;
 
+                $readResults[(string)$toolCall['id']] = (string)json_encode(
+                    $this->withoutClientDirective($result),
+                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+                );
                 $messages[] = [
                     'role' => 'tool',
                     'tool_call_id' => $toolCall['id'],
-                    'content' => json_encode(
-                        $this->withoutClientDirective($result),
-                        JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
-                    ),
+                    'content' => $readResults[(string)$toolCall['id']],
                 ];
 
                 $this->injectToolInstructions($toolCall, $adminUserId, $messages, $instructedTools);
@@ -405,7 +421,29 @@ class ChatService implements ChatServiceInterface
             'content' => 'Maximum tool iterations reached.',
             'tool_calls' => [],
             'executed_tool_calls' => $allToolCalls,
-        ];
+        ] + $this->storedReads($allToolCalls, $readResults);
+    }
+
+    /**
+     * The reads of this turn with what they returned, to store ahead of its answer or card. Without
+     * them the next turn shows the AI an answer, or a write, it seems to have made blind: after Allow
+     * it told the admin it skipped the preview it did run, and after a question it called its own
+     * findings made up.
+     *
+     * @param list<array<string, mixed>> $toolCalls
+     * @param array<string, string> $results
+     * @return array{stored_reads?: array{tool_calls: list<array<string, mixed>>, results: array<string, string>}}
+     */
+    private function storedReads(array $toolCalls, array $results): array
+    {
+        if ($toolCalls === []) {
+            return [];
+        }
+
+        return ['stored_reads' => [
+            'tool_calls' => array_map(static fn (array $call): array => $call + [self::STORED_READ => true], $toolCalls),
+            'results' => $results,
+        ]];
     }
 
     /**

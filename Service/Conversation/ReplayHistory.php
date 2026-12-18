@@ -1,0 +1,124 @@
+<?php
+/**
+ * Copyright © Mago Assistant
+ */
+declare(strict_types=1);
+
+namespace MagoAssistant\Mago\Service\Conversation;
+
+use MagoAssistant\Mago\Service\Ai\ChatService;
+
+/**
+ * Which stored tool calls go back to the AI with their results when a conversation is replayed.
+ * A call only goes back with its result; one without a result is dropped. Reads are stored with
+ * their results so the AI remembers what it looked up, but only for the last turns: older reads
+ * are dropped like before, so a long conversation does not send every lookup again on each turn.
+ * Reads that led up to a write age with that write, not from when they ran: a preview followed by a
+ * question or two still goes back with the write that used it, or the AI calls its own findings
+ * unverified.
+ */
+class ReplayHistory
+{
+    /** Stored reads are replayed while at most this many admin messages came after them */
+    public const READ_TURNS_KEPT = 2;
+
+    /**
+     * @param array<int, array<string, mixed>> $messages The stored conversation, oldest first
+     * @return array<string, true> The tool call ids to replay with their results
+     */
+    public function answeredCallIds(array $messages): array
+    {
+        $answered = [];
+        foreach ($messages as $message) {
+            if (($message['role'] ?? '') === 'tool' && !empty($message['tool_call_id'])) {
+                $answered[(string)$message['tool_call_id']] = true;
+            }
+        }
+
+        return array_diff_key($answered, array_flip($this->outdatedReadIds($messages)));
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $messages
+     * @return list<string>
+     */
+    private function outdatedReadIds(array $messages): array
+    {
+        $messages = array_values($messages);
+        $outdated = [];
+        foreach ($messages as $index => $message) {
+            $readIds = $this->storedReadIds($message);
+            if ($readIds !== [] && $this->userMessagesAfter($messages, $this->ageFrom($messages, $index)) > self::READ_TURNS_KEPT) {
+                $outdated = array_merge($outdated, $readIds);
+            }
+        }
+
+        return $outdated;
+    }
+
+    /**
+     * Where a read starts to age: at the first write after it, or where it ran when none followed
+     *
+     * @param list<array<string, mixed>> $messages
+     */
+    private function ageFrom(array $messages, int $readIndex): int
+    {
+        foreach (array_slice($messages, $readIndex + 1, null, true) as $index => $message) {
+            if ($this->hasWrite($message)) {
+                return $index;
+            }
+        }
+
+        return $readIndex;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $messages
+     */
+    private function userMessagesAfter(array $messages, int $index): int
+    {
+        return count(array_filter(
+            array_slice($messages, $index + 1),
+            static fn (array $message): bool => ($message['role'] ?? '') === 'user'
+        ));
+    }
+
+    /**
+     * @param array<string, mixed> $message
+     */
+    private function hasWrite(array $message): bool
+    {
+        $calls = $this->callsOf($message);
+
+        return $calls !== [] && count($this->storedReadIds($message)) < count($calls);
+    }
+
+    /**
+     * @param array<string, mixed> $message
+     * @return list<string>
+     */
+    private function storedReadIds(array $message): array
+    {
+        return array_values(array_map(
+            static fn (array $call): string => (string)($call['id'] ?? ''),
+            array_filter($this->callsOf($message), static fn (array $call): bool => ($call[ChatService::STORED_READ] ?? false) === true)
+        ));
+    }
+
+    /**
+     * @param array<string, mixed> $message
+     * @return list<array<string, mixed>>
+     */
+    private function callsOf(array $message): array
+    {
+        $calls = $message['tool_calls'] ?? null;
+        if (is_string($calls)) {
+            $calls = json_decode($calls, true);
+        }
+        if (($message['role'] ?? '') !== 'assistant' || !is_array($calls)) {
+            return [];
+        }
+
+        return array_values(array_filter($calls, 'is_array'));
+    }
+}
