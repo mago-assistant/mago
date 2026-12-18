@@ -1,0 +1,42 @@
+<?php
+/**
+ * Copyright © Mago Assistant
+ *
+ * @var \MagoAssistant\Mago\Block\Adminhtml\Job\Overview $block
+ * @var \Magento\Framework\Escaper $escaper
+ * @var \Magento\Framework\View\Helper\SecureHtmlRenderer $secureRenderer
+ */
+?>
+<div class="mago-job-views" role="group" aria-label="<?= $escaper->escapeHtmlAttr(__('Show jobs')) ?>">
+    <button type="button" class="mago-job-view-chip is-active" aria-pressed="true" data-mago-job-view=""><?= $escaper->escapeHtml(__('All jobs')) ?></button>
+    <?php foreach ($block->getViews() as $view): ?>
+        <button type="button"
+                class="mago-job-view-chip<?= $view['isUrgent'] ? ' is-urgent' : '' ?>"
+                aria-pressed="false"
+                data-mago-job-view="<?= $escaper->escapeHtmlAttr($view['view']) ?>">
+            <?= $escaper->escapeHtml($view['label']) ?>
+            <span class="mago-job-view-count"><?= (int)$view['count'] ?></span>
+        </button>
+    <?php endforeach; ?>
+</div>
+<?= /* @noEscape */ $secureRenderer->renderTag(
+    'script',
+    [],
+    sprintf(
+        "require(['jquery', 'uiRegistry'], function ($, registry) {"
+        . " var field = %2\$s;"
+        . " function mark(view) { $('[data-mago-job-view]').each(function () {"
+        . " var isOn = String($(this).data('magoJobView') || '') === String(view || '');"
+        . " $(this).toggleClass('is-active', isOn).attr('aria-pressed', isOn ? 'true' : 'false'); }); }"
+        . " registry.get(%1\$s, function (filters) {"
+        . " mark((filters.applied || {})[field]);"
+        . " filters.on('applied', function (applied) { mark((applied || {})[field]); });"
+        . " $(document).on('click', '[data-mago-job-view]', function () {"
+        . " var view = $(this).data('magoJobView'); var data = {}; if (view) { data[field] = view; }"
+        . " filters.setData(data, false); filters.apply(); });"
+        . " }); });",
+        json_encode($block::LISTING_FILTERS),
+        json_encode($block->getViewField())
+    ),
+    false
+) ?>

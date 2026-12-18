@@ -185,7 +185,7 @@ class Container extends WidgetContainer
      */
     private function canRetry(Job $job, array $counts): bool
     {
-        return $job->status === JobStatus::Completed && ($counts[ItemStatus::Failed->value] ?? 0) > 0;
+        return $job->status === JobStatus::Completed && !$job->isAiBudgetSpent() && ($counts[ItemStatus::Failed->value] ?? 0) > 0;
     }
 
     /**

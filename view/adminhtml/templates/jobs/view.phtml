@@ -37,6 +37,11 @@ $job = $block->getJob();
             <?php endif; ?>
         </div>
     <?php endif; ?>
+    <?php if ($block->isRetryBlockedByBudget()): ?>
+        <div class="message message-notice">
+            <div><?= $escaper->escapeHtml(__('This job used its whole AI budget, so its failed products cannot be retried here. Ask Mago in the chat to write the texts for these products again; that starts a new job with its own budget.')) ?></div>
+        </div>
+    <?php endif; ?>
 
     <div class="admin__page-section">
         <div class="admin__page-section-title">
@@ -143,6 +148,16 @@ $job = $block->getJob();
             <span class="title"><?= $escaper->escapeHtml(__('Products')) ?></span>
         </div>
         <div class="admin__page-section-content">
+            <?php $itemFilters = $block->getItemFilters(); ?>
+            <?php if (count($itemFilters) > 2 || $block->getItemStatusFilter() !== null): ?>
+                <nav class="mago-job-item-filters" aria-label="<?= $escaper->escapeHtmlAttr(__('Show products')) ?>">
+                    <?php foreach ($itemFilters as $filter): ?>
+                        <a href="<?= $escaper->escapeUrl($filter['url']) ?>"<?= $filter['isOn'] ? ' class="is-on" aria-current="true"' : '' ?>>
+                            <?= $escaper->escapeHtml($filter['label']) ?> <span><?= (int)$filter['count'] ?></span>
+                        </a>
+                    <?php endforeach; ?>
+                </nav>
+            <?php endif; ?>
             <p class="mago-job-note">
                 <?php if (count($items) >= $block->getPageSize() && !$block->isWaitingForApproval()): ?>
                     <?= $escaper->escapeHtml(__('Showing the first %1 products, problems first.', $block->getPageSize())) ?>
@@ -258,6 +273,14 @@ $job = $block->getJob();
                                             )) ?>'>
                                         <?= $escaper->escapeHtml($block->getUndoRejectionLabel()) ?>
                                     </button>
+                                <?php elseif ($status === ItemStatus::Failed->value && $block->canRetryItems()): ?>
+                                    <button type="button" class="action-tertiary"
+                                            data-mago-job-action='<?= $escaper->escapeHtmlAttr($block->getItemDirectAction(
+                                                (int)$item['entity_id'],
+                                                Control::OPERATION_RETRY_ITEM
+                                            )) ?>'>
+                                        <?= $escaper->escapeHtml(__('Retry')) ?>
+                                    </button>
                                 <?php elseif ($status === ItemStatus::Unverified->value): ?>
                                     <button type="button" class="action-tertiary"
                                             data-mago-job-action='<?= $escaper->escapeHtmlAttr($block->getItemAction(
@@ -275,6 +298,13 @@ $job = $block->getJob();
                         <?php endif; ?>
                     </tr>
                 <?php endforeach; ?>
+                <?php if ($items === []): ?>
+                    <tr class="data-grid-tr-no-data">
+                        <td colspan="5"><?= $escaper->escapeHtml($block->getItemStatusFilter() === null
+                            ? __('This job has no products.')
+                            : __('No products with this status any more.')) ?></td>
+                    </tr>
+                <?php endif; ?>
                 </tbody>
             </table>
         </div>

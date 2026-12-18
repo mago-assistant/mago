@@ -37,6 +37,14 @@ use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductUpdateJobHandler
  */
 class View extends Template
 {
+    public const ITEM_STATUS_PARAM = 'item_status';
+
+    /** Counts and filters list what needs the admin first */
+    private const COUNT_ORDER = [
+        ItemStatus::Proposed, ItemStatus::Failed, ItemStatus::Unverified, ItemStatus::Applied, ItemStatus::Checked,
+        ItemStatus::Rejected, ItemStatus::Expired, ItemStatus::Skipped, ItemStatus::NotStarted, ItemStatus::Approved, ItemStatus::Pending, ItemStatus::Running,
+    ];
+
     public const REFRESH_SECONDS = 10;
 
     /** Lengths search engines show, to count a written meta text against */
@@ -126,12 +134,8 @@ class View extends Template
      */
     public function getCountLines(): array
     {
-        $order = [
-            ItemStatus::Proposed, ItemStatus::Failed, ItemStatus::Unverified, ItemStatus::Applied, ItemStatus::Checked,
-            ItemStatus::Rejected, ItemStatus::Expired, ItemStatus::Skipped, ItemStatus::NotStarted, ItemStatus::Approved, ItemStatus::Pending, ItemStatus::Running,
-        ];
         $lines = [];
-        foreach ($order as $status) {
+        foreach (self::COUNT_ORDER as $status) {
             $count = $this->getCounts()[$status->value] ?? 0;
             if ($count > 0) {
                 $lines[$status->label()] = $count;
@@ -179,6 +183,11 @@ class View extends Template
             return [];
         }
 
+        $status = $this->getItemStatusFilter();
+        if ($status !== null) {
+            return $this->itemList->withStatus($job->id, $status);
+        }
+
         return $this->isWaitingForApproval() ? $this->itemList->forReview($job->id) : $this->itemList->forJob($job->id);
     }
 
@@ -200,6 +209,75 @@ class View extends Template
         }
 
         return $job->statusMessage;
+    }
+
+    /**
+     * The status the product list is filtered on, from the page's address so a refresh keeps it
+     */
+    public function getItemStatusFilter(): ?ItemStatus
+    {
+        return ItemStatus::tryFrom((string)$this->getRequest()->getParam(self::ITEM_STATUS_PARAM));
+    }
+
+    /**
+     * "All" and every status the job's products have, with their counts, in the order of the counts
+     * table: what needs the admin first
+     *
+     * @return list<array{label: string, count: int, url: string, isOn: bool}>
+     */
+    public function getItemFilters(): array
+    {
+        $job = $this->getJob();
+        if ($job === null) {
+            return [];
+        }
+        $current = $this->getItemStatusFilter();
+        $statuses = array_values(array_filter(
+            self::COUNT_ORDER,
+            fn (ItemStatus $status): bool => ($this->getCounts()[$status->value] ?? 0) > 0 || $status === $current
+        ));
+
+        return array_merge(
+            [[
+                'label' => (string)__('All'),
+                'count' => array_sum($this->getCounts()),
+                'url' => $this->getUrl('mago/jobs/view', ['id' => $job->id]),
+                'isOn' => $current === null,
+            ]],
+            array_map(
+                fn (ItemStatus $status): array => [
+                    'label' => $status->label(),
+                    'count' => $this->getCounts()[$status->value] ?? 0,
+                    'url' => $this->getUrl('mago/jobs/view', ['id' => $job->id, self::ITEM_STATUS_PARAM => $status->value]),
+                    'isOn' => $current === $status,
+                ],
+                $statuses
+            )
+        );
+    }
+
+    /**
+     * Failed products the admin could retry, if the job had not used up its AI budget: the page says
+     * why there is no Retry and what to do instead
+     */
+    public function isRetryBlockedByBudget(): bool
+    {
+        $job = $this->getJob();
+
+        return $job?->status === JobStatus::Completed
+            && $job->isAiBudgetSpent()
+            && ($this->getCounts()[ItemStatus::Failed->value] ?? 0) > 0
+            && $this->canApprove();
+    }
+
+    /**
+     * Retrying one failed product needs the same permission as approving, like retrying all of them
+     */
+    public function canRetryItems(): bool
+    {
+        $job = $this->getJob();
+
+        return $job?->status === JobStatus::Completed && !$job->isAiBudgetSpent() && $this->canApprove();
     }
 
     public function getPageSize(): int

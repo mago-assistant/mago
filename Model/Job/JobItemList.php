@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Model\Job;
 
+use MagoAssistant\Mago\Api\Job\ItemStatus;
 use Magento\Catalog\Api\Data\ProductInterface;
 use Magento\Framework\App\ResourceConnection;
 use MagoAssistant\Mago\Service\Catalog\CatalogEntityLink;
@@ -63,6 +64,18 @@ class JobItemList
     public function forReview(int $jobId): array
     {
         return array_values($this->resourceConnection->getConnection()->fetchAll($this->select($jobId)->order('i.entity_id ASC')));
+    }
+
+    /**
+     * The job's products with one status, in their own order, the first page of them
+     *
+     * @return list<array{entity_id: string, entity_type: string, entity_ref: string, label: ?string, name: ?string, sku: ?string, payload: ?string, status: string, message: ?string, processed_at: ?string, changes: ?string}>
+     */
+    public function withStatus(int $jobId, ItemStatus $status): array
+    {
+        return array_values($this->resourceConnection->getConnection()->fetchAll(
+            $this->select($jobId)->where('i.status = ?', $status->value)->order('i.entity_id ASC')->limit(self::PAGE_SIZE)
+        ));
     }
 
     private function select(int $jobId): \Magento\Framework\DB\Select

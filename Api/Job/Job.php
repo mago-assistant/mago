@@ -26,4 +26,12 @@ final class Job
         public readonly ?\DateTimeImmutable $startsAt = null
     ) {
     }
+
+    /**
+     * The job used up its AI budget: it writes no more texts until an admin resumes it with a new one
+     */
+    public function isAiBudgetSpent(): bool
+    {
+        return $this->aiTokenBudget !== null && $this->aiTokensUsed >= $this->aiTokenBudget;
+    }
 }
