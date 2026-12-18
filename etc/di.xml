@@ -470,6 +470,7 @@
                 <item name="recent_signups" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\RecentSignupsAction</item>
                 <item name="top_spenders" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\TopSpendersAction</item>
                 <item name="lookup_customer" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\LookupCustomerAction</item>
+                <item name="customer_attributes" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\CustomerAttributesAction</item>
             </argument>
         </arguments>
     </type>

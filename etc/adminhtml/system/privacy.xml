@@ -8,5 +8,11 @@
             <validate>validate-digits</validate>
             <comment><![CDATA[Conversations, their messages, their PII token vault and their answer feedback older than this many days are deleted by a daily cron. 0 keeps them forever. Deleting a conversation also removes its messages and vault entries.]]></comment>
         </field>
+        <field id="customer_attribute_classes" translate="label comment" type="text" sortOrder="20" showInDefault="1" showInWebsite="0" showInStore="0">
+            <label>Custom Customer Attributes</label>
+            <frontend_model>MagoAssistant\Mago\Block\Adminhtml\System\Config\CustomerAttributeClasses</frontend_model>
+            <backend_model>Magento\Config\Model\Config\Backend\Serialized</backend_model>
+            <comment><![CDATA[What the AI provider gets to see of the customer attributes this store added. <strong>Readable</strong>: the value itself. <strong>Masked</strong>: a placeholder, the chat shows you the real value. <strong>Hidden</strong>: nothing, the assistant does not know the attribute. Every attribute is hidden until you choose, also attributes added later; the suggestion is based on the kind of attribute and its name only. Only make an attribute readable when it holds no personal data. Text can be masked, not made readable.]]></comment>
+        </field>
     </group>
 </include>

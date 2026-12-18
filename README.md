@@ -200,7 +200,7 @@ only appears in browsers with built-in speech recognition, such as Chrome, Edge 
 
 | Skill area | Tools | Access |
 |------------|-------|--------|
-| Store Analytics | `sales_data`, `product_data` (including attribute fill rates), `customer_data` | Read |
+| Store Analytics | `sales_data`, `product_data` (including attribute fill rates), `customer_data` (including the customer attributes your store added) | Read |
 | Catalog | `category_data` (enabled categories without live products, products without a category) | Read |
 | Catalog | `product_management` (create products or duplicate a product with changes per copy) | Read / Write |
 | Catalog | `product_links` (related, up-sell and cross-sell products, also in bulk) | Read / Write |

@@ -26,7 +26,7 @@ Overview of all Magento admin areas, current skill coverage, and planned additio
 | `product_data` | search, get_by_sku, count, low_stock, attribute_fill_rate, missing_images |
 | `category_data` | empty_categories, uncategorized_products |
 | `dead_stock` | obsolete, slow_moving, with CSV export |
-| `customer_data` | count, recent_signups, top_spenders, lookup_customer |
+| `customer_data` | count, recent_signups, top_spenders, lookup_customer, customer_attributes |
 | `config_reader` | Read config by path/scope |
 | `admin_navigator` | Search admin pages, direct links to entities |
 | `stock_level` / `stock_level_msi` | Stock of up to 50 SKUs, legacy stock item or per MSI source and stock |

@@ -19,6 +19,7 @@ interface RepositoryInterface
     public const XML_PATH_DEBUG = 'mago/debug/debug';
     public const XML_PATH_PAYLOAD_RETENTION_DAYS = 'mago/debug/payload_retention_days';
     public const XML_PATH_HISTORY_RETENTION_DAYS = 'mago/privacy/history_retention_days';
+    public const XML_PATH_CUSTOMER_ATTRIBUTE_CLASSES = 'mago/privacy/customer_attribute_classes';
     public const XML_PATH_AI_SERVICE = 'mago/api/ai_service';
     public const XML_PATH_MAX_TOKENS = 'mago/api/max_tokens';
     public const XML_PATH_STREAMING = 'mago/api/streaming';
@@ -92,6 +93,13 @@ interface RepositoryInterface
      * @return int
      */
     public function getHistoryRetentionDays(): int;
+
+    /**
+     * The privacy class the merchant chose per custom customer attribute, without the ones left on default
+     *
+     * @return array<string, string> Attribute code => PiiClass
+     */
+    public function getCustomerAttributeClasses(): array;
 
     /**
      * Row id of the MageOS_AiBase service the assistant runs on.
