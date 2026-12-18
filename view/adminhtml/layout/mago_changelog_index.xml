@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <body>
+        <referenceContainer name="content">
+            <block class="MagoAssistant\Mago\Block\Adminhtml\ChangeLog\JobFilter" name="mago_change_log_job_filter" template="MagoAssistant_Mago::changelog/job_filter.phtml" before="-"/>
+            <uiComponent name="mago_change_log_listing"/>
+        </referenceContainer>
+    </body>
+</page>
