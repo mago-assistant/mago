@@ -66,7 +66,7 @@ final class TierPriceChange
         };
         usort($result, static fn (TierPrice $a, TierPrice $b): int => [$a->customerGroup, $a->quantity] <=> [$b->customerGroup, $b->quantity]);
 
-        return array_values($result);
+        return $result;
     }
 
     /**

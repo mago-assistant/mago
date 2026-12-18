@@ -154,7 +154,7 @@ class ProductSelector implements ProductSelectorInterface
                 ['mago_stock_item' => $this->resourceConnection->getTableName('cataloginventory_stock_item')],
                 'mago_stock_item.product_id = e.entity_id AND mago_stock_item.stock_id = ' . self::DEFAULT_STOCK_ID,
                 []
-            )->where('mago_stock_item.qty <= ?', $selection->maxQty);
+            )->where('mago_stock_item.qty <= ?', (string)$selection->maxQty);
         }
     }
 
@@ -176,6 +176,6 @@ class ProductSelector implements ProductSelectorInterface
             ->order([new Expression($metric . ' DESC'), 'oi.product_id ASC'])
             ->limit($topSellers->limit);
 
-        return array_map('intval', $connection->fetchCol($select));
+        return array_values(array_map('intval', $connection->fetchCol($select)));
     }
 }

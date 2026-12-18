@@ -88,11 +88,11 @@ class CategoryLinkWriter
     {
         $connection = $this->resourceConnection->getConnection();
 
-        return array_map('intval', $connection->fetchCol(
+        return array_values(array_map('intval', $connection->fetchCol(
             $connection->select()
                 ->from($this->resourceConnection->getTableName(self::LINK_TABLE), ['category_id'])
                 ->where('product_id = ?', $productId)
-        ));
+        )));
     }
 
     private function reindex(int $productId): void

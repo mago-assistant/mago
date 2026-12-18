@@ -56,7 +56,7 @@ final class CategoryChange
         };
         sort($result);
 
-        return array_values($result);
+        return $result;
     }
 
     /**

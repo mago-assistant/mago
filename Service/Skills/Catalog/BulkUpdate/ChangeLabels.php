@@ -39,7 +39,7 @@ class ChangeLabels implements FieldLabelInterface
             return (string)__('Tier prices');
         }
 
-        $label = $this->attributes->find($code)?->label ?? '';
+        $label = $this->attributes->find($code)->label ?? '';
 
         return $label === '' ? $code : $label;
     }
@@ -62,7 +62,7 @@ class ChangeLabels implements FieldLabelInterface
         if ($attribute?->backendType === self::DECIMAL && is_numeric($value)) {
             return self::decimal($value);
         }
-        $labels = $attribute?->optionLabels ?? [];
+        $labels = $attribute->optionLabels ?? [];
         if ($labels === []) {
             return $value;
         }
