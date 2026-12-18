@@ -182,6 +182,42 @@ final class TextGenerationStepTest extends TestCase
     /**
      * @param array<string, mixed> $generation
      */
+    #[Test]
+    public function itSavesTheDryRunTextTheAdminSawWithoutAskingTheAiAgain(): void
+    {
+        $item = new JobItem(1, 1, 'product', '1', [TextGenerationStep::DRY_RUN_TEXT => 'Seen in the dry run.'], ItemStatus::Running);
+
+        $outcome = $this->step->process(self::ADMIN_USER_ID, $item, $this->change());
+
+        self::assertSame(ItemStatus::Applied, $outcome->status);
+        self::assertSame(0, $outcome->aiTokens);
+        self::assertSame([], $this->writer->products());
+        self::assertSame('Seen in the dry run.', $this->catalog->value(1, 'meta_description'));
+    }
+
+    #[Test]
+    public function aDryRunTextStillWaitsForApprovalWhenEveryTextIsReviewed(): void
+    {
+        $item = new JobItem(1, 1, 'product', '1', [TextGenerationStep::DRY_RUN_TEXT => 'Seen in the dry run.'], ItemStatus::Running);
+
+        $outcome = $this->step->process(self::ADMIN_USER_ID, $item, $this->change(['review' => true]));
+
+        self::assertSame(ItemStatus::Proposed, $outcome->status);
+        self::assertNull($this->catalog->value(1, 'meta_description'));
+    }
+
+    #[Test]
+    public function aDryRunWritesAndChecksATextWithoutSavingIt(): void
+    {
+        $this->writer->answering('A sturdy bag for every day.');
+
+        $text = $this->step->write(self::ADMIN_USER_ID, 1, $this->change());
+
+        self::assertSame('A sturdy bag for every day.', $text->text);
+        self::assertTrue($text->isUsable());
+        self::assertNull($this->catalog->value(1, 'meta_description'));
+    }
+
     private function change(array $generation = []): ProductChange
     {
         return ProductChange::fromParams(['generate_text' => $generation + [

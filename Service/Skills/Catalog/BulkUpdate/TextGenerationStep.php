@@ -17,6 +17,9 @@ use MagoAssistant\Mago\Api\Job\JobItem;
  */
 class TextGenerationStep
 {
+    /** In a job's item: the text the dry run wrote for this product, which the admin saw before confirming */
+    public const DRY_RUN_TEXT = 'dry_run_text';
+
     public function __construct(
         private readonly AttributeValues $attributeValues,
         private readonly ProductCatalogInterface $catalog,
@@ -70,33 +73,58 @@ class TextGenerationStep
         if (is_string($approved)) {
             return $this->save($productId, $change, $approved);
         }
+        $fromDryRun = $item->payload[self::DRY_RUN_TEXT] ?? null;
+        if (is_string($fromDryRun)) {
+            return $this->use($productId, $change, $fromDryRun);
+        }
 
         try {
-            $rules = $this->rules($generation, $change->storeId);
-            $written = $this->writer->write(
-                $generation,
-                $rules,
-                $this->attributeValues->attribute($generation->attribute)->label,
-                $this->facts->facts($productId, $change->storeId),
-                $adminUserId
-            );
+            $result = $this->write($adminUserId, $productId, $change);
         } catch (BulkUpdateException $exception) {
             return ItemOutcome::failed($exception->getMessage());
         }
+        if ($result->problem !== null) {
+            return ItemOutcome::failed(
+                (string)__('Not saved: %1 The AI could not fix that in a second try.', $result->problem),
+                [$this->currentChange($productId, $change, $result->text)]
+            )->withAiTokens($result->tokens);
+        }
+
+        return $this->use($productId, $change, $result->text)->withAiTokens($result->tokens);
+    }
+
+    /**
+     * Has the AI write the text for one product and checks it against the rules, with one more try
+     * when it breaks one. Nothing is saved: the job and the dry run decide what happens with it.
+     *
+     * @throws BulkUpdateException When the AI cannot be asked
+     */
+    public function write(int $adminUserId, int $productId, ProductChange $change): DryRunText
+    {
+        $generation = $change->textGeneration ?? throw BulkUpdateException::because('This change writes no text.');
+        $rules = $this->rules($generation, $change->storeId);
+        $written = $this->writer->write(
+            $generation,
+            $rules,
+            $this->attributeValues->attribute($generation->attribute)->label,
+            $this->facts->facts($productId, $change->storeId),
+            $adminUserId
+        );
 
         $violation = $rules->violation($written->text, $written->language);
         if ($violation !== null) {
             [$written, $violation] = $this->tryAgain($generation, $rules, $productId, $change, $adminUserId, $written, $violation);
         }
-        if ($violation !== null) {
-            return ItemOutcome::failed(
-                (string)__('Not saved: %1 The AI could not fix that in a second try.', $violation),
-                [$this->currentChange($productId, $change, $written->text)]
-            )->withAiTokens($written->tokens);
-        }
 
-        return ($generation->isReviewed ? $this->propose($productId, $change, $written->text) : $this->save($productId, $change, $written->text))
-            ->withAiTokens($written->tokens);
+        return new DryRunText($productId, $written->text, $violation, $written->tokens);
+    }
+
+    /**
+     * A written text that passed the rules: proposed when the admin reviews every text, else saved
+     */
+    private function use(int $productId, ProductChange $change, string $text): ItemOutcome
+    {
+        return $change->textGeneration?->isReviewed === true ? $this->propose($productId, $change, $text) : $this->save($productId, $change, $text);
     }
 
     /**

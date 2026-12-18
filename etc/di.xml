@@ -830,6 +830,8 @@
                 type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\CategoryNames"/>
     <preference for="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductFactsInterface"
                 type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductFacts"/>
+    <preference for="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\DryRunTextsInterface"
+                type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\DryRunTexts"/>
     <preference for="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextWriterInterface"
                 type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\AiTextWriter"/>
     <type name="MagoAssistant\Mago\Service\Skills\Catalog\ProductBulkUpdate">
