@@ -32,11 +32,13 @@ class OrderChannels extends AbstractFieldArray
     private function sourceRenderer(): OrderChannelSource
     {
         if ($this->sourceRenderer === null) {
-            $this->sourceRenderer = $this->getLayout()->createBlock(
+            /** @var OrderChannelSource $renderer */
+            $renderer = $this->getLayout()->createBlock(
                 OrderChannelSource::class,
                 '',
                 ['data' => ['is_render_to_js_template' => true]]
             );
+            $this->sourceRenderer = $renderer;
         }
 
         return $this->sourceRenderer;
