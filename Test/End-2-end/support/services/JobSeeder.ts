@@ -2,8 +2,8 @@
  * Copyright © Mago Assistant
  */
 
-import {execFileSync} from 'node:child_process';
 import path from 'node:path';
+import {runShopScript} from './ShopScript';
 
 const SEED_SCRIPT = path.resolve(__dirname, '../seed/jobs.php');
 
@@ -23,8 +23,8 @@ export type SeededJob = {
 };
 
 /**
- * Jobs written straight into the database by support/seed/jobs.php, which runs next to Playwright
- * inside the Magento container. Their products do not exist, so approving one of their changes
+ * Jobs written straight into the database by support/seed/jobs.php, which runs inside the Magento
+ * container (see ShopScript.ts). Their products do not exist, so approving one of their changes
  * writes nothing to the catalog. Every title starts with "E2E " and a run id, so a spec removes
  * exactly its own jobs in afterAll and never touches anyone else's.
  */
@@ -46,6 +46,6 @@ export default class JobSeeder {
   }
 
   private run(command: string, argument: string): string {
-    return execFileSync('php', [SEED_SCRIPT, command, argument], {encoding: 'utf8'});
+    return runShopScript(SEED_SCRIPT, [command, argument]);
   }
 }
