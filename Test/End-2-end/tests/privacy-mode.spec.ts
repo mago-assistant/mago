@@ -87,11 +87,10 @@ test.describe('Privacy mode', () => {
     }
 
     /* L3: the stored copy of the conversation, read through the web API endpoint that returns
-       messages as persisted (no rehydration), unlike the panel's own mago/chat/load. The panel
-       keeps the conversation id in sessionStorage under mago_conv. The read path does not persist
-       tool results as messages (only user and assistant turns are stored), so the check here is
-       that no canary PII was written to the conversation; the tokenised tool result reaching the
-       provider is proven by the journal assertions above. */
+       messages as persisted, unlike the panel's own mago/chat/load. The panel keeps the
+       conversation id in sessionStorage under mago_conv. A lookup's result is stored as a tool
+       message, tokenised like what reached the provider, and the endpoint returns it as stored,
+       so no canary PII may come back from the conversation. */
     const conversationId = await page.evaluate(() => sessionStorage.getItem('mago_conv'));
 
     expect(conversationId, 'the panel never stored a conversation id').not.toBeNull();

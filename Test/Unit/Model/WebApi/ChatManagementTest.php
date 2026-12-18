@@ -368,6 +368,19 @@ final class ChatManagementTest extends TestCase
     }
 
     #[Test]
+    public function getConversationReturnsALookupResultTokenisedAsStored(): void
+    {
+        $token = $this->vault->tokenise('jan@example.com', 'email');
+        $this->repository->addMessage($this->conversationId, 'tool', '{"email":"' . $token . '"}', null, false, 'call_7');
+
+        $messages = $this->decode($this->chatManagement->getConversation($this->conversationId))['messages'];
+        $tool = array_values(array_filter($messages, static fn (array $message): bool => $message['role'] === 'tool'))[0];
+
+        self::assertStringContainsString($token, $tool['content']);
+        self::assertStringNotContainsString('jan@example.com', $tool['content']);
+    }
+
+    #[Test]
     public function getConversationShowsANeutralLabelForAnImpactTokenTheVaultCannotResolve(): void
     {
         $this->repository->addMessage($this->conversationId, 'assistant', '', [[
