@@ -24,8 +24,9 @@
 define([
     'MagoAssistant_Mago/js/chat/text',
     'MagoAssistant_Mago/js/chat/i18n',
-    'MagoAssistant_Mago/js/chat/voice-input'
-], function (text, createTranslator, createVoiceInput) {
+    'MagoAssistant_Mago/js/chat/voice-input',
+    'MagoAssistant_Mago/js/chat/processes'
+], function (text, createTranslator, createVoiceInput, createProcesses) {
     'use strict';
 
     var esc = text.esc;
@@ -58,8 +59,12 @@ define([
         var logBtn = qs('#mago-log');
         var logView = qs('#mago-log-view');
         var sessionLog = core.sessionLog;
+        var processesBtn = qs('#mago-processes');
+        var processesView = qs('#mago-processes-view');
+        var processes = createProcesses({url: config.processesUrl || '', badge: config.processesBadge || 0, button: processesBtn, view: processesView, t: t});
         var showingHistory = false;
         var showingLog = false;
+        var showingProcesses = false;
         var dock = qs('#mago-dock');
 
         // The header toggle and the chat bar are each optional (Chat Settings > Display Mode), and a theme
@@ -270,6 +275,7 @@ define([
         qs('#mago-new').onclick = function () {
             if (showingHistory) hideHistory();
             if (showingLog) hideLog();
+            if (showingProcesses) hideProcesses();
             core.newChat();
         };
         qs('#mago-history').onclick = function () {
@@ -285,6 +291,7 @@ define([
         function showLog() {
             if (!logView) return;
             if (showingHistory) hideHistory();
+            if (showingProcesses) hideProcesses();
             showingLog = true;
             var entries = sessionLog.read();
             logView.innerHTML = '';
@@ -310,8 +317,39 @@ define([
             logBtn.classList.toggle('has-entries', sessionLog.hasEntries());
         }
 
+        // The Processes view: what waits for the admin, runs, is planned or finished today, with a
+        // badge on its button that counts what waits and what runs
+        function showProcesses() {
+            if (!processesView) return;
+            if (showingHistory) hideHistory();
+            if (showingLog) hideLog();
+            showingProcesses = true;
+            msgs.style.display = 'none';
+            loading.style.display = 'none';
+            inputArea.style.display = 'none';
+            processesView.style.display = '';
+            processesBtn.setAttribute('aria-pressed', 'true');
+            processes.open();
+        }
+
+        function hideProcesses() {
+            if (!processesView) return;
+            showingProcesses = false;
+            processes.close();
+            processesView.style.display = 'none';
+            msgs.style.display = '';
+            inputArea.style.display = '';
+            processesBtn.setAttribute('aria-pressed', 'false');
+        }
+
+        if (processesBtn && processesView) {
+            processesBtn.onclick = function () { if (showingProcesses) hideProcesses(); else showProcesses(); };
+            processes.startBadge();
+        }
+
         function loadHistory() {
             if (showingLog) hideLog();
+            if (showingProcesses) hideProcesses();
             showingHistory = true;
             qs('#mago-history').setAttribute('aria-pressed', 'true');
             msgs.style.display = 'none';
