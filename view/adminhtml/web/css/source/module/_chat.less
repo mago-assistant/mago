@@ -2208,3 +2208,21 @@ body.mago-active.mago-fullsize .page-wrapper {
         }
     }
 }
+
+// The answer of an automation's run, folded under "Read the answer" in its run history
+.mago-automation-answer {
+    margin-top: @mago-size__6;
+
+    summary {
+        cursor: pointer;
+        color: #007bdb;
+    }
+
+    .mago-automation-answer-body {
+        max-width: 72ch;
+        margin-top: @mago-size__6;
+        padding: @mago-size__12;
+        border-left: @mago-size__2 solid var(--mago-hairline, #E9E5E1);
+        white-space: normal;
+    }
+}

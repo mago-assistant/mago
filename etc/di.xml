@@ -41,7 +41,9 @@
     <preference for="MagoAssistant\Mago\Api\Ai\PromptContributorInterface" type="MagoAssistant\Mago\Model\Ai\CompositePromptContributor"/>
     <type name="MagoAssistant\Mago\Model\Ai\CompositePromptContributor">
         <arguments>
-            <argument name="contributors" xsi:type="array"/>
+            <argument name="contributors" xsi:type="array">
+                <item name="mago_scheduled_run" xsi:type="object">MagoAssistant\Mago\Service\Automation\ScheduledRunPromptContributor</item>
+            </argument>
         </arguments>
     </type>
 
@@ -50,7 +52,9 @@
     <preference for="MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface" type="MagoAssistant\Mago\Model\Conversation\CompositePolicy"/>
     <type name="MagoAssistant\Mago\Model\Conversation\CompositePolicy">
         <arguments>
-            <argument name="policies" xsi:type="array"/>
+            <argument name="policies" xsi:type="array">
+                <item name="mago_hide_automation_conversations" xsi:type="object">MagoAssistant\Mago\Model\Automation\HideAutomationConversations</item>
+            </argument>
         </arguments>
     </type>
 
@@ -141,6 +145,7 @@
                 <item name="layered_navigation" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation</item>
                 <item name="product_links" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks</item>
                 <item name="product_bulk_update" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ProductBulkUpdate</item>
+                <item name="automations" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations</item>
                 <item name="order_manager" xsi:type="object">MagoAssistant\Mago\Service\Skills\Sales\OrderManager</item>
                 <item name="cron_status" xsi:type="object">MagoAssistant\Mago\Service\Skills\System\CronStatus</item>
                 <item name="product_debug" xsi:type="object">MagoAssistant\Mago\Service\Skills\Debug\ProductDebug</item>
@@ -591,6 +596,12 @@
             <argument name="resourceModel" xsi:type="string">MagoAssistant\Mago\Model\ResourceModel\Job</argument>
         </arguments>
     </virtualType>
+    <virtualType name="MagoAutomationGridCollection" type="MagoAssistant\Mago\Model\ResourceModel\Automation\Grid">
+        <arguments>
+            <argument name="mainTable" xsi:type="string">mago_automation</argument>
+            <argument name="resourceModel" xsi:type="string">MagoAssistant\Mago\Model\ResourceModel\Automation</argument>
+        </arguments>
+    </virtualType>
     <virtualType name="MagoChangeLogGridCollection" type="MagoAssistant\Mago\Model\ResourceModel\ChangeLog\Grid">
         <arguments>
             <argument name="mainTable" xsi:type="string">mago_change_log</argument>
@@ -604,6 +615,7 @@
                 <item name="mago_flags_listing_data_source" xsi:type="string">MagoFlagGridCollection</item>
                 <item name="mago_jobs_listing_data_source" xsi:type="string">MagoJobGridCollection</item>
                 <item name="mago_change_log_listing_data_source" xsi:type="string">MagoChangeLogGridCollection</item>
+                <item name="mago_automations_listing_data_source" xsi:type="string">MagoAutomationGridCollection</item>
             </argument>
         </arguments>
     </type>
@@ -621,12 +633,63 @@
     <preference for="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\StoreValuesInterface" type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\StoreValues"/>
     <preference for="MagoAssistant\Mago\Api\Job\FieldLabelInterface" type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ChangeLabels"/>
     <preference for="MagoAssistant\Mago\Service\DataFile\DataFileRepositoryInterface" type="MagoAssistant\Mago\Service\DataFile\DataFileRepository"/>
+    <preference for="MagoAssistant\Mago\Service\Time\StoreTimezoneInterface" type="MagoAssistant\Mago\Service\Time\StoreTimezone"/>
     <preference for="MagoAssistant\Mago\Service\Time\MonotonicClockInterface" type="MagoAssistant\Mago\Service\Time\SystemMonotonicClock"/>
     <type name="MagoAssistant\Mago\Service\Job\JobHandlerPool">
         <arguments>
             <argument name="handlers" xsi:type="array">
                 <item name="product_update" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductUpdateJobHandler</item>
             </argument>
+        </arguments>
+    </type>
+
+    <!-- Automations: approved once, run from cron on a schedule as the admin who approved them.
+         Other modules add a MagoAssistant\Mago\Api\Automation\AutomationHandlerInterface under its type. -->
+    <preference for="MagoAssistant\Mago\Model\Automation\AutomationRepositoryInterface" type="MagoAssistant\Mago\Model\Automation\AutomationRepository"/>
+    <preference for="MagoAssistant\Mago\Service\Automation\Notification\AdminDirectoryInterface" type="MagoAssistant\Mago\Service\Automation\Notification\AdminDirectory"/>
+    <preference for="MagoAssistant\Mago\Service\Automation\Notification\RecipientResolverInterface" type="MagoAssistant\Mago\Service\Automation\Notification\RecipientResolver"/>
+    <preference for="MagoAssistant\Mago\Service\Automation\Notification\ChannelInterface" type="MagoAssistant\Mago\Service\Automation\Notification\MagentoChannel"/>
+    <type name="MagoAssistant\Mago\Service\Automation\AutomationHandlerPool">
+        <arguments>
+            <argument name="handlers" xsi:type="array">
+                <item name="scheduled_prompt" xsi:type="object">MagoAssistant\Mago\Service\Automation\Handler\ScheduledPromptHandler</item>
+                <item name="health_check" xsi:type="object">MagoAssistant\Mago\Service\Automation\Handler\HealthCheckHandler</item>
+            </argument>
+        </arguments>
+    </type>
+    <type name="MagoAssistant\Mago\Service\Automation\AutomationRunner">
+        <arguments>
+            <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
+        </arguments>
+    </type>
+    <preference for="MagoAssistant\Mago\Service\Automation\Handler\HealthProbeInterface" type="MagoAssistant\Mago\Service\Automation\Handler\HealthProbe"/>
+    <type name="MagoAssistant\Mago\Service\Automation\Handler\HealthCheckHandler">
+        <arguments>
+            <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
+        </arguments>
+    </type>
+    <type name="MagoAssistant\Mago\Service\Automation\AutomationControl">
+        <arguments>
+            <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
+        </arguments>
+    </type>
+    <type name="MagoAssistant\Mago\Service\Automation\AutomationTypes">
+        <arguments>
+            <argument name="labels" xsi:type="array">
+                <item name="scheduled_prompt" xsi:type="string" translate="true">Scheduled question</item>
+                <item name="health_check" xsi:type="string" translate="true">Health check</item>
+            </argument>
+            <argument name="changeExamples" xsi:type="array">
+                <item name="scheduled_prompt" xsi:type="string" translate="true">Send the overview at 8:00 instead</item>
+                <item name="health_check" xsi:type="string" translate="true">Also check that reviews come in</item>
+            </argument>
+        </arguments>
+    </type>
+    <type name="MagoAssistant\Mago\Service\Automation\Handler\ScheduledPromptHandler">
+        <arguments>
+            <!-- Built when a scheduled question runs, not whenever the pool is -->
+            <argument name="chatService" xsi:type="object">MagoAssistant\Mago\Api\ChatServiceInterface\Proxy</argument>
+            <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
         </arguments>
     </type>
 
@@ -697,6 +760,33 @@
                 <item name="create_product" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\CreateProductAction</item>
                 <item name="add_configurable_variants" xsi:type="object">MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\AddConfigurableVariantsAction</item>
             </argument>
+        </arguments>
+    </type>
+
+    <!-- Skill Actions: Automations -->
+    <type name="MagoAssistant\Mago\Service\Skills\Automation\Automations">
+        <arguments>
+            <argument name="actions" xsi:type="array">
+                <item name="list_automations" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations\ListAutomationsAction</item>
+                <item name="create_scheduled_question" xsi:type="object">MagoCreateScheduledQuestionAction</item>
+                <item name="create_health_check" xsi:type="object">MagoCreateHealthCheckAction</item>
+                <item name="change_automation" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations\ChangeAutomationAction</item>
+            </argument>
+        </arguments>
+    </type>
+    <virtualType name="MagoCreateScheduledQuestionAction" type="MagoAssistant\Mago\Service\Skills\Automation\Automations\CreateAutomationAction">
+        <arguments>
+            <argument name="kind" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations\ScheduledQuestionKind</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="MagoCreateHealthCheckAction" type="MagoAssistant\Mago\Service\Skills\Automation\Automations\CreateAutomationAction">
+        <arguments>
+            <argument name="kind" xsi:type="object">MagoAssistant\Mago\Service\Skills\Automation\Automations\HealthCheckKind</argument>
+        </arguments>
+    </virtualType>
+    <type name="MagoAssistant\Mago\Service\Automation\AutomationCreator">
+        <arguments>
+            <argument name="clock" xsi:type="object">MagoAssistant\Mago\Service\Time\WallClock</argument>
         </arguments>
     </type>
 

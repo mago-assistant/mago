@@ -44,6 +44,11 @@
                 <time_budget_seconds>20</time_budget_seconds>
                 <ai_token_budget>300000</ai_token_budget>
             </jobs>
+            <automations>
+                <enabled>0</enabled>
+                <max_changes_per_run>50</max_changes_per_run>
+                <email_identity>general</email_identity>
+            </automations>
             <docs>
                 <enabled>0</enabled>
                 <source_repo>mage-os/mirror-commerce-admin.en</source_repo>

@@ -282,6 +282,15 @@ class PrivacyService
     }
 
     /**
+     * For a reader who may not see the values: every token becomes the given label. Used for an
+     * automation's email to someone without access to customer data.
+     */
+    public function hideTokens(string $text, string $label): string
+    {
+        return (string)preg_replace(self::TOKEN, $label, $this->canonicalTokens($text));
+    }
+
+    /**
      * The values behind the tokens in a text, keyed by token, for a display sink that puts them in
      * as text itself: the admin panel renders the answer's markdown with the tokens still in place
      * and only then swaps each one for its value, so a value can never become markup. A token the
