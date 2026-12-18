@@ -4,17 +4,14 @@
  */
 declare(strict_types=1);
 
-namespace MagoAssistant\Mago\Service\Api\InProcess;
+namespace MagoAssistant\Mago\Test\Unit\Fakes;
 
 use Magento\Framework\Authorization\RoleLocatorInterface;
 
-/**
- * An ACL role looked up once. Magento's WebapiRoleLocator queries the role on every isAllowed().
- */
-final readonly class FixedAclRoleLocator implements RoleLocatorInterface
+final class FakeRoleLocator implements RoleLocatorInterface
 {
     public function __construct(
-        private ?string $aclRoleId
+        private readonly ?string $aclRoleId
     ) {
     }
 

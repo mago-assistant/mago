@@ -595,6 +595,38 @@
         </arguments>
     </type>
 
+    <!-- Background jobs: queued after an admin approves them, worked through by cron as that admin.
+         Other modules add a MagoAssistant\Mago\Api\Job\JobHandlerInterface under its job type. -->
+    <preference for="MagoAssistant\Mago\Model\Job\JobRepositoryInterface" type="MagoAssistant\Mago\Model\Job\JobRepository"/>
+    <preference for="MagoAssistant\Mago\Model\Job\JobItemRepositoryInterface" type="MagoAssistant\Mago\Model\Job\JobItemRepository"/>
+    <preference for="MagoAssistant\Mago\Model\ChangeLog\ChangeLogInterface" type="MagoAssistant\Mago\Model\ChangeLog\ChangeLog"/>
+    <preference for="MagoAssistant\Mago\Service\Time\MonotonicClockInterface" type="MagoAssistant\Mago\Service\Time\SystemMonotonicClock"/>
+
+    <!-- Background jobs start through Magento's queue (consumer mago.jobs.run) within seconds; the
+         mago_run_jobs cron task is the fallback for shops that do not run that consumer -->
+    <preference for="MagoAssistant\Mago\Service\Acl\PermissionCacheInterface" type="MagoAssistant\Mago\Service\Acl\FreshPermissions"/>
+    <preference for="MagoAssistant\Mago\Service\Job\JobStarterInterface" type="MagoAssistant\Mago\Service\Job\QueueJobStarter"/>
+
+    <!-- Jobs run from cron and from the queue consumer, without an admin session: a job names the admin
+         it runs as, and this answers Magento's permission checks for that admin. Without an acting admin
+         (every normal request) it is Magento's own check, unchanged. -->
+    <type name="Magento\Framework\Authorization">
+        <plugin name="mago_answer_for_acting_admin" type="MagoAssistant\Mago\Plugin\Framework\AnswerForActingAdmin"/>
+    </type>
+    <!-- Checks for one given admin use an ACL with every role in it: Magento's shared ACL only holds the
+         role checked first in the process. -->
+    <virtualType name="MagoAssistantMagoAllRolesAclBuilder" type="Magento\Framework\Acl\Builder"/>
+    <type name="MagoAssistant\Mago\Service\Api\InProcess\AllRolesAclPolicy">
+        <arguments>
+            <argument name="aclBuilder" xsi:type="object">MagoAssistantMagoAllRolesAclBuilder</argument>
+        </arguments>
+    </type>
+    <type name="MagoAssistant\Mago\Service\Api\InProcess\AdminAuthorizationFactory">
+        <arguments>
+            <argument name="policy" xsi:type="object">MagoAssistant\Mago\Service\Api\InProcess\AllRolesAclPolicy</argument>
+        </arguments>
+    </type>
+
     <!-- Debug Logger -->
     <virtualType name="MagoAssistantMagoDebugHandler" type="MagoAssistant\Mago\Logger\Handler\Debug"/>
     <virtualType name="MagoAssistantMagoDebugLogger" type="Magento\Framework\Logger\Monolog">
@@ -639,6 +671,7 @@
             </argument>
         </arguments>
     </type>
+
 
     <!-- Skill Actions: ProductLinks -->
     <preference for="MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\ProductLinkGatewayInterface"

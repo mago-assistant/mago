@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Mago Assistant
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/publisher.xsd">
+    <!-- No queue attribute: Magento 2.4.8 and Mage-OS 1.1.0 refuse it. The topology binds the topic to the queue. -->
+    <publisher topic="mago.jobs.run"/>
+</config>

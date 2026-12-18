@@ -8,7 +8,6 @@ namespace MagoAssistant\Mago\Service\Api\InProcess;
 
 use Magento\Authorization\Model\UserContextInterface;
 use Magento\Framework\Authorization\PolicyInterface;
-use Magento\Framework\AuthorizationFactory;
 use Magento\Framework\AuthorizationInterface;
 use Magento\Framework\ObjectManager\ResetAfterRequestInterface;
 use Magento\Integration\Model\CustomUserContext;
@@ -29,7 +28,6 @@ class AdminAuthorizationFactory implements ResetAfterRequestInterface
     private array $authorizations = [];
 
     public function __construct(
-        private readonly AuthorizationFactory $authorizationFactory,
         private readonly WebapiRoleLocatorFactory $roleLocatorFactory,
         private readonly PolicyInterface $policy,
         private readonly UserCollectionFactory $userCollectionFactory
@@ -61,10 +59,7 @@ class AdminAuthorizationFactory implements ResetAfterRequestInterface
             throw new AccessDeniedException(__('The admin user is not active.'));
         }
 
-        return $this->authorizationFactory->create([
-            'aclPolicy' => $this->policy,
-            'roleLocator' => new FixedAclRoleLocator($this->getAclRoleId($adminUserId)),
-        ]);
+        return new AdminAuthorization($this->policy, $this->getAclRoleId($adminUserId));
     }
 
     private function getAclRoleId(int $adminUserId): ?string

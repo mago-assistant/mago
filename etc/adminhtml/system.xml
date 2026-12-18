@@ -24,6 +24,7 @@
             <include path="MagoAssistant_Mago::system/chat.xml"/>
             <include path="MagoAssistant_Mago::system/voice.xml"/>
             <include path="MagoAssistant_Mago::system/tools.xml"/>
+            <include path="MagoAssistant_Mago::system/jobs.xml"/>
             <include path="MagoAssistant_Mago::system/addons.xml"/>
             <include path="MagoAssistant_Mago::system/docs.xml"/>
             <include path="MagoAssistant_Mago::system/privacy.xml"/>

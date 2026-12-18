@@ -10,8 +10,16 @@ use Magento\Framework\AuthorizationInterface;
 
 final class FakeAuthorization implements AuthorizationInterface
 {
+    /**
+     * @param list<string> $deniedResources Everything else is allowed
+     */
+    public function __construct(
+        private readonly array $deniedResources = []
+    ) {
+    }
+
     public function isAllowed($resource, $privilege = null): bool
     {
-        return true;
+        return !in_array($resource, $this->deniedResources, true);
     }
 }
