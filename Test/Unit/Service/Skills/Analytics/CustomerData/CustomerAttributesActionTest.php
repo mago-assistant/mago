@@ -10,7 +10,6 @@ use Magento\Customer\Api\CustomerMetadataInterface;
 use Magento\Customer\Api\Data\AttributeMetadataInterface;
 use Magento\Customer\Api\Data\OptionInterface;
 use Magento\Customer\Setup\CustomerSetup;
-use Magento\Framework\Exception\NoSuchEntityException;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
@@ -37,6 +36,15 @@ class CustomerAttributesActionTest extends TestCase
         ['attribute_code' => 'contact_phone', 'value' => '0201234567'],
         ['attribute_code' => 'taxvat', 'value' => 'DE999999999'],
         ['attribute_code' => 'unknown_attribute', 'value' => 'not in the metadata'],
+    ];
+
+    /** What a merchant chose for the attributes most tests read */
+    private const CHOSEN = [
+        'po_required' => PiiClass::PUBLIC,
+        'order_limit' => PiiClass::PUBLIC,
+        'segment' => PiiClass::PUBLIC,
+        'channels' => PiiClass::PUBLIC,
+        'relation_code' => PiiClass::TOKENISE,
     ];
 
     private FakeInternalApiClient $apiClient;
@@ -80,8 +88,8 @@ class CustomerAttributesActionTest extends TestCase
             array_keys($seen['attributes'])
         );
         self::assertSame('Yes', $seen['attributes']['po_required']);
-        self::assertSame('mago://attribute_1', $seen['attributes']['relation_code']);
-        self::assertSame('ERP-778', $vault->rehydrate('mago://attribute_1'));
+        self::assertSame('mago://customertext_1', $seen['attributes']['relation_code']);
+        self::assertSame('ERP-778', $vault->rehydrate('mago://customertext_1'));
         self::assertSame('mago://customer_1', $seen['customer_id']);
     }
 
@@ -118,27 +126,40 @@ class CustomerAttributesActionTest extends TestCase
     }
 
     #[Test]
+    public function everyAttributeIsHiddenUntilTheMerchantChooses(): void
+    {
+        $action = $this->actionWith([
+            $this->attribute('diet', 'Diet', 'select', 'int', ['1' => 'Halal', '2' => 'Kosher']),
+            $this->attribute('newsletter_b2b', 'B2B newsletter', 'boolean'),
+        ]);
+
+        self::assertSame([PiiClass::STRIP], $action->getFieldClassification()['diet']);
+        self::assertSame([PiiClass::STRIP], $action->getFieldClassification()['newsletter_b2b']);
+        self::assertStringContainsString('There are none', $action->getDescription());
+    }
+
+    #[Test]
     public function theMerchantCanChangeTheClass(): void
     {
         $rules = $this->action([
             'po_required' => PiiClass::STRIP,
-            'relation_code' => PiiClass::PUBLIC,
+            'order_limit' => PiiClass::TOKENISE,
             'contact_phone' => PiiClass::TOKENISE,
             'segment' => 'nonsense',
         ])->getFieldClassification();
 
         self::assertSame([PiiClass::STRIP], $rules['po_required']);
-        self::assertSame([PiiClass::PUBLIC], $rules['relation_code']);
-        self::assertSame([PiiClass::TOKENISE, 'attribute'], $rules['contact_phone']);
-        self::assertSame([PiiClass::PUBLIC], $rules['segment']);
+        self::assertSame([PiiClass::TOKENISE, 'attribute'], $rules['order_limit']);
+        self::assertSame([PiiClass::TOKENISE, 'customertext'], $rules['contact_phone']);
+        self::assertSame([PiiClass::STRIP], $rules['segment']);
     }
 
     #[Test]
-    public function textACustomerCanWriteIsNeverReadable(): void
+    public function textIsAlwaysTreatedAsCustomerText(): void
     {
         self::assertSame(
             [PiiClass::STRIP],
-            $this->action(['delivery_note' => PiiClass::PUBLIC])->getFieldClassification()['delivery_note']
+            $this->action(['relation_code' => PiiClass::PUBLIC])->getFieldClassification()['relation_code']
         );
         self::assertSame(
             [PiiClass::TOKENISE, 'customertext'],
@@ -148,11 +169,16 @@ class CustomerAttributesActionTest extends TestCase
 
     #[Test]
     #[DataProvider('personalNames')]
-    public function aCodeOrLabelThatLooksPersonalIsHidden(string $code, string $label): void
+    public function aCodeOrLabelThatLooksPersonalIsSuggestedHidden(string $code, string $label): void
     {
-        $rules = $this->actionWith([$this->attribute($code, $label, 'boolean')])->getFieldClassification();
+        self::assertSame(PiiClass::STRIP, $this->suggestionFor($this->attribute($code, $label, 'boolean')));
+    }
 
-        self::assertSame([PiiClass::STRIP], $rules[$code]);
+    #[Test]
+    public function aConstrainedAttributeIsSuggestedReadableAndTextMasked(): void
+    {
+        self::assertSame(PiiClass::PUBLIC, $this->suggestionFor($this->attribute('po', 'PO required', 'boolean')));
+        self::assertSame(PiiClass::TOKENISE, $this->suggestionFor($this->attribute('erp', 'Relation', 'text')));
     }
 
     /**
@@ -173,10 +199,10 @@ class CustomerAttributesActionTest extends TestCase
     #[Test]
     public function aShortPersonalWordInsideAnotherWordDoesNotCount(): void
     {
-        $rules = $this->actionWith([$this->attribute('private_sale', 'Activated for private sale', 'boolean')])
-            ->getFieldClassification();
-
-        self::assertSame([PiiClass::PUBLIC], $rules['private_sale']);
+        self::assertSame(
+            PiiClass::PUBLIC,
+            $this->suggestionFor($this->attribute('private_sale', 'Activated for private sale', 'boolean'))
+        );
     }
 
     #[Test]
@@ -199,9 +225,12 @@ class CustomerAttributesActionTest extends TestCase
     #[Test]
     public function aNumberWithoutValidationIsTreatedAsFreeText(): void
     {
-        $rules = $this->actionWith([$this->attribute('erp_id', 'Relation', 'text', 'int')])->getFieldClassification();
+        $rules = $this->actionWith(
+            [$this->attribute('erp_id', 'Relation', 'text', 'int')],
+            ['erp_id' => PiiClass::PUBLIC]
+        )->getFieldClassification();
 
-        self::assertSame([PiiClass::TOKENISE, 'attribute'], $rules['erp_id']);
+        self::assertSame([PiiClass::STRIP], $rules['erp_id']);
     }
 
     #[Test]
@@ -243,7 +272,7 @@ class CustomerAttributesActionTest extends TestCase
     }
 
     #[Test]
-    public function aSingleMatchComesWithAllReadableAttributes(): void
+    public function aSingleMatchComesWithoutAttributesNobodyAskedFor(): void
     {
         $action = $this->action();
         $this->apiClient->withResponseForEvery(FakeInternalApiClient::GET, [
@@ -253,10 +282,9 @@ class CustomerAttributesActionTest extends TestCase
 
         $result = $action->execute(['filter_attribute' => 'relation_code', 'value' => 'ERP-778'], 7);
 
-        self::assertSame(
-            ['po_required', 'order_limit', 'segment', 'channels', 'relation_code'],
-            array_keys($result['customers'][0]['attributes'])
-        );
+        self::assertSame(52, $result['customers'][0]['customer_id']);
+        self::assertArrayNotHasKey('attributes', $result['customers'][0]);
+        self::assertSame([], $result['labels']);
     }
 
     #[Test]
@@ -287,6 +315,15 @@ class CustomerAttributesActionTest extends TestCase
             $this->read($this->action(), self::STORED, ['customer' => 'mago://customer_id_1'])['customer_id']
         );
 
+        self::assertSame(
+            52,
+            $this->read($this->action(), self::STORED, ['customer' => 'mago://entity_id_1'])['customer_id']
+        );
+        self::assertArrayHasKey(
+            'error',
+            $this->read($this->action(), self::STORED, ['customer' => 'mago://order_9'])
+        );
+
         $this->foundCustomers = ['52', '53'];
         self::assertArrayHasKey(
             'error',
@@ -298,6 +335,14 @@ class CustomerAttributesActionTest extends TestCase
     public function aFilterThatCannotBeUsedDoesNotStopReadingTheCustomer(): void
     {
         $result = $this->read($this->action(), self::STORED, ['filter_attribute' => 'entity_id', 'value' => '52']);
+
+        self::assertSame('Yes', $result['attributes']['po_required']);
+    }
+
+    #[Test]
+    public function aFilterWithoutValueDoesNotStopReadingTheCustomer(): void
+    {
+        $result = $this->read($this->action(), self::STORED, ['filter_attribute' => 'relation_code', 'value' => '']);
 
         self::assertSame('Yes', $result['attributes']['po_required']);
     }
@@ -347,6 +392,7 @@ class CustomerAttributesActionTest extends TestCase
             'a wildcard is an ordinary character' => ['relation_code', 'ERP%', ['ERP%', 'eq']],
             'yes' => ['po_required', 'Yes', ['1', 'eq']],
             'no' => ['po_required', 'no', ['0', 'eq']],
+            'Dutch yes' => ['po_required', 'Ja', ['1', 'eq']],
             'option label' => ['segment', 'wholesale', ['12', 'eq']],
             'multiselect label' => ['channels', 'Phone order', ['4', 'finset']],
             'number' => ['order_limit', '2500', ['2500', 'eq']],
@@ -392,11 +438,33 @@ class CustomerAttributesActionTest extends TestCase
     }
 
     #[Test]
-    public function theOptionsOfAMaskedAttributeAreNotListed(): void
+    #[DataProvider('maskedChoices')]
+    public function aMaskedChoiceCannotBeSearched(string $attribute, string $value): void
     {
-        $result = $this->search($this->action(['segment' => PiiClass::TOKENISE]), 'segment', 'Retail');
+        $result = $this->search($this->action([$attribute => PiiClass::TOKENISE]), $attribute, $value);
 
-        self::assertStringNotContainsString('Wholesale', $result['error']);
+        self::assertStringContainsString('cannot be searched', $result['error']);
+        self::assertSame([], $this->apiClient->callsOf(FakeInternalApiClient::GET));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function maskedChoices(): array
+    {
+        return [
+            'Yes/No' => ['po_required', 'Yes'],
+            'option' => ['segment', 'Wholesale'],
+            'options' => ['channels', 'Web'],
+        ];
+    }
+
+    #[Test]
+    public function aMaskedNumberCanBeSearched(): void
+    {
+        $result = $this->search($this->action(['order_limit' => PiiClass::TOKENISE]), 'order_limit', '2500');
+
+        self::assertSame(30, $result['total_count']);
     }
 
     #[Test]
@@ -427,7 +495,15 @@ class CustomerAttributesActionTest extends TestCase
      */
     private function action(array $choices = []): CustomerAttributesAction
     {
-        return $this->actionWith([
+        return $this->actionWith($this->attributes(), $choices + self::CHOSEN);
+    }
+
+    /**
+     * @return list<AttributeMetadataInterface>
+     */
+    private function attributes(): array
+    {
+        return [
             $this->attribute('po_required', 'Purchase order number required', 'boolean'),
             $this->attribute('order_limit', 'Maximum order limit', 'text', 'decimal', [], 'validate-number'),
             $this->attribute('segment', 'Segment', 'select', 'int', ['' => ' ', '12' => 'Wholesale']),
@@ -437,7 +513,17 @@ class CustomerAttributesActionTest extends TestCase
             $this->attribute('contact_phone', 'Contact', 'text'),
             $this->attribute('taxvat', 'Tax/VAT Number', 'text'),
             $this->attribute('error', 'Error', 'boolean'),
-        ], $choices);
+        ];
+    }
+
+    private function suggestionFor(AttributeMetadataInterface $attribute): string
+    {
+        $metadata = $this->createStub(CustomerMetadataInterface::class);
+        $metadata->method('getCustomAttributesMetadata')->willReturn([$attribute]);
+
+        $attributes = $this->customAttributes($metadata, [], $this->createStub(ErrorLogger::class))->getAll();
+
+        return $attributes[$attribute->getAttributeCode()]->suggestedClass;
     }
 
     /**
@@ -448,11 +534,6 @@ class CustomerAttributesActionTest extends TestCase
     {
         $metadata = $this->createStub(CustomerMetadataInterface::class);
         $metadata->method('getCustomAttributesMetadata')->willReturn($attributes);
-        $metadata->method('getAttributes')->willReturnCallback(
-            static fn (string $form): array => $form === 'customer_account_edit'
-                ? ['delivery_note' => true]
-                : throw new NoSuchEntityException()
-        );
 
         return $this->buildAction($metadata, $choices, $this->createStub(ErrorLogger::class));
     }
@@ -465,8 +546,6 @@ class CustomerAttributesActionTest extends TestCase
         array $choices,
         ErrorLogger $logger
     ): CustomerAttributesAction {
-        $setup = $this->createStub(CustomerSetup::class);
-        $setup->method('getDefaultEntities')->willReturn(['customer' => ['attributes' => ['taxvat' => []]]]);
         $adminUrl = $this->createStub(SecureAdminUrl::class);
         $adminUrl->method('getUrl')->willReturn('http://example.test/admin/customer/52');
         $this->apiClient = new FakeInternalApiClient();
@@ -475,12 +554,31 @@ class CustomerAttributesActionTest extends TestCase
             $vault->tokenise($id, 'customer');
         }
 
-        return new CustomerAttributesAction($this->apiClient, $adminUrl, new CustomAttributes(
+        return new CustomerAttributesAction(
+            $this->apiClient,
+            $adminUrl,
+            $this->customAttributes($metadata, $choices, $logger),
+            $vault
+        );
+    }
+
+    /**
+     * @param array<string, string> $choices
+     */
+    private function customAttributes(
+        CustomerMetadataInterface $metadata,
+        array $choices,
+        ErrorLogger $logger
+    ): CustomAttributes {
+        $setup = $this->createStub(CustomerSetup::class);
+        $setup->method('getDefaultEntities')->willReturn(['customer' => ['attributes' => ['taxvat' => []]]]);
+
+        return new CustomAttributes(
             $metadata,
             $setup,
             (new FakeConfigRepository())->withCustomerAttributeClasses($choices),
             $logger
-        ), $vault);
+        );
     }
 
     /**

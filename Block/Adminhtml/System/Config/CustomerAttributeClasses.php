@@ -48,14 +48,30 @@ class CustomerAttributeClasses extends Field
      */
     public function getChoices(CustomAttribute $attribute): array
     {
-        $labels = [
+        $labels = $this->classLabels();
+
+        return ['' => (string)__('Default (%1)', $labels[CustomAttribute::DEFAULT_CLASS])]
+            + array_intersect_key($labels, array_flip($attribute->allowedClasses()));
+    }
+
+    /**
+     * What fits the attribute's kind and name, for the merchant to decide on; it is never applied by itself
+     */
+    public function getSuggestion(CustomAttribute $attribute): string
+    {
+        return (string)__('Suggested: %1', $this->classLabels()[$attribute->suggestedClass]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function classLabels(): array
+    {
+        return [
             PiiClass::PUBLIC => (string)__('Readable'),
             PiiClass::TOKENISE => (string)__('Masked'),
             PiiClass::STRIP => (string)__('Hidden'),
         ];
-
-        return ['' => (string)__('Default (%1)', $labels[$attribute->defaultClass])]
-            + array_intersect_key($labels, array_flip($attribute->allowedClasses()));
     }
 
     public function getSelected(CustomAttribute $attribute): string

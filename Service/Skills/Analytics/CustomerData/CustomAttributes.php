@@ -9,7 +9,6 @@ namespace MagoAssistant\Mago\Service\Skills\Analytics\CustomerData;
 use Magento\Customer\Api\CustomerMetadataInterface;
 use Magento\Customer\Api\Data\AttributeMetadataInterface;
 use Magento\Customer\Setup\CustomerSetup;
-use Magento\Framework\Exception\NoSuchEntityException;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
@@ -23,9 +22,6 @@ use MagoAssistant\Mago\Service\Privacy\PiiClass;
  */
 class CustomAttributes
 {
-    /** Forms a customer fills in, so free text from them is written by the customer */
-    private const CUSTOMER_FORMS = ['customer_account_create', 'customer_account_edit', 'checkout_register'];
-
     /**
      * Keys of the action's own answer. An attribute with such a code would take over that key's privacy
      * rule, so it is not offered.
@@ -98,7 +94,6 @@ class CustomAttributes
     {
         $core = $this->customerSetup->getDefaultEntities()['customer']['attributes'] ?? [];
         $skip = $core + array_flip(self::RESERVED_CODES);
-        $customerEditable = $this->customerEditableCodes();
         $choices = $this->configRepository->getCustomerAttributeClasses();
 
         $attributes = [];
@@ -110,14 +105,12 @@ class CustomAttributes
 
             $label = trim((string)$metadata->getFrontendLabel()) ?: $code;
             $kind = $this->kindOf($metadata);
-            $isCustomerEditable = isset($customerEditable[$code]);
             $attributes[$code] = new CustomAttribute(
                 $code,
                 $label,
                 $kind,
                 $this->optionLabels($metadata->getOptions() ?? []),
-                $isCustomerEditable,
-                $this->defaultClass($code, $label, $kind, $isCustomerEditable),
+                $this->suggestedClass($code, $label, $kind),
                 $choices[$code] ?? ''
             );
         }
@@ -125,16 +118,17 @@ class CustomAttributes
         return $attributes;
     }
 
-    private function defaultClass(string $code, string $label, AttributeKind $kind, bool $isCustomerEditable): string
+    /**
+     * A suggestion for the merchant only: a 0/1 or an option can still be personal data, even special
+     * category data such as a diet or a religion, so nothing is readable until the merchant chooses.
+     */
+    private function suggestedClass(string $code, string $label, AttributeKind $kind): string
     {
         if ($this->looksPersonal($code) || $this->looksPersonal($label)) {
             return PiiClass::STRIP;
         }
-        if ($kind !== AttributeKind::Text) {
-            return PiiClass::PUBLIC;
-        }
 
-        return $isCustomerEditable ? PiiClass::STRIP : PiiClass::TOKENISE;
+        return $kind === AttributeKind::Text ? PiiClass::TOKENISE : PiiClass::PUBLIC;
     }
 
     private function looksPersonal(string $text): bool
@@ -191,23 +185,5 @@ class CustomAttributes
         }
 
         return $labels;
-    }
-
-    /**
-     * @return array<string, mixed> Keyed by attribute code
-     */
-    private function customerEditableCodes(): array
-    {
-        $codes = [];
-        foreach (self::CUSTOMER_FORMS as $form) {
-            try {
-                $codes += $this->customerMetadata->getAttributes($form);
-            } catch (NoSuchEntityException) {
-                // Magento's way of saying the form has no attributes
-                continue;
-            }
-        }
-
-        return $codes;
     }
 }

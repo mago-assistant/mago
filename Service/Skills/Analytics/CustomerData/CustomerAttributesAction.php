@@ -71,8 +71,8 @@ class CustomerAttributesAction implements ActionInterface
             'attributes' => [
                 'type' => 'array',
                 'items' => ['type' => 'string'],
-                'description' => 'Attribute codes for customer_attributes to read, also of the customers a search '
-                    . 'finds. Leave out for all of them.',
+                'description' => 'Attribute codes for customer_attributes to read. Leave out to read all of one '
+                    . 'customer; a search returns only the attributes named here.',
             ],
             'filter_attribute' => [
                 'type' => 'string',
@@ -126,9 +126,9 @@ class CustomerAttributesAction implements ActionInterface
             . 'value, so copy it exactly. When the administrator asks for something that is not in "labels", '
             . 'say that you cannot read it, also when you answer the rest of the question; never give another '
             . 'attribute\'s value for it. You can only read these attributes, not change them. A search returns '
-            . 'the number of customers and their ids, with their attributes when you name those or when there '
-            . 'is one match, the newest ' . self::MAX_MATCHES . ' when is_partial is true; use lookup_customer '
-            . 'with an id when the administrator wants to know who it is. Say which attribute you searched, with '
+            . 'the number of customers and their ids, with only the attributes you name in attributes, the '
+            . 'newest ' . self::MAX_MATCHES . ' when is_partial is true. For a follow-up question about a '
+            . 'customer found this way, pass its customer_id as customer. Use lookup_customer with an id when the administrator wants to know who it is. Say which attribute you searched, with '
             . 'the name in searched_by, above all when nothing was found: the administrator may have meant '
             . 'another one. A customer for whom nothing was saved is not in the result, also not when searching '
             . 'for No: mention that when you report a number of customers with No.';
@@ -148,7 +148,8 @@ class CustomerAttributesAction implements ActionInterface
         // Some models fill in every parameter, so a filter that cannot be used does not stand in the way
         $filterAttribute = $this->textParam($params, 'filter_attribute');
         $isRead = $filterAttribute === ''
-            || (!isset($readable[$filterAttribute]) && $this->textParam($params, 'customer') !== '');
+            || ($this->textParam($params, 'customer') !== ''
+                && (!isset($readable[$filterAttribute]) || $this->textParam($params, 'value') === ''));
 
         return $isRead
             ? $this->read($params, $readable, $adminUserId)
@@ -195,7 +196,8 @@ class CustomerAttributesAction implements ActionInterface
     private function customerId(string $customer): ?int
     {
         $found = $this->vault->valuesOfType(self::CUSTOMER_TOKEN);
-        if (str_starts_with($customer, 'mago://') && count($found) === 1) {
+        // The model names a garbled customer token after the token type or after lookup_customer's entity_id
+        if (preg_match('#^mago://(?:customer|entity_id)_#', $customer) === 1 && count($found) === 1) {
             return (int)$found[0];
         }
 
@@ -221,6 +223,11 @@ class CustomerAttributesAction implements ActionInterface
             return ['error' => 'value is required to search by filter_attribute.'];
         }
 
+        if (!$attribute->isSearchable()) {
+            return ['error' => 'Customers cannot be searched by this attribute: it is masked, and searching it '
+                . 'for each of its values would reveal them. Ask the administrator for the customer instead.'];
+        }
+
         $filter = $attribute->searchFilter($value);
         if ($filter === null) {
             return ['error' => $this->unknownValue($attribute)];
@@ -237,11 +244,8 @@ class CustomerAttributesAction implements ActionInterface
 
         $customers = $result['items'] ?? [];
         $total = (int)($result['total_count'] ?? count($customers));
-        // A single match is the customer the administrator is asking about, so it comes with its attributes: in
-        // a follow-up question the model searches again instead of reading the customer by id
-        $selected = count($customers) === 1 || $this->requestedCodes($params) !== []
-            ? $this->selectedAttributes($params, $readable)
-            : [];
+        // Only what was asked for: a search for a relation code must not hand over everything else known
+        $selected = $this->requestedCodes($params) !== [] ? $this->selectedAttributes($params, $readable) : [];
 
         return [
             'searched_by' => $attribute->label,
@@ -315,10 +319,8 @@ class CustomerAttributesAction implements ActionInterface
         $expected = match ($attribute->kind) {
             AttributeKind::Boolean => 'Yes or No',
             AttributeKind::Number => 'a number',
-            // The options of a masked attribute are its values, so they are not listed
-            default => $attribute->privacyClass() === PiiClass::PUBLIC
-                ? 'one of: ' . implode(', ', $attribute->options)
-                : 'the exact name of one of its options',
+            // Only a readable option attribute is searchable, so its options may be listed
+            default => 'one of: ' . implode(', ', $attribute->options),
         };
 
         return 'This attribute cannot have that value. It takes ' . $expected . '.';

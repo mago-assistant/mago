@@ -36,6 +36,7 @@ $attributes = $block->getAttributes();
                     <td>
                         <select
                             id="<?= $escaper->escapeHtmlAttr($fieldId) ?>"
+                            aria-describedby="<?= $escaper->escapeHtmlAttr($fieldId . '_suggestion') ?>"
                             name="<?= $escaper->escapeHtmlAttr($element->getName() . '[' . $attribute->code . ']') ?>"
                             class="select admin__control-select"
                             <?= $element->getData('disabled') ? 'disabled' : '' ?>
@@ -49,6 +50,9 @@ $attributes = $block->getAttributes();
                                 </option>
                             <?php endforeach ?>
                         </select>
+                        <p class="note" id="<?= $escaper->escapeHtmlAttr($fieldId . '_suggestion') ?>">
+                            <?= $escaper->escapeHtml($block->getSuggestion($attribute)) ?>
+                        </p>
                     </td>
                 </tr>
             <?php endforeach ?>
