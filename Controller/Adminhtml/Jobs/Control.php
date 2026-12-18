@@ -17,7 +17,9 @@ use MagoAssistant\Mago\Model\Job\JobRepositoryInterface;
 use MagoAssistant\Mago\Service\Job\JobControl;
 use MagoAssistant\Mago\Service\Job\JobHandlerPool;
 use MagoAssistant\Mago\Service\Job\JobPermission;
+use MagoAssistant\Mago\Service\Job\JobRejectedException;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\BulkUpdateException;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\JobReverter;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProposalEditor;
 
 /**
@@ -37,6 +39,7 @@ class Control extends Action implements HttpPostActionInterface
     public const OPERATION_UNDO_REJECT = 'undo_reject';
     public const OPERATION_CHECKED = 'checked';
     public const OPERATION_EDIT_ITEM = 'edit_item';
+    public const OPERATION_REVERT = 'revert';
 
     /** With an edit: approve the edited text right away, so the admin does not need a second click */
     public const AND_APPROVE = 'and_approve';
@@ -48,7 +51,8 @@ class Control extends Action implements HttpPostActionInterface
         private readonly JsonFactory $jsonFactory,
         private readonly JobHandlerPool $handlerPool,
         private readonly JobPermission $jobPermission,
-        private readonly ProposalEditor $proposalEditor
+        private readonly ProposalEditor $proposalEditor,
+        private readonly JobReverter $jobReverter
     ) {
         parent::__construct($context);
     }
@@ -64,6 +68,9 @@ class Control extends Action implements HttpPostActionInterface
         }
         if ($operation === self::OPERATION_EDIT_ITEM) {
             return $this->edit($jobId, $itemId);
+        }
+        if ($operation === self::OPERATION_REVERT) {
+            return $this->revert($jobId);
         }
 
         $success = $this->apply($jobId, $itemId, $operation);
@@ -175,9 +182,40 @@ class Control extends Action implements HttpPostActionInterface
     {
         return in_array(
             $operation,
-            [self::OPERATION_APPROVE, self::OPERATION_APPROVE_ITEM, self::OPERATION_EDIT_ITEM, self::OPERATION_RESUME, self::OPERATION_RETRY],
+            [
+                self::OPERATION_APPROVE, self::OPERATION_APPROVE_ITEM, self::OPERATION_EDIT_ITEM, self::OPERATION_REVERT,
+                self::OPERATION_RESUME, self::OPERATION_RETRY,
+            ],
             true
         );
+    }
+
+    /**
+     * Opens the new job, where the admin reviews what goes back
+     */
+    private function revert(int $jobId): ResultInterface
+    {
+        $job = $this->jobs->getById($jobId);
+        if ($job === null) {
+            return $this->refuse($jobId, $this->failure($jobId));
+        }
+
+        $openUndoJobId = $this->jobReverter->openUndoJob($job);
+        if ($openUndoJobId !== null) {
+            $this->messageManager->addNoticeMessage((string)__('Job #%1 already undoes these changes. Review and approve it here.', $openUndoJobId));
+
+            return $this->resultRedirectFactory->create()->setPath('mago/jobs/view', ['id' => $openUndoJobId]);
+        }
+
+        try {
+            $undoJobId = $this->jobReverter->revert($job, (int)$this->_auth->getUser()->getId());
+        } catch (BulkUpdateException | JobRejectedException $exception) {
+            return $this->refuse($jobId, $exception->getMessage());
+        }
+
+        $this->messageManager->addSuccessMessage((string)__('The undo job is made. Nothing changes until you approve what goes back.'));
+
+        return $this->resultRedirectFactory->create()->setPath('mago/jobs/view', ['id' => $undoJobId]);
     }
 
     private function edit(int $jobId, int $itemId): ResultInterface

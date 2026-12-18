@@ -60,6 +60,7 @@ final class ControlTest extends TestCase
     {
         return [
             'edit a proposal' => [Control::OPERATION_EDIT_ITEM],
+            'undo a job' => [Control::OPERATION_REVERT],
             'approve one' => [Control::OPERATION_APPROVE_ITEM],
             'approve all' => [Control::OPERATION_APPROVE],
             'resume' => [Control::OPERATION_RESUME],

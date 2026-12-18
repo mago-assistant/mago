@@ -6,4 +6,5 @@
 -->
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Email:etc/email_templates.xsd">
     <template id="mago_automation_notification" label="Mago Assistant: automation result" file="automation_notification.html" type="html" module="MagoAssistant_Mago" area="adminhtml"/>
+    <template id="mago_job_reminder" label="Mago Assistant: changes still wait for approval" file="job_reminder.html" type="html" module="MagoAssistant_Mago" area="adminhtml"/>
 </config>

@@ -129,6 +129,29 @@ class JobControl
         }
     }
 
+    /**
+     * Expire every proposal of a job nobody decided on in time. A job with nothing else left is done.
+     * Unlike a rejection, an expiry cannot be undone: the proposal may no longer fit the product.
+     *
+     * @return int How many changes expired
+     */
+    public function expireProposals(int $jobId, int $days): int
+    {
+        $expired = $this->items->moveAll(
+            $jobId,
+            ItemStatus::Proposed,
+            ItemStatus::Expired,
+            (string)($days === 1
+                ? __('Nobody approved this within 1 day, so it expired and was not saved.')
+                : __('Nobody approved this within %1 days, so it expired and was not saved.', $days))
+        );
+        if ($expired > 0) {
+            $this->refreshWaitingJob($jobId);
+        }
+
+        return $expired;
+    }
+
     public function cancel(int $jobId): bool
     {
         $isCancelled = $this->jobs->transition(

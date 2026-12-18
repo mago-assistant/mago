@@ -25,6 +25,7 @@ use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ChangeDescriber;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ChangeLabels;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ChangedSince;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\FileValueReader;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\UpdateSummary;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCategoryNames;
@@ -107,7 +108,7 @@ final class QueueUpdateActionTest extends TestCase
             $sample,
             new JobScheduler(
                 $config,
-                new JobHandlerPool([ProductUpdateJobHandler::TYPE => new ProductUpdateJobHandler($attributeValues, $planner, $catalog, $textStep, new StoreValueClearer(new FakeStoreValues(), $catalog, new ChangeLabels(new FakeAttributeCatalog(), new FakeCategoryNames(), new FakeStoreManager())))]),
+                new JobHandlerPool([ProductUpdateJobHandler::TYPE => new ProductUpdateJobHandler($attributeValues, $planner, $catalog, $textStep, new StoreValueClearer(new FakeStoreValues(), $catalog, new ChangeLabels(new FakeAttributeCatalog(), new FakeCategoryNames(), new FakeStoreManager())), new ChangedSince($catalog, new FakeStoreValues()))]),
                 new JobPermission(new FakeAdminsAuthorizationFactory([
                     self::ADMIN_USER_ID => [ProductUpdateJobHandler::ACL_PRODUCTS, ProductUpdateJobHandler::ACL_UPDATE_ATTRIBUTES],
                 ])),
@@ -219,6 +220,7 @@ final class QueueUpdateActionTest extends TestCase
 
         self::assertContains('Changes 2 products in the background: Status = Disabled', $result['approved_by_admin'] ?? []);
         self::assertStringContainsString('do not run preview_update again', $result['note'] ?? '');
+        self::assertStringContainsString('Undo These Changes', $result['undo'] ?? '');
         self::assertSame('Bulk update: Status = Disabled', $this->store->getById($result['job_id'])?->title);
     }
 

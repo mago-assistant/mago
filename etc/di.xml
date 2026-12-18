@@ -631,6 +631,7 @@
     <preference for="MagoAssistant\Mago\Model\Job\JobItemRepositoryInterface" type="MagoAssistant\Mago\Model\Job\JobItemRepository"/>
     <preference for="MagoAssistant\Mago\Model\ChangeLog\ChangeLogInterface" type="MagoAssistant\Mago\Model\ChangeLog\ChangeLog"/>
     <preference for="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\StoreValuesInterface" type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\StoreValues"/>
+    <preference for="MagoAssistant\Mago\Model\ChangeLog\AppliedChangesInterface" type="MagoAssistant\Mago\Model\ChangeLog\AppliedChanges"/>
     <preference for="MagoAssistant\Mago\Api\Job\FieldLabelInterface" type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ChangeLabels"/>
     <preference for="MagoAssistant\Mago\Service\DataFile\DataFileRepositoryInterface" type="MagoAssistant\Mago\Service\DataFile\DataFileRepository"/>
     <preference for="MagoAssistant\Mago\Service\Time\StoreTimezoneInterface" type="MagoAssistant\Mago\Service\Time\StoreTimezone"/>
@@ -649,6 +650,10 @@
     <preference for="MagoAssistant\Mago\Service\Automation\Notification\AdminDirectoryInterface" type="MagoAssistant\Mago\Service\Automation\Notification\AdminDirectory"/>
     <preference for="MagoAssistant\Mago\Service\Automation\Notification\RecipientResolverInterface" type="MagoAssistant\Mago\Service\Automation\Notification\RecipientResolver"/>
     <preference for="MagoAssistant\Mago\Service\Automation\Notification\ChannelInterface" type="MagoAssistant\Mago\Service\Automation\Notification\MagentoChannel"/>
+    <preference for="MagoAssistant\Mago\Service\Job\Reminder\ReminderChannelInterface" type="MagoAssistant\Mago\Service\Job\Reminder\MagentoReminderChannel"/>
+    <preference for="MagoAssistant\Mago\Model\Job\UndoJobsInterface" type="MagoAssistant\Mago\Model\Job\UndoJobs"/>
+    <preference for="MagoAssistant\Mago\Model\Job\WaitingJobsInterface" type="MagoAssistant\Mago\Model\Job\WaitingJobs"/>
+    <preference for="MagoAssistant\Mago\Model\Housekeeping\RetentionInterface" type="MagoAssistant\Mago\Model\Housekeeping\Retention"/>
     <type name="MagoAssistant\Mago\Service\Automation\AutomationHandlerPool">
         <arguments>
             <argument name="handlers" xsi:type="array">
