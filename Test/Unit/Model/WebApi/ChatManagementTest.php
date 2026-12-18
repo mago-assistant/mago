@@ -311,6 +311,27 @@ final class ChatManagementTest extends TestCase
         self::assertSame($token, $toolCalls[0]['input']['order_number']);
     }
 
+    #[Test]
+    public function getConversationRehydratesTheStatusLineOfAStoredCall(): void
+    {
+        $token = $this->vault->tokenise('000000549', 'order');
+        $this->repository->addMessage($this->conversationId, 'assistant', '', [[
+            'id' => 'call_6',
+            'name' => 'order_manager',
+            'input' => ['action' => 'get_document', 'document_number' => $token],
+            'status' => 'done',
+            'status_message' => 'Looking up order ' . $token . '...',
+            'status_done_message' => 'Looked up order ' . $token,
+        ]], true);
+
+        $toolCalls = $this->pendingToolCallsOf($this->decode(
+            $this->chatManagement->getConversation($this->conversationId)
+        ));
+
+        self::assertSame('Looked up order 000000549', $toolCalls[0]['status_done_message']);
+        self::assertSame($token, $toolCalls[0]['input']['document_number']);
+    }
+
     /**
      * The calls a tool previewed for the card are stored with their tokens, like the impact lines,
      * and come back with real values for the same reason. The input stays the canonical copy.

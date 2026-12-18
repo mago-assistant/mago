@@ -20,6 +20,8 @@ use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 
 class Load extends Action implements HttpPostActionInterface
 {
+    private const STATUS_LINES = ['status_message', 'status_done_message', 'status_error'];
+
     public const ADMIN_RESOURCE = 'MagoAssistant_Mago::assistant_read';
 
     public function __construct(
@@ -90,8 +92,31 @@ class Load extends Action implements HttpPostActionInterface
         return $this->privacyService->tokenValues(implode("\n", array_merge(
             array_filter(array_column($messages, 'content'), 'is_string'),
             $this->impactLinesOf($messages),
+            $this->statusLinesOf($messages),
             $this->previewedCallTextsOf($messages)
         )));
+    }
+
+    /**
+     * The line drawn for a tool call quotes the arguments the model sent, tokens included.
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return array<int, string>
+     */
+    private function statusLinesOf(array $messages): array
+    {
+        $lines = [];
+        foreach ($messages as $message) {
+            foreach ($this->toolCallsOf($message) as $toolCall) {
+                foreach (self::STATUS_LINES as $key) {
+                    if (is_string($toolCall[$key] ?? null)) {
+                        $lines[] = $toolCall[$key];
+                    }
+                }
+            }
+        }
+
+        return $lines;
     }
 
     /**

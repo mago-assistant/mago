@@ -89,7 +89,7 @@ class ChatManagement implements ChatManagementInterface
             $toolCallsDisplay = [];
             foreach (($response['tool_calls'] ?? []) as $tc) {
                 $tc['input'] = $this->privacyService->rehydrateArguments($tc['input'] ?? []);
-                $toolCallsDisplay[] = $this->withDisplayImpacts($this->withDisplayCalls($tc));
+                $toolCallsDisplay[] = $this->withDisplayStatus($this->withDisplayImpacts($this->withDisplayCalls($tc)));
             }
 
             return $this->toJson([
@@ -171,10 +171,27 @@ class ChatManagement implements ChatManagementInterface
 
         return $this->json->serialize(array_map(
             fn (mixed $toolCall): mixed => is_array($toolCall)
-                ? $this->withDisplayImpacts($this->withDisplayCalls($toolCall))
+                ? $this->withDisplayStatus($this->withDisplayImpacts($this->withDisplayCalls($toolCall)))
                 : $toolCall,
             $toolCalls
         ));
+    }
+
+    /**
+     * One tool call with the line drawn for it rehydrated: it quotes the arguments the model sent.
+     *
+     * @param array<string, mixed> $toolCall
+     * @return array<string, mixed>
+     */
+    private function withDisplayStatus(array $toolCall): array
+    {
+        foreach (['status_message', 'status_done_message', 'status_error'] as $key) {
+            if (is_string($toolCall[$key] ?? null)) {
+                $toolCall[$key] = $this->privacyService->displayText($toolCall[$key]);
+            }
+        }
+
+        return $toolCall;
     }
 
     /**
