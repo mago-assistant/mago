@@ -246,6 +246,7 @@ class PrivacyServiceTest extends TestCase
         self::assertTrue($service->containsCustomerWrittenToken(['content' => 'Quote: mago://reviewtext_1']));
         self::assertTrue($service->containsCustomerWrittenToken(['nested' => ['title' => 'mago://reviewtitle_2']]));
         self::assertTrue($service->containsCustomerWrittenToken(['author' => 'By [nickname_3]']));
+        self::assertTrue($service->containsCustomerWrittenToken(['comment' => 'mago://customertext_1']));
         self::assertFalse($service->containsCustomerWrittenToken(['content' => 'Mail mago://email_1 now']));
         self::assertFalse($service->containsCustomerWrittenToken(['review_id' => 'mago://review_1']));
     }
