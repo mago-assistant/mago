@@ -78,6 +78,23 @@ final class JobSchedulerTest extends TestCase
     }
 
     #[Test]
+    public function aJobWhereTheAiWorksOnEveryItemHasItsOwnLowerLimit(): void
+    {
+        $this->expectException(JobRejectedException::class);
+        $this->expectExceptionMessage('covers 4 items, more than the limit of 3 per job');
+
+        $this->scheduler(maxItems: '3', maxItemsWithoutAi: '10')->queue($this->newJob(4, 1000));
+    }
+
+    #[Test]
+    public function aJobWithoutAiMayCoverMoreItemsThanTheAiLimit(): void
+    {
+        $jobId = $this->scheduler(maxItems: '3', maxItemsWithoutAi: '10')->queue($this->newJob(4));
+
+        self::assertCount(4, $this->store->itemsWithStatus($jobId, ItemStatus::Pending, 10));
+    }
+
+    #[Test]
     public function itRefusesAnEmptySelection(): void
     {
         $this->expectException(JobRejectedException::class);
@@ -114,33 +131,38 @@ final class JobSchedulerTest extends TestCase
     }
 
     #[Test]
-    public function itUsesADefaultLimitOfOneThousandItems(): void
+    public function itUsesADefaultLimitOfOneHundredItemsWhenTheAiWritesAndAThousandOtherwise(): void
     {
         $this->expectException(JobRejectedException::class);
-        $this->expectExceptionMessage('limit of 1000 per job');
+        $this->expectExceptionMessage('limit of 100 per job');
+        $this->scheduler(maxItems: null, maxItemsWithoutAi: null)->queue($this->newJob(1000));
 
-        $this->scheduler(maxItemsWithoutAi: null)->queue($this->newJob(1001));
+        $this->scheduler(maxItems: null, maxItemsWithoutAi: null)->queue($this->newJob(101, 1000));
     }
 
-    private function newJob(int $itemCount): NewJob
+    private function newJob(int $itemCount, ?int $aiTokenBudget = null): NewJob
     {
         return new NewJob(
             self::JOB_TYPE,
             self::ADMIN_USER_ID,
             'Disable products',
             [],
-            array_map(static fn (int $id): NewJobItem => new NewJobItem('product', (string)$id), $itemCount === 0 ? [] : range(1, $itemCount))
+            array_map(static fn (int $id): NewJobItem => new NewJobItem('product', (string)$id), $itemCount === 0 ? [] : range(1, $itemCount)),
+            null,
+            null,
+            $aiTokenBudget
         );
     }
 
     /**
      * @param list<string> $resources
      */
-    private function scheduler(bool $isEnabled = true, array $resources = [self::RESOURCE], ?string $maxItemsWithoutAi = '50'): JobScheduler
+    private function scheduler(?string $maxItems = '50', bool $isEnabled = true, array $resources = [self::RESOURCE], ?string $maxItemsWithoutAi = '50'): JobScheduler
     {
         $config = array_filter([
             'mago/general/enabled' => '1',
             JobsConfig::XML_PATH_ENABLED => $isEnabled ? '1' : '0',
+            JobsConfig::XML_PATH_MAX_ITEMS => $maxItems,
             JobsConfig::XML_PATH_MAX_ITEMS_WITHOUT_AI => $maxItemsWithoutAi,
         ], static fn (?string $value): bool => $value !== null);
 

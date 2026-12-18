@@ -12,6 +12,8 @@ namespace MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate;
  */
 class ChangeDescriber
 {
+    private const MAX_INSTRUCTIONS = 300;
+
     public function __construct(
         private readonly ChangeLabels $labels
     ) {
@@ -45,6 +47,7 @@ class ChangeDescriber
                     $fileName === '' ? (string)__('data file #%1', $change->fileValues->fileId) : $fileName,
                     $change->fileValues->valueColumn
                 ),
+                $this->textGeneration($change->textGeneration),
                 $change->tierPriceChange?->describe(),
             ]
         )));
@@ -78,5 +81,18 @@ class ChangeDescriber
         return (string)($isLower
             ? __('%1 set to %2 minus %3', $this->labels->field($adjustment->attribute), $this->labels->field($adjustment->basedOn), $step)
             : __('%1 set to %2 plus %3', $this->labels->field($adjustment->attribute), $this->labels->field($adjustment->basedOn), $step));
+    }
+
+    private function textGeneration(?TextGeneration $generation): ?string
+    {
+        if ($generation === null) {
+            return null;
+        }
+
+        return (string)($generation->isOverwriting ? __('%1 written by AI, replacing existing text: "%2"',
+            $this->labels->field($generation->attribute),
+            mb_strimwidth($generation->instructions, 0, self::MAX_INSTRUCTIONS, '…')) : __('%1 written by AI where it is empty: "%2"',
+            $this->labels->field($generation->attribute),
+            mb_strimwidth($generation->instructions, 0, self::MAX_INSTRUCTIONS, '…')));
     }
 }

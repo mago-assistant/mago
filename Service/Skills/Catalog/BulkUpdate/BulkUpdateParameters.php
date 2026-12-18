@@ -131,6 +131,27 @@ final class BulkUpdateParameters
                     'attribute' => ['type' => 'string', 'description' => 'Attribute code the value goes into, e.g. cost'],
                 ],
             ],
+            'generate_text' => [
+                'type' => 'object',
+                'description' => 'Have the AI write a text for every selected product, e.g. a meta description. '
+                    . 'Runs on its own, without other changes. The AI sees only that product\'s catalog data.',
+                'properties' => [
+                    'attribute' => ['type' => 'string', 'description' => 'Text attribute, e.g. meta_description, meta_title, short_description'],
+                    'instructions' => ['type' => 'string', 'description' => 'The merchant\'s instructions: tone, what to mention, keywords'],
+                    'overwrite' => ['type' => 'boolean', 'description' => 'Replace existing text. Default false: only empty ones are written'],
+                    'review' => [
+                        'type' => 'boolean',
+                        'description' => 'Only true when the admin asks to see or approve the texts before they are saved. '
+                            . 'Leave it out otherwise: the job then saves the first 10, pauses so the admin can check them, '
+                            . 'and does the rest after Resume.',
+                    ],
+                    'max_length' => [
+                        'type' => 'integer',
+                        'description' => 'Only when the admin asks for a length. Leave it out otherwise: the field\'s own limit '
+                            . '(e.g. 160 for a meta description) already applies.',
+                    ],
+                ],
+            ],
             'store_id' => [
                 'type' => 'integer',
                 'description' => 'Store view to change the values in. 0 (default) changes the default values for '

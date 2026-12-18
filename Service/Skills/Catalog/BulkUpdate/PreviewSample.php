@@ -16,9 +16,12 @@ class PreviewSample
 {
     public const SIZE = 5;
 
+    public const AI_PLACEHOLDER = '(written by AI when the job runs)';
+
     public function __construct(
         private readonly UpdatePlanner $planner,
         private readonly ProductCatalogInterface $catalog,
+        private readonly TextGenerationStep $textGenerationStep,
         private readonly ChangeLabels $labels,
         private readonly StoreValuesInterface $storeValues
     ) {
@@ -86,7 +89,9 @@ class PreviewSample
 
         return array_map(
             function (int $productId) use ($update, $labels): array {
-                $plan = $this->planner->plan($productId, $update->change, $update->valuesFor($productId));
+                $plan = $update->change->textGeneration === null
+                    ? $this->planner->plan($productId, $update->change, $update->valuesFor($productId))
+                    : $this->textPlan($productId, $update->change);
                 $removed = $this->removedStoreValues($productId, $update->change);
 
                 return [
@@ -98,6 +103,23 @@ class PreviewSample
             },
             $productIds
         );
+    }
+
+    /**
+     * The text itself is only written when the job runs; the sample shows what it replaces
+     */
+    private function textPlan(int $productId, ProductChange $change): ProductPlan
+    {
+        $attribute = (string)$change->textGeneration?->attribute;
+        if ($this->textGenerationStep->keepsExistingText($productId, $change)) {
+            return ProductPlan::skip($productId, 'Keeps its text.');
+        }
+
+        $current = $this->catalog->attributeValues($productId, [$attribute], $change->storeId)[$attribute];
+
+        return ProductPlan::changes($productId, [], null, [
+            new FieldChange($attribute, $current === null ? null : mb_strimwidth($current, 0, 80, '…'), self::AI_PLACEHOLDER),
+        ]);
     }
 
     /**
@@ -170,7 +192,20 @@ class PreviewSample
                         : $this->exampleChange($change),
                     $row['changes']
                 ))),
-            $this->planRows($update)
+            array_values(array_filter($this->planRows($update), $this->showsSomething(...)))
         );
+    }
+
+    /**
+     * A text the AI has yet to write says nothing as an example; it is left off the card
+     *
+     * @param array{changes: list<array<string, mixed>>, skipped: string} $row
+     */
+    private function showsSomething(array $row): bool
+    {
+        return $row['skipped'] !== '' || array_filter(
+            $row['changes'],
+            static fn (array $change): bool => ($change['new'] ?? null) !== self::AI_PLACEHOLDER
+        ) !== [];
     }
 }

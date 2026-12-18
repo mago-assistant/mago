@@ -23,6 +23,7 @@ class JobItemRepository implements JobItemRepositoryInterface
     public const PROPOSED_CHANGES = 'proposed_changes';
 
     private const TABLE = 'mago_job_item';
+    private const JOB_TABLE = 'mago_job';
 
     public function __construct(
         private readonly ResourceConnection $resourceConnection,
@@ -86,6 +87,67 @@ class JobItemRepository implements JobItemRepositoryInterface
             ),
             self::PROPOSED_CHANGES => array_map(static fn (FieldChange $change): array => $change->toArray(), $outcome->changes),
         ] + (is_array($payload) ? $payload : []);
+    }
+
+    public function reviseProposal(int $jobId, int $itemId, string $field, string $value, string $message): bool
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $stored = $connection->fetchOne(
+            $connection->select()
+                ->from($this->table(), ['payload'])
+                ->where('entity_id = ?', $itemId)
+                ->where('job_id = ?', $jobId)
+                ->where('status = ?', ItemStatus::Proposed->value)
+        );
+        $payload = is_string($stored) && $stored !== '' ? $this->json->unserialize($stored) : null;
+        if (!is_array($payload) || !array_key_exists($field, $payload[self::PROPOSAL] ?? [])) {
+            return false;
+        }
+
+        $payload[self::PROPOSAL][$field] = $value;
+        $payload[self::PROPOSED_CHANGES] = array_map(
+            static fn (array $change): array => ($change['field'] ?? null) === $field ? ['new' => $value] + $change : $change,
+            $payload[self::PROPOSED_CHANGES] ?? []
+        );
+
+        $revised = (string)$this->json->serialize($payload);
+        $connection->update(
+            $this->table(),
+            ['payload' => $revised, 'message' => $message],
+            ['entity_id = ?' => $itemId, 'job_id = ?' => $jobId, 'status = ?' => ItemStatus::Proposed->value]
+        );
+        $this->touchJob($jobId);
+
+        return $this->isStillProposed($jobId, $itemId, $revised);
+    }
+
+    /**
+     * An approval that lands between reading the proposal and writing it moves the item on, and the
+     * update then changes nothing: the editor must not be told the text was saved
+     */
+    private function isStillProposed(int $jobId, int $itemId, string $payload): bool
+    {
+        $connection = $this->resourceConnection->getConnection();
+
+        return $connection->fetchOne(
+            $connection->select()
+                ->from($this->table(), ['payload'])
+                ->where('entity_id = ?', $itemId)
+                ->where('job_id = ?', $jobId)
+                ->where('status = ?', ItemStatus::Proposed->value)
+        ) === $payload;
+    }
+
+    /**
+     * An edit is activity on the job, like a decision on a proposal: its proposals do not expire right after
+     */
+    private function touchJob(int $jobId): void
+    {
+        $this->resourceConnection->getConnection()->update(
+            $this->resourceConnection->getTableName(self::JOB_TABLE),
+            ['updated_at' => new Expression('NOW()')],
+            ['entity_id = ?' => $jobId]
+        );
     }
 
     public function moveAll(int $jobId, ItemStatus $from, ItemStatus $to, string $message): int

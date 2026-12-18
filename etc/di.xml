@@ -709,6 +709,10 @@
                 type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductCatalog"/>
     <preference for="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\CategoryNamesInterface"
                 type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\CategoryNames"/>
+    <preference for="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductFactsInterface"
+                type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductFacts"/>
+    <preference for="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextWriterInterface"
+                type="MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\AiTextWriter"/>
     <type name="MagoAssistant\Mago\Service\Skills\Catalog\ProductBulkUpdate">
         <arguments>
             <argument name="actions" xsi:type="array">
