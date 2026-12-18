@@ -23,7 +23,11 @@ preview's sample products (at most 5) and the SKUs that are not in the catalog (
 whole file. Name files accordingly: a file name can say more than intended.
 
 Answers to scheduled questions are kept out of the chat history (`Model\Automation\HideAutomationConversations`,
-a conversation policy); they open from "Read the answer" in the automation's run history.
+a conversation policy); they open from "Read the answer" in the automation's run history. Under each
+answer, "Ask Mago about this" opens that run's conversation in the chat panel, so the admin asks on with
+the report and its lookups as context; the owner's email has the same link (`follow_up` on the
+automation page's address). Only the automation's owner gets it: the conversation is theirs, and the
+chat loads no one else's.
 
 ## Running it in production
 

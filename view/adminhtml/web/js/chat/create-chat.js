@@ -851,6 +851,8 @@ define([
         })
         .then(function(r) { return r.json(); })
         .then(function(data) {
+            // Another conversation was opened while this one loaded: only the last one may fill the panel
+            if (conversationId !== id) return;
             loading.style.display = 'none';
             // The saved conversation is gone or owned by another admin (e.g. after logging in as a
             // different user in the same tab); drop the dead id and start fresh, or it fails here on

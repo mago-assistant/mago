@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Block\Adminhtml\Automation;
 
 use Magento\Backend\Block\Template;
 use Magento\Backend\Block\Template\Context;
+use Magento\Backend\Model\Auth\Session as AuthSession;
 use MagoAssistant\Mago\Api\Automation\Automation;
 use MagoAssistant\Mago\Api\Automation\AutomationStatus;
 use MagoAssistant\Mago\Api\Automation\RunStatus;
@@ -18,6 +19,7 @@ use MagoAssistant\Mago\Service\Automation\AutomationHandlerPool;
 use MagoAssistant\Mago\Service\Automation\AutomationTypes;
 use MagoAssistant\Mago\Service\Time\WallClock;
 use MagoAssistant\Mago\Service\Automation\Notification\AnswerHtml;
+use MagoAssistant\Mago\Service\Automation\Notification\FollowUp;
 use MagoAssistant\Mago\Service\Automation\Notification\RecipientResolver;
 
 /**
@@ -25,6 +27,8 @@ use MagoAssistant\Mago\Service\Automation\Notification\RecipientResolver;
  */
 class View extends Template
 {
+    private const ACL_ASSISTANT = 'MagoAssistant_Mago::assistant_read';
+
     private ?Automation $automation = null;
 
     public function __construct(
@@ -35,6 +39,7 @@ class View extends Template
         private readonly AutomationTypes $types,
         private readonly WallClock $clock,
         private readonly AnswerHtml $answerHtml,
+        private readonly AuthSession $authSession,
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -146,6 +151,27 @@ class View extends Template
             1 => (string)__('1 notification'),
             default => (string)__('%1 notifications', $count),
         };
+    }
+
+    /**
+     * Whether "Ask Mago about this" shows: the run's conversation is the owner's, and the chat
+     * opens only your own
+     */
+    public function canAskAboutAnswers(): bool
+    {
+        $automation = $this->getAutomation();
+
+        return $automation !== null
+            && $this->_authorization->isAllowed(self::ACL_ASSISTANT)
+            && FollowUp::canAsk($automation, (int)$this->authSession->getUser()?->getId());
+    }
+
+    /**
+     * The conversation to open in the chat on arrival, from the email's link; 0 for none
+     */
+    public function getConversationToOpen(): int
+    {
+        return $this->canAskAboutAnswers() ? max(0, (int)$this->getRequest()->getParam(FollowUp::PARAM)) : 0;
     }
 
     /**

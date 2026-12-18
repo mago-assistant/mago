@@ -27,7 +27,7 @@ class MagentoChannel implements ChannelInterface
     ) {
     }
 
-    public function email(Recipient $recipient, string $subject, string $html, string $automationUrl, string $jobUrl): void
+    public function email(Recipient $recipient, string $subject, string $html, string $automationUrl, string $jobUrl, string $followUpUrl = ''): void
     {
         $this->transportBuilder
             ->setTemplateIdentifier(self::EMAIL_TEMPLATE)
@@ -37,6 +37,7 @@ class MagentoChannel implements ChannelInterface
                 'body_html' => $html,
                 'automation_url' => $automationUrl,
                 'job_url' => $jobUrl,
+                'follow_up_url' => $followUpUrl,
                 'recipient_name' => $recipient->name,
             ])
             ->setFromByScope($this->config->emailIdentity())
