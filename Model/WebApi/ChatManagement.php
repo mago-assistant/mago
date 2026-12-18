@@ -26,6 +26,8 @@ use MagoAssistant\Mago\Service\Conversation\ReplayHistory;
 
 class ChatManagement implements ChatManagementInterface
 {
+    private const ROLE_TOOL = 'tool';
+
     public function __construct(
         private readonly ChatServiceInterface $chatService,
         private readonly ConversationRepositoryInterface $conversationRepository,
@@ -134,7 +136,9 @@ class ChatManagement implements ChatManagementInterface
             $this->privacyService->beginConversation($conversationId);
             $conversation['title'] = $this->privacyService->displayText((string)($conversation['title'] ?? ''));
             foreach ($messages as $index => $message) {
-                if (isset($message['content']) && is_string($message['content'])) {
+                // What a lookup returned goes back as stored, tokenised: the admin never saw it as
+                // such, and it can hold customer data the answer only referred to
+                if (isset($message['content']) && is_string($message['content']) && ($message['role'] ?? '') !== self::ROLE_TOOL) {
                     $messages[$index]['content'] = $this->privacyService->displayText($message['content']);
                 }
                 $messages[$index]['tool_calls'] = $this->storedToolCallsForDisplay($message['tool_calls'] ?? null);
