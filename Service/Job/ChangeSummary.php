@@ -52,11 +52,6 @@ class ChangeSummary
     }
 
     /**
-     * The stored changes one by one, for showing current and new value apart
-     *
-     * @return list<array{field: string, label: string, old: ?string, new: ?string, difference: string}>
-     */
-    /**
      * What a job item changed, or for a proposal, what it would change. A proposal that still waits
      * is always shown from itself: after a Retry the Change Log still holds the failed attempt, and
      * the admin must approve exactly the text that gets saved.
@@ -92,6 +87,11 @@ class ChangeSummary
         return is_array($proposed) ? $this->changes((string)$this->json->serialize($proposed)) : [];
     }
 
+    /**
+     * The stored changes one by one, for showing current and new value apart
+     *
+     * @return list<array{field: string, label: string, old: ?string, new: ?string, difference: string}>
+     */
     public function changes(?string $changesJson): array
     {
         try {
