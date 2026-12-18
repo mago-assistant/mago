@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\BulkUpdate;
 
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Api\Job\JobStatus;
 use MagoAssistant\Mago\Model\Config\JobsConfig;
 use MagoAssistant\Mago\Service\Job\JobHandlerPool;
 use MagoAssistant\Mago\Service\Job\JobPermission;
@@ -52,6 +53,9 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeDryRunTexts;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextDryRun;
 use MagoAssistant\Mago\Service\Automation\ScheduledRunContext;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\StartTime;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeStoreTimezone;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeClock;
 
 /**
  * The approval of a bulk update is bound to the preview the admin saw: the same products and the
@@ -127,7 +131,8 @@ final class QueueUpdateActionTest extends TestCase
             new PrivacyService(new PrivacyFilter($this->vault, new PiiHeuristic()), $this->vault, new PiiHeuristic()),
             new UpdateSummary($describer, $textJobPlanner),
             new SecureAdminUrl(new FakeBackendUrl()),
-            $this->dryRunTexts
+            $this->dryRunTexts,
+            new StartTime(new FakeStoreTimezone(), new FakeClock('2026-12-15 12:00:00'))
         );
     }
 
@@ -481,6 +486,33 @@ final class QueueUpdateActionTest extends TestCase
 
         self::assertSame($first['sample'], $second['sample']);
         self::assertSame([$first['plan_id']], $this->dryRunTexts->plans());
+    }
+
+    #[Test]
+    public function aJobForLaterStartsAtTheStoresTimeAndSaysSoOnTheCard(): void
+    {
+        $params = self::PARAMS + ['plan_id' => $this->planId(), StartTime::PARAM => '2026-12-21 07:00'];
+
+        $cautions = $this->queue->getCautions($params, self::ADMIN_USER_ID);
+        $result = $this->queue->execute($params, self::ADMIN_USER_ID);
+
+        $job = $this->store->getById($result['job_id'] ?? 0);
+        self::assertSame(JobStatus::Scheduled, $job?->status);
+        self::assertSame('2026-12-21 06:00:00', $job->startsAt?->format('Y-m-d H:i:s'), 'Amsterdam is UTC+1 in December');
+        self::assertStringStartsWith('Starts on Dec 21, 2026, 7:00:00', $cautions[1]);
+        self::assertStringContainsString('Starts on', $result['message'] ?? '');
+    }
+
+    #[Test]
+    public function aStartTimeTooSoonOrTooFarAheadIsRefusedBeforeTheCard(): void
+    {
+        $tooSoon = $this->queue->findRefusal(self::PARAMS + ['plan_id' => $this->planId(), StartTime::PARAM => '2026-12-15 13:02']);
+        $tooFar = $this->queue->findRefusal(self::PARAMS + ['plan_id' => $this->planId(), StartTime::PARAM => '2027-02-01 07:00']);
+        $garbled = $this->queue->findRefusal(self::PARAMS + ['plan_id' => $this->planId(), StartTime::PARAM => 'next monday']);
+
+        self::assertStringContainsString('at least 5 minutes from now', $tooSoon['error'] ?? '');
+        self::assertStringContainsString('at most 30 days ahead', $tooFar['error'] ?? '');
+        self::assertStringContainsString('like 2026-12-21 07:00', $garbled['error'] ?? '');
     }
 
     private function planId(): string

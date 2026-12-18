@@ -31,6 +31,13 @@ interface JobRepositoryInterface
     public function changeStatus(int $jobId, JobStatus $status, string $message = ''): void;
 
     /**
+     * Moves the scheduled jobs whose moment has come to the queue
+     *
+     * @return list<int> The jobs released
+     */
+    public function releaseDueJobs(): array;
+
+    /**
      * Change the status only when the job is currently in one of the given statuses. False when it
      * was not, e.g. because it finished before the admin pressed pause.
      *

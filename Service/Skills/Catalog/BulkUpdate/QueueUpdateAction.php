@@ -54,7 +54,8 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
         private readonly PrivacyService $privacyService,
         private readonly UpdateSummary $summary,
         private readonly SecureAdminUrl $secureAdminUrl,
-        private readonly DryRunTextsInterface $dryRunTexts
+        private readonly DryRunTextsInterface $dryRunTexts,
+        private readonly StartTime $startTime
     ) {
     }
 
@@ -74,6 +75,11 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
         return BulkUpdateParameters::update() + [
             'plan_id' => ['type' => 'string', 'description' => 'The plan_id preview_update returned'],
             'title' => ['type' => 'string', 'description' => 'Short title for the job, e.g. "Disable sold-out Open Box products"'],
+            StartTime::PARAM => [
+                'type' => 'string',
+                'description' => 'Only when the admin asks to run it later: the date and time to start, in the store\'s time, as '
+                    . 'YYYY-MM-DD HH:MM; at least 5 minutes and at most 30 days ahead. Leave out to start right away.',
+            ],
         ];
     }
 
@@ -105,7 +111,8 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
     public function getInstructions(): string
     {
         return 'Say the update is queued as job #job_id and starts in the background in a moment; the card under the answer follows it. Link the job '
-            . 'as [job #job_id](job_url), where the admin can follow, pause or cancel it.';
+            . 'as [job #job_id](job_url), where the admin can follow, pause or cancel it. When it starts later, say when, '
+            . 'from the message, instead of "in a moment".';
     }
 
     public function findRefusal(array $params): ?array
@@ -127,12 +134,13 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
     {
         try {
             $update = $this->preparer->prepare($params, $adminUserId);
+            $summary = $this->summaryLines($update, $params);
         } catch (BulkUpdateException) {
             return [];
         }
 
         return array_values(array_merge(
-            $this->summary->lines($update, $params),
+            $summary,
             $this->sample->lines($update),
             ['Old values are kept in the Change Log. Follow, pause or cancel the job under Stores > Mago Assistant > Background Jobs.']
         ));
@@ -150,8 +158,9 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
             if ($textPlan !== null && $textPlan->productsToWrite === 0) {
                 return ['error' => 'Every selected product already has text. Ask to replace existing text to rewrite it.'];
             }
-            $approved = array_merge($this->summary->lines($update, $params), $this->sample->lines($update));
-            $jobId = $this->jobScheduler->queue($this->newJob($update, $params, $adminUserId, $textPlan, $this->summary->lines($update, $params)));
+            $approved = array_merge($this->summaryLines($update, $params), $this->sample->lines($update));
+            $startsAt = $this->startTime->fromParams($params);
+            $jobId = $this->jobScheduler->queue($this->newJob($update, $params, $adminUserId, $textPlan, $this->summaryLines($update, $params), $startsAt));
         } catch (BulkUpdateException|JobRejectedException $exception) {
             return ['error' => $exception->getMessage()];
         }
@@ -165,7 +174,7 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
                 count($update->productIds) === 1 ? 'Queued job #%d for 1 product.' : 'Queued job #%d for %d products.',
                 $jobId,
                 count($update->productIds)
-            ),
+            ) . ($startsAt === null ? '' : ' ' . $this->startTime->describe($startsAt)),
             'approved_by_admin' => $approved,
             'note' => self::APPROVED_NOTE,
             'undo' => self::UNDO_HINT,
@@ -185,6 +194,8 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
      */
     private function refusal(PreparedUpdate $update, array $params): ?string
     {
+        $this->startTime->fromParams($params);
+
         return match (true) {
             $update->change->textGeneration !== null && $update->productIds !== [] && !$this->dryRunTexts->has($update->planId) =>
                 'No dry run is kept for this plan: preview_update writes example texts for the admin, and they are kept for '
@@ -203,6 +214,24 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
             ),
             default => null,
         };
+    }
+
+    /**
+     * What the card and the job page say the update does; when it starts later, that comes right after
+     * the first line, before cost and rules, because it changes what Allow means
+     *
+     * @param array<string, mixed> $params
+     * @return list<string>
+     * @throws BulkUpdateException
+     */
+    private function summaryLines(PreparedUpdate $update, array $params): array
+    {
+        $startsAt = $this->startTime->fromParams($params);
+        $lines = $this->summary->lines($update, $params);
+
+        return $startsAt === null
+            ? array_values($lines)
+            : array_values(array_merge(array_slice($lines, 0, 1), [$this->startTime->describe($startsAt)], array_slice($lines, 1)));
     }
 
     /**
@@ -226,7 +255,14 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
      * @param array<string, mixed> $params
      * @param list<string> $summary
      */
-    private function newJob(PreparedUpdate $update, array $params, int $adminUserId, ?TextJobPlan $textPlan, array $summary): NewJob
+    private function newJob(
+        PreparedUpdate $update,
+        array $params,
+        int $adminUserId,
+        ?TextJobPlan $textPlan,
+        array $summary,
+        ?\DateTimeImmutable $startsAt
+    ): NewJob
     {
         $title = trim((string)($params['title'] ?? ''));
         $labels = $this->catalog->labels($update->productIds);
@@ -252,7 +288,9 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
             ),
             $this->privacyService->currentConversationId(),
             null,
-            $textPlan?->tokenBudget
+            $textPlan?->tokenBudget,
+            false,
+            $startsAt
         );
     }
 }

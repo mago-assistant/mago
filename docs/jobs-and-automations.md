@@ -75,6 +75,11 @@ picks it up within seconds and works through the waiting jobs. Shops that do not
 example because `cron_consumers_runner` has a whitelist without it) get their jobs done by the
 `mago_run_jobs` cron task instead, within a minute. Both share one lock, so a job never runs twice at once.
 
+A bulk update can also start later: `queue_update` takes `start_at` in the store's time (at least 5 minutes
+and at most 30 days ahead). Such a job waits with status Scheduled and can be cancelled until then. The
+`mago_run_jobs` cron task releases it when its moment comes and starts it through the queue like any other
+job, so it still needs Magento cron to run.
+
 ## How unattended work stays safe
 
 - **It runs as the admin who approved it.** Cron and the queue consumer have no admin session. `ActingAdmin`

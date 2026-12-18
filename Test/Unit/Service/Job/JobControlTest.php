@@ -185,6 +185,15 @@ final class JobControlTest extends TestCase
     }
 
     #[Test]
+    public function aScheduledJobCanBeCancelledBeforeItStarts(): void
+    {
+        $jobId = $this->store->create(new NewJob('fake_update', 7, 'Later', [], [new NewJobItem('product', '1')], startsAt: new \DateTimeImmutable('+1 day')));
+
+        self::assertTrue($this->control->cancel($jobId));
+        self::assertSame(JobStatus::Cancelled, $this->store->getById($jobId)?->status);
+    }
+
+    #[Test]
     public function itCompletesTheJobWhenTheLastProposalIsRejected(): void
     {
         $this->givenProposals();
