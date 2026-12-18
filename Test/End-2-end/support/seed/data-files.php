@@ -3,7 +3,7 @@
  * Copyright © Mago Assistant
  *
  * Removes the spreadsheets a spec uploaded through mago/chat/uploadData. Runs inside the Magento
- * container, next to Playwright:
+ * container (MAGENTO_ROOT, /var/www/html by default), started by ShopScript.ts:
  *
  *   php data-files.php delete <file name prefix>
  *
@@ -15,8 +15,9 @@ use Magento\Framework\App\Bootstrap;
 use Magento\Framework\App\ResourceConnection;
 
 const FILE_NAME_PREFIX = 'e2e-';
+const DEFAULT_MAGENTO_ROOT = '/var/www/html';
 
-require '/var/www/html/app/bootstrap.php';
+require (getenv('MAGENTO_ROOT') ?: DEFAULT_MAGENTO_ROOT) . '/app/bootstrap.php';
 
 [, $command, $prefix] = $argv + [null, '', ''];
 if ($command !== 'delete' || !str_starts_with($prefix, FILE_NAME_PREFIX)) {
