@@ -99,6 +99,32 @@ final class LoadTest extends TestCase
     }
 
     /**
+     * The line drawn for a read quotes the arguments the model sent: "Looked up order mago://order_1"
+     * after a reload, unless the value rides along.
+     */
+    #[Test]
+    public function itSendsTheValueOfATokenThatOnlyOccursInAStatusLine(): void
+    {
+        $vault = new ConversationVault();
+        $order = $vault->tokenise('000000549', 'order');
+
+        $this->loadMessages($vault, [[
+            'role' => 'assistant',
+            'content' => '',
+            'tool_calls' => (new Json())->serialize([[
+                'id' => 'call_1',
+                'name' => 'order_manager',
+                'input' => ['action' => 'get_document', 'document_number' => $order],
+                'status' => 'done',
+                'status_message' => 'Looking up order ' . $order . '...',
+                'status_done_message' => 'Looked up order ' . $order,
+            ]]),
+        ]]);
+
+        self::assertSame([$order => '000000549'], $this->response['tokens']);
+    }
+
+    /**
      * The calls a tool previewed for its card are stored with their tokens too. A value that is
      * only in the route or the body of such a call has to reach the panel, or the rebuilt card
      * shows a token where the admin has to see what is sent.

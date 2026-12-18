@@ -1385,6 +1385,35 @@ final class ChatServiceTest extends TestCase
     }
 
     /**
+     * The status line quotes the arguments the model sent, so it keeps their tokens, and the value
+     * behind each one goes along for the panel to show instead of "Looked up order mago://order_1".
+     */
+    #[Test]
+    public function aStatusLineCarriesTheValuesOfItsTokens(): void
+    {
+        $vault = new ConversationVault();
+        $order = $vault->tokenise('000000549', 'order');
+        $service = $this->serviceWithAnyTool(
+            new FakePresentableTool('stock_alerts', 'Stock alerts', 'Checking %s...'),
+            $this->privacyService($vault)
+        );
+        $statuses = [];
+
+        $service->executeConfirmedTools(
+            [['id' => 'call_1', 'name' => 'stock_alerts', 'input' => ['action' => $order]]],
+            null,
+            function (string $event, array $data) use (&$statuses): void {
+                if ($event === 'tool_status' && $data['status'] === 'running') {
+                    $statuses[] = $data;
+                }
+            }
+        );
+
+        self::assertSame('Checking ' . $order . '...', $statuses[0]['message']);
+        self::assertSame([$order => '000000549'], $statuses[0]['tokens']);
+    }
+
+    /**
      * @return array<string, array{0: ?string}>
      */
     public static function missingStatusLines(): array
