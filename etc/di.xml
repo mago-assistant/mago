@@ -447,7 +447,10 @@
             <argument name="blockedFormFields" xsi:type="object">MagoAssistant\Mago\Service\Form\BlockedFormFields\Proxy</argument>
             <argument name="exampleQuestions" xsi:type="object">MagoAssistant\Mago\Service\Welcome\ExampleQuestions\Proxy</argument>
             <!-- Other modules add MagoAssistant\Mago\Api\PanelConfigProviderInterface items here -->
-            <argument name="panelConfigProviders" xsi:type="array"/>
+            <argument name="panelConfigProviders" xsi:type="array">
+                <item name="mago_data_files" xsi:type="object">MagoAssistant\Mago\Service\DataFile\DataFilePanelConfig</item>
+                <item name="mago_job_cards" xsi:type="object">MagoAssistant\Mago\Service\Job\JobPanelConfig</item>
+            </argument>
         </arguments>
     </type>
 

@@ -6,8 +6,10 @@ define([
     'MagoAssistant_Mago/js/chat/voice-input',
     'MagoAssistant_Mago/js/chat/image-attachments',
     'MagoAssistant_Mago/js/markdown',
-    'MagoAssistant_Mago/js/vault-tokens'
-], function (text, createTranslator, createSessionLog, createConfirmText, createVoiceInput, createImageAttachments, markdownRenderer, vaultTokens) {
+    'MagoAssistant_Mago/js/vault-tokens',
+    'MagoAssistant_Mago/js/chat/data-file-upload',
+    'MagoAssistant_Mago/js/chat/job-cards'
+], function (text, createTranslator, createSessionLog, createConfirmText, createVoiceInput, createImageAttachments, markdownRenderer, vaultTokens, createDataFileUpload, createJobCards) {
     'use strict';
 
     /**
@@ -602,7 +604,8 @@ define([
     function syncSendButton() {
         var hasText = !!input.value.trim();
         var hasImages = !!(imageAttachments && imageAttachments.hasAny());
-        sendBtn.classList.toggle('is-idle', !hasText && !hasImages);
+        var hasDataFiles = !!(dataFileUpload && dataFileUpload.hasAny());
+        sendBtn.classList.toggle('is-idle', !hasText && !hasImages && !hasDataFiles);
         if (imagePrivacyHint) {
             if (hasImages && imagePrivacyHint.hidden) {
                 announce(imagePrivacyHint.textContent.trim());
@@ -805,14 +808,31 @@ define([
         input: input,
         t: t,
         onChange: syncSendButton,
-        onError: function (sentence) { showError(addMsg('assistant', ''), sentence); }
+        onError: function (sentence) { showError(addMsg('assistant', ''), sentence); },
+        isOtherFile: function (file) { return !/^image\//i.test(file.type || ''); }
     }) : null;
 
+    var jobCards = createJobCards({progressUrl: config.jobProgressUrl || '', t: t, announce: announce});
+
+    var dataFileUpload = createDataFileUpload({
+        inputArea: qs('#mago-input-area'),
+        input: input,
+        uploadUrl: config.dataFileUploadUrl || '',
+        maxBytes: config.dataFileMaxBytes || 0,
+        formKey: formKey,
+        t: t,
+        announce: announce,
+        onChange: syncSendButton,
+        onError: function (sentence) { showError(addMsg('assistant', ''), sentence); },
+        dropTargets: [chat],
+        acceptsImages: Boolean(imageAttachments)
+    });
 
 
     function loadConversation(id, title) {
         clearMsgs();
         if (imageAttachments) imageAttachments.clear();
+        if (dataFileUpload) dataFileUpload.clear();
         lastDateLabel = '';
         conversationId = id;
         chat.classList.remove('is-empty');
@@ -903,6 +923,7 @@ define([
                         : addMsg('assistant', renderMd(m.content, tokens));
                     if (m.role === 'assistant') {
                         attachFeedback(msgEl, m.entity_id, m.rating || null);
+                        jobCards.attach(msgEl);
                     }
                     if (m.role === 'assistant' && pendingTools.length) {
                         replayTools(msgEl, pendingTools);
@@ -1838,7 +1859,9 @@ define([
         var skipAttachments = !!(sendOptions && sendOptions.skipAttachments);
         var text = input.value.trim();
         var attachments = (!skipAttachments && imageAttachments) ? imageAttachments.getAll() : [];
-        if ((!text && !attachments.length) || busy) return;
+        if (busy) return;
+        if (!skipAttachments && dataFileUpload) text = dataFileUpload.takeInto(text);
+        if (!text && !attachments.length) return;
         if (voiceInput) voiceInput.cancel();
         if (!skipAttachments && imageAttachments) imageAttachments.clear();
         hideSlashMenu();
@@ -1947,7 +1970,7 @@ define([
                     }
                     else if (evt==='done') {
                         gotDone = true;
-                        if (content && full) { content.innerHTML = renderMd(full, tokens); }
+                        if (content && full) { content.innerHTML = renderMd(full, tokens); jobCards.attach(msg); }
                         if(d.conversation_id) conversationId=d.conversation_id;
                         saveState(); releaseInput();
                         if (d.message_id && msg && !d.pending_confirmation) {
@@ -2356,7 +2379,7 @@ define([
                         chainedTools = d.tools || [];
                     }
                     else if (evt==='done') {
-                        if (content && full) { content.innerHTML = renderMd(full, tokens); }
+                        if (content && full) { content.innerHTML = renderMd(full, tokens); jobCards.attach(msg); }
                         if (d.conversation_id) conversationId=d.conversation_id;
                         saveState(); releaseInput();
                         finishRun(failed ? 'failed' : 'done');
@@ -2498,6 +2521,7 @@ define([
             destroyed = true;
             lifetime.abort();
             if (imageAttachments) imageAttachments.destroy();
+            if (dataFileUpload) dataFileUpload.destroy();
             if (followObserver) followObserver.disconnect();
             input.onkeydown = null;
             sendBtn.onclick = null;

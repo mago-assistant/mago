@@ -644,3 +644,85 @@ export const manyReads = (count: number, failAt?: number): ChatScenario => ({
         { event: 'done', data: { message_id: MESSAGE_ID, conversation_id: CONVERSATION_ID, pending_confirmation: false } },
     ],
 });
+
+/* A product_bulk_update turn: the preview_update read, the AI's table of the sample with readable
+   values, then a queue_update that asks with its impact lines. Allowing it answers with a link to
+   the job, which the panel turns into a live job card. */
+export const BULK_UPDATE_JOB_ID = 987654;
+export const BULK_UPDATE_CATEGORY = 'Gear > Bags';
+export const BULK_UPDATE_IMPACTS = [
+    'Changes 3 products in the background: Categories: add to ' + BULK_UPDATE_CATEGORY,
+    'Applies to: all store views (categories are the same in every store view)',
+    'Example 24-MB01: Categories: added to ' + BULK_UPDATE_CATEGORY,
+];
+
+const bulkUpdateQueueCall = {
+    id: 'toolu_bulk_queue_1',
+    name: 'product_bulk_update',
+    input: {
+        action: 'queue_update',
+        skus: ['24-MB01', '24-MB02', '24-MB03'],
+        categories: { mode: 'add', category_ids: [4] },
+        plan_id: 'e2e0plan0000001',
+        title: 'Add 3 bags to Gear > Bags',
+    },
+};
+
+export const bulkUpdateQueue: ChatScenario = {
+    stream: [
+        { event: 'conversation', data: { conversation_id: CONVERSATION_ID, admin_user: 'Tester' } },
+        {
+            event: 'tool_call',
+            data: {
+                id: 'toolu_bulk_preview_1',
+                name: 'product_bulk_update',
+                input: { action: 'preview_update', skus: ['24-MB01', '24-MB02', '24-MB03'], categories: { mode: 'add', category_ids: [4] } },
+            },
+        },
+        ...textDeltas('This adds 3 products to ' + BULK_UPDATE_CATEGORY + ', in all store views:\n\n'),
+        { event: 'text', data: { text: '| SKU | Product | Change |\n|---|---|---|\n' } },
+        { event: 'text', data: { text: '| 24-MB01 | Joust Duffle Bag | added to ' + BULK_UPDATE_CATEGORY + ' |\n' } },
+        { event: 'text', data: { text: '| 24-MB02 | Fusion Backpack | added to ' + BULK_UPDATE_CATEGORY + ' |\n' } },
+        { event: 'text', data: { text: '| 24-MB03 | Crown Summit Backpack | added to ' + BULK_UPDATE_CATEGORY + ' |\n\n' } },
+        ...textDeltas('Shall I run it in the background?'),
+        { event: 'tool_call', data: bulkUpdateQueueCall },
+        {
+            event: 'confirm',
+            data: {
+                message_id: MESSAGE_ID,
+                tools: [{
+                    ...bulkUpdateQueueCall,
+                    description: 'Change many products at once in the background.',
+                    caution: true,
+                    impacts: BULK_UPDATE_IMPACTS,
+                }],
+            },
+        },
+        {
+            event: 'done',
+            data: { message_id: MESSAGE_ID, conversation_id: CONVERSATION_ID, pending_confirmation: true },
+        },
+    ],
+    status: { message_id: MESSAGE_ID },
+    confirm: [
+        { event: 'tool_call', data: { id: 'toolu_bulk_queue_1', name: 'product_bulk_update', input: { action: 'queue_update' } } },
+        ...textDeltas('The update runs in the background as '),
+        { event: 'text', data: { text: '[job #' + BULK_UPDATE_JOB_ID + '](/admin/mago/jobs/view/id/' + BULK_UPDATE_JOB_ID + '/).' } },
+        { event: 'done', data: { conversation_id: CONVERSATION_ID } },
+    ],
+    reject: { success: true },
+}
+
+export const bulkUpdateJobProgress = {
+    id: BULK_UPDATE_JOB_ID,
+    title: 'Add 3 bags to Gear > Bags',
+    status: 'completed',
+    status_label: 'Completed',
+    text: '3 of 3 products changed',
+    message: '',
+    percentage: 100,
+    prepared_percentage: 100,
+    is_moving: false,
+    url: '/admin/mago/jobs/view/id/' + BULK_UPDATE_JOB_ID + '/',
+    action: 'See the changes',
+};
