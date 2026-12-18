@@ -2,8 +2,8 @@
 /**
  * Copyright © Mago Assistant
  *
- * Seeds background jobs for the job specs and removes them again. Runs inside the Magento container,
- * next to Playwright:
+ * Seeds background jobs for the job specs and removes them again. Runs inside the Magento container
+ * (MAGENTO_ROOT, /var/www/html by default), started by ShopScript.ts:
  *
  *   php jobs.php create '<json>'   prints {"id": <job id>}
  *   php jobs.php delete <title prefix>
@@ -19,8 +19,9 @@ use Magento\Framework\App\ResourceConnection;
 
 const TITLE_PREFIX = 'E2E ';
 const MISSING_PRODUCT_ID = 2000000000;
+const DEFAULT_MAGENTO_ROOT = '/var/www/html';
 
-require '/var/www/html/app/bootstrap.php';
+require (getenv('MAGENTO_ROOT') ?: DEFAULT_MAGENTO_ROOT) . '/app/bootstrap.php';
 
 $connection = Bootstrap::create(BP, $_SERVER)->getObjectManager()->get(ResourceConnection::class)->getConnection();
 [, $command, $argument] = $argv + [null, '', ''];
