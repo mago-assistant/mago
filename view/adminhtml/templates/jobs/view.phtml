@@ -1,0 +1,286 @@
+<?php
+/**
+ * Copyright © Mago Assistant
+ *
+ * @var \MagoAssistant\Mago\Block\Adminhtml\Job\View $block
+ * @var \Magento\Framework\Escaper $escaper
+ * @var \Magento\Framework\View\Helper\SecureHtmlRenderer $secureRenderer
+ */
+
+use MagoAssistant\Mago\Api\Job\ItemStatus;
+use MagoAssistant\Mago\Api\Job\JobStatus;
+use MagoAssistant\Mago\Controller\Adminhtml\Jobs\Control;
+
+$job = $block->getJob();
+?>
+<?php if ($job === null): ?>
+    <div class="message message-error"><?= $escaper->escapeHtml(__('This job no longer exists.')) ?></div>
+<?php else: ?>
+    <?php
+    $displayStatus = $block->getDisplayStatus();
+    $details = $block->getDetails();
+    $items = $block->getItems();
+    $conversationUrl = $block->getConversationUrl();
+    $canManage = $block->canManage();
+    $acceptsApprovals = in_array($job->status, [JobStatus::Paused, JobStatus::Queued, JobStatus::Running], true);
+    ?>
+<div class="mago-job-view">
+    <?php $statusMessage = $block->getStatusMessage(); ?>
+    <?php if ($statusMessage !== ''): ?>
+        <div class="message <?= $displayStatus->needsAttention ? 'message-warning' : 'message-notice' ?>">
+            <div><?= $escaper->escapeHtml($statusMessage) ?></div>
+            <?php if ($canManage && $block->isWaitingForApproval() && !$block->canApprove()): ?>
+                <div><?= $escaper->escapeHtml(__('You can reject these changes, but not approve them: approving saves them to the products, so it needs the same permissions as making them yourself. Ask an admin who has them.')) ?></div>
+            <?php endif; ?>
+            <?php if ($canManage && $job->status->canResume() && !$block->isWaitingForApproval() && !$block->canApprove()): ?>
+                <div><?= $escaper->escapeHtml(__('You cannot resume this job: resuming lets it change products again, so it needs the same permissions as making those changes yourself. Ask an admin who has them.')) ?></div>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
+    <div class="admin__page-section">
+        <div class="admin__page-section-title">
+            <span class="title"><?= $escaper->escapeHtml(__('What this job does')) ?></span>
+        </div>
+        <div class="admin__page-section-content">
+            <?php if ($block->getSummaryLines() !== []): ?>
+                <ul class="mago-job-summary">
+                    <?php foreach ($block->getSummaryLines() as $line): ?>
+                        <li><?= $escaper->escapeHtml($line) ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php else: ?>
+                <p class="mago-job-note"><?= $escaper->escapeHtml(__('The details of this job were not kept: it was created by an older version of Mago.')) ?></p>
+            <?php endif; ?>
+            <p class="mago-job-origin">
+                <?php if ($details['approved_by'] !== ''): ?>
+                    <?= $escaper->escapeHtml(__(
+                        'Approved by %1 on %2.',
+                        $details['approved_by'],
+                        $block->formatMoment($details['created_at'])
+                    )) ?>
+                <?php endif; ?>
+                <?php if ($conversationUrl !== null): ?>
+                    <a href="<?= $escaper->escapeUrl($conversationUrl) ?>"><?= $escaper->escapeHtml(__('Open the conversation it came from')) ?></a>
+                <?php endif; ?>
+            </p>
+        </div>
+    </div>
+
+    <div class="admin__page-section">
+        <div class="admin__page-section-title">
+            <span class="title"><?= $escaper->escapeHtml(__('Progress')) ?></span>
+        </div>
+        <div class="admin__page-section-content">
+            <p class="mago-job-progress-text">
+                <span class="mago-job-status is-<?= $escaper->escapeHtmlAttr($displayStatus->code) ?>">
+                    <?= $escaper->escapeHtml($displayStatus->label) ?>
+                </span>
+                <?= $escaper->escapeHtml($block->getProgressText()) ?>
+            </p>
+            <progress class="mago-job-progress is-<?= $escaper->escapeHtmlAttr($displayStatus->code) ?>"
+                      max="100" value="<?= (int)$block->getProgressPercentage() ?>"
+                      aria-label="<?= $escaper->escapeHtmlAttr(__('Progress')) ?>"><?= (int)$block->getProgressPercentage() ?>%</progress>
+            <table class="admin__table-secondary mago-job-meta">
+                <tbody>
+                <?php foreach ($block->getCountLines() as $label => $count): ?>
+                    <tr>
+                        <th><?= $escaper->escapeHtml($label) ?></th>
+                        <td><?= (int)$count ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                <?php if ($job->aiTokensUsed > 0 || $job->aiTokenBudget !== null): ?>
+                    <tr>
+                        <th><?= $escaper->escapeHtml(__('AI use')) ?></th>
+                        <td>
+                            <?php if ($job->aiTokenBudget !== null): ?>
+                                <?= $escaper->escapeHtml(__(
+                                    '%1 of the %2 tokens this job may use',
+                                    number_format($job->aiTokensUsed),
+                                    number_format($job->aiTokenBudget)
+                                )) ?>
+                            <?php else: ?>
+                                <?= $escaper->escapeHtml(__('%1 tokens', number_format($job->aiTokensUsed))) ?>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endif; ?>
+                <?php if ($details['started_at'] !== null): ?>
+                    <tr>
+                        <th><?= $escaper->escapeHtml(__('Started')) ?></th>
+                        <td><?= $escaper->escapeHtml($block->formatMoment($details['started_at'])) ?></td>
+                    </tr>
+                <?php endif; ?>
+                <?php if ($details['finished_at'] !== null): ?>
+                    <tr>
+                        <th><?= $escaper->escapeHtml(__('Finished')) ?></th>
+                        <td><?= $escaper->escapeHtml($block->formatMoment($details['finished_at'])) ?></td>
+                    </tr>
+                <?php endif; ?>
+                </tbody>
+            </table>
+            <?php if ($block->isRefreshing()): ?>
+                <p class="mago-job-note" role="status" data-mago-live-refresh>
+                    <?= $escaper->escapeHtml(__(
+                        'This page updates every %1 seconds while the job runs. Last updated %2.',
+                        $block->getRefreshSeconds(),
+                        $block->formatMoment(gmdate('Y-m-d H:i:s'))
+                    )) ?>
+                </p>
+
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <div class="admin__page-section">
+        <div class="admin__page-section-title">
+            <span class="title"><?= $escaper->escapeHtml(__('Products')) ?></span>
+        </div>
+        <div class="admin__page-section-content">
+            <p class="mago-job-note">
+                <?php if (count($items) >= $block->getPageSize() && !$block->isWaitingForApproval()): ?>
+                    <?= $escaper->escapeHtml(__('Showing the first %1 products, problems first.', $block->getPageSize())) ?>
+                <?php endif; ?>
+                <a href="<?= $escaper->escapeUrl($block->getChangeLogUrl()) ?>"><?= $escaper->escapeHtml(__('See every change of this job in the Change Log')) ?></a>
+            </p>
+            <table class="data-grid mago-job-items">
+                <thead>
+                <tr>
+                    <th class="data-grid-th"><?= $escaper->escapeHtml(__('Product')) ?></th>
+                    <th class="data-grid-th"><?= $escaper->escapeHtml(__('Outcome')) ?></th>
+                    <th class="data-grid-th"><?= $escaper->escapeHtml(__('Change')) ?></th>
+                    <th class="data-grid-th"><?= $escaper->escapeHtml(__('Processed')) ?></th>
+                    <?php if ($canManage): ?>
+                        <th class="data-grid-th"><span class="mago-sr-only"><?= $escaper->escapeHtml(__('Actions')) ?></span></th>
+                    <?php endif; ?>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($items as $item): ?>
+                    <?php
+                    $status = (string)$item['status'];
+                    $itemUrl = $block->getItemUrl($item);
+                    $isWritten = ItemStatus::tryFrom($status)?->isWritten() === true || $status === ItemStatus::Checked->value;
+                    $changes = $block->getChanges($item);
+                    ?>
+                    <tr>
+                        <td class="mago-job-item-product">
+                            <?php if ($itemUrl !== null): ?>
+                                <a href="<?= $escaper->escapeUrl($itemUrl) ?>" class="mago-job-item-sku"><?= $escaper->escapeHtml($block->getSkuFallback($item)) ?></a>
+                            <?php else: ?>
+                                <span class="mago-job-item-sku"><?= $escaper->escapeHtml($block->getSkuFallback($item)) ?></span>
+                            <?php endif; ?>
+                            <?php if ((string)($item['name'] ?? '') !== ''): ?>
+                                <span class="mago-job-item-name"><?= $escaper->escapeHtml((string)$item['name']) ?></span>
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <span class="mago-job-item-status is-<?= $escaper->escapeHtmlAttr($status) ?>">
+                                <?= $escaper->escapeHtml($block->getStatusLabel($status)) ?>
+                            </span>
+                            <?php if ((string)($item['message'] ?? '') !== ''): ?>
+                                <span class="mago-job-item-message"><?= $escaper->escapeHtml((string)$item['message']) ?></span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="mago-job-item-changes">
+                            <?php foreach ($changes as $change): ?>
+                                <dl class="mago-job-change<?= $isWritten ? '' : ' is-not-saved' ?>">
+                                    <dt><?= $escaper->escapeHtml($change['label']) ?></dt>
+                                    <?php if ($change['difference'] !== ''): ?>
+                                    <dd class="mago-job-change-new">
+                                        <?php if ($isWritten): ?>
+                                            <?= $escaper->escapeHtml(ucfirst($change['difference'])) ?>
+                                        <?php else: ?>
+                                            <span class="mago-job-change-label"><?= $escaper->escapeHtml($block->getNewValueLabel($status)) ?></span>
+                                            <?= $escaper->escapeHtml($change['difference']) ?>
+                                        <?php endif; ?>
+                                    </dd>
+                                    <?php else: ?>
+                                    <dd>
+                                        <span class="mago-job-change-label"><?= $escaper->escapeHtml(__('Before:')) ?></span>
+                                        <?= /* @noEscape */ $change['old'] === null ? $escaper->escapeHtml(__('(empty)')) : $block->renderValue($change['old']) ?>
+                                    </dd>
+                                    <dd class="mago-job-change-new">
+                                        <span class="mago-job-change-label"><?= $escaper->escapeHtml($block->getNewValueLabel($status)) ?></span>
+                                        <?= /* @noEscape */ $change['new'] === null ? $escaper->escapeHtml(__('(empty)')) : $block->renderValue($change['new']) ?>
+                                        <?php $lengthNote = $block->getLengthNote($change['field'], $change['new']); ?>
+                                        <?php if ($lengthNote !== null): ?>
+                                            <span class="mago-job-change-length<?= $lengthNote['isTooLong'] ? ' is-too-long' : '' ?>"><?= $escaper->escapeHtml($lengthNote['text']) ?></span>
+                                        <?php endif; ?>
+                                    </dd>
+                                    <?php endif; ?>
+                                </dl>
+                            <?php endforeach; ?>
+                        </td>
+                        <td class="mago-job-item-time"><?= $escaper->escapeHtml($block->formatMoment($item['processed_at'] ?? null)) ?></td>
+                        <?php if ($canManage): ?>
+                            <td class="mago-job-item-actions">
+                                <?php if ($status === ItemStatus::Proposed->value && $acceptsApprovals): ?>
+                                    <?php if ($block->canApprove()): ?>
+                                    <button type="button" class="action-secondary mago-job-item-approve"
+                                            data-mago-job-action='<?= $escaper->escapeHtmlAttr($block->getItemDirectAction(
+                                                (int)$item['entity_id'],
+                                                Control::OPERATION_APPROVE_ITEM
+                                            )) ?>'>
+                                        <?= $escaper->escapeHtml(__('Approve')) ?>
+                                    </button>
+                                    <?php endif; ?>
+                                    <button type="button" class="action-tertiary"
+                                            data-mago-job-action='<?= $escaper->escapeHtmlAttr($block->getItemDirectAction(
+                                                (int)$item['entity_id'],
+                                                Control::OPERATION_REJECT
+                                            )) ?>'>
+                                        <?= $escaper->escapeHtml(__('Reject')) ?>
+                                    </button>
+                                <?php elseif ($status === ItemStatus::Rejected->value && $block->canUndoRejection()): ?>
+                                    <button type="button" class="action-tertiary"
+                                            data-mago-job-action='<?= $escaper->escapeHtmlAttr($block->getItemDirectAction(
+                                                (int)$item['entity_id'],
+                                                Control::OPERATION_UNDO_REJECT
+                                            )) ?>'>
+                                        <?= $escaper->escapeHtml(__('Undo')) ?>
+                                    </button>
+                                <?php elseif ($status === ItemStatus::Unverified->value): ?>
+                                    <button type="button" class="action-tertiary"
+                                            data-mago-job-action='<?= $escaper->escapeHtmlAttr($block->getItemAction(
+                                                (int)$item['entity_id'],
+                                                Control::OPERATION_CHECKED,
+                                                (string)__('Mark this product as checked?'),
+                                                (string)__('Do this after you opened the product and made sure it is right.'),
+                                                (string)__('Mark as checked'),
+                                                (string)__('Not yet')
+                                            )) ?>'>
+                                        <?= $escaper->escapeHtml(__('Mark as checked')) ?>
+                                    </button>
+                                <?php endif; ?>
+                            </td>
+                        <?php endif; ?>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+<?php if ($job !== null && $canManage): ?>
+    <?= /* @noEscape */ $secureRenderer->renderTag(
+        'script',
+        [],
+        "require(['jquery', 'MagoAssistant_Mago/js/job-action'], function ($, jobAction) {"
+        . " $(document).on('click', '[data-mago-job-action]', function () { jobAction($(this).data('magoJobAction'), this); });"
+        . ' });',
+        false
+    ) ?>
+<?php endif; ?>
+<?php if ($job !== null): ?>
+    <?= /* @noEscape */ $secureRenderer->renderTag(
+        'script',
+        [],
+        sprintf(
+            "require(['MagoAssistant_Mago/js/live-refresh'], function (liveRefresh) { liveRefresh.watch({root: '.mago-job-view', seconds: %d}); });",
+            $block->getRefreshSeconds()
+        ),
+        false
+    ) ?>
+<?php endif; ?>

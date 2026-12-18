@@ -126,6 +126,8 @@ final class AdminResourceTest extends TestCase
             'mago_conversations_listing' => ['mago_conversations_listing', 'MagoAssistant_Mago::conversations'],
             'mago_flags_listing' => ['mago_flags_listing', 'MagoAssistant_Mago::conversations'],
             'mago_skills_listing' => ['mago_skills_listing', 'MagoAssistant_Mago::skills_read'],
+            'mago_jobs_listing' => ['mago_jobs_listing', 'MagoAssistant_Mago::jobs'],
+            'mago_change_log_listing' => ['mago_change_log_listing', 'MagoAssistant_Mago::change_log'],
         ];
     }
 

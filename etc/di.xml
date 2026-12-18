@@ -582,11 +582,25 @@
             <argument name="resourceModel" xsi:type="string">MagoAssistant\Mago\Model\ResourceModel\Flag</argument>
         </arguments>
     </virtualType>
+    <virtualType name="MagoJobGridCollection" type="MagoAssistant\Mago\Model\ResourceModel\Job\Grid">
+        <arguments>
+            <argument name="mainTable" xsi:type="string">mago_job</argument>
+            <argument name="resourceModel" xsi:type="string">MagoAssistant\Mago\Model\ResourceModel\Job</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="MagoChangeLogGridCollection" type="MagoAssistant\Mago\Model\ResourceModel\ChangeLog\Grid">
+        <arguments>
+            <argument name="mainTable" xsi:type="string">mago_change_log</argument>
+            <argument name="resourceModel" xsi:type="string">MagoAssistant\Mago\Model\ResourceModel\ChangeLog</argument>
+        </arguments>
+    </virtualType>
     <type name="Magento\Framework\View\Element\UiComponent\DataProvider\CollectionFactory">
         <arguments>
             <argument name="collections" xsi:type="array">
                 <item name="mago_conversations_listing_data_source" xsi:type="string">MagoConversationGridCollection</item>
                 <item name="mago_flags_listing_data_source" xsi:type="string">MagoFlagGridCollection</item>
+                <item name="mago_jobs_listing_data_source" xsi:type="string">MagoJobGridCollection</item>
+                <item name="mago_change_log_listing_data_source" xsi:type="string">MagoChangeLogGridCollection</item>
             </argument>
         </arguments>
     </type>

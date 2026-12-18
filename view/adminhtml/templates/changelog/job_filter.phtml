@@ -1,0 +1,18 @@
+<?php
+/**
+ * Copyright © Mago Assistant
+ *
+ * @var \MagoAssistant\Mago\Block\Adminhtml\ChangeLog\JobFilter $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+?>
+<?php if ($block->getJobId() > 0): ?>
+    <div class="message message-notice">
+        <div>
+            <?= $escaper->escapeHtml(__('Showing only the changes of job #%1.', $block->getJobId())) ?>
+            <a href="<?= $escaper->escapeUrl($block->getJobUrl()) ?>"><?= $escaper->escapeHtml(__('Open the job')) ?></a>
+            &middot;
+            <a href="<?= $escaper->escapeUrl($block->getAllChangesUrl()) ?>"><?= $escaper->escapeHtml(__('Show all changes')) ?></a>
+        </div>
+    </div>
+<?php endif; ?>

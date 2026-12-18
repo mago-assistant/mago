@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<listing xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Ui:etc/ui_configuration.xsd">
+
+    <argument name="data" xsi:type="array">
+        <item name="js_config" xsi:type="array">
+            <item name="provider" xsi:type="string">mago_jobs_listing.mago_jobs_listing_data_source</item>
+        </item>
+    </argument>
+
+    <settings>
+        <spinner>mago_jobs_columns</spinner>
+        <deps>
+            <dep>mago_jobs_listing.mago_jobs_listing_data_source</dep>
+        </deps>
+    </settings>
+
+    <dataSource name="mago_jobs_listing_data_source" component="Magento_Ui/js/grid/provider">
+        <settings>
+            <updateUrl path="mui/index/render"/>
+        </settings>
+        <aclResource>MagoAssistant_Mago::jobs</aclResource>
+        <dataProvider class="Magento\Framework\View\Element\UiComponent\DataProvider\DataProvider"
+                      name="mago_jobs_listing_data_source">
+            <settings>
+                <requestFieldName>id</requestFieldName>
+                <primaryFieldName>entity_id</primaryFieldName>
+            </settings>
+        </dataProvider>
+    </dataSource>
+
+    <listingToolbar name="listing_top">
+        <bookmark name="bookmarks"/>
+        <columnsControls name="columns_controls"/>
+        <filterSearch name="fulltext"/>
+        <filters name="listing_filters"/>
+        <paging name="listing_paging"/>
+    </listingToolbar>
+
+    <columns name="mago_jobs_columns">
+        <settings>
+            <!-- A click anywhere on a row opens it, like the order grid -->
+            <childDefaults>
+                <param name="fieldAction" xsi:type="array">
+                    <item name="provider" xsi:type="string">mago_jobs_listing.mago_jobs_listing.mago_jobs_columns.actions</item>
+                    <item name="target" xsi:type="string">applyAction</item>
+                    <item name="params" xsi:type="array">
+                        <item name="0" xsi:type="string">view</item>
+                        <item name="1" xsi:type="string">${ $.$data.rowIndex }</item>
+                    </item>
+                </param>
+            </childDefaults>
+        </settings>
+        <column name="entity_id" sortOrder="10">
+            <settings>
+                <label translate="true">ID</label>
+                <filter>textRange</filter>
+                <sorting>desc</sorting>
+            </settings>
+        </column>
+        <column name="title" sortOrder="20">
+            <settings>
+                <label translate="true">Job</label>
+                <filter>text</filter>
+            </settings>
+        </column>
+        <column name="status" class="MagoAssistant\Mago\Ui\Component\Listing\Column\JobStatusColumn" sortOrder="30">
+            <settings>
+                <options class="MagoAssistant\Mago\Model\Config\Source\JobStatusOptions"/>
+                <filter>select</filter>
+                <bodyTmpl>ui/grid/cells/html</bodyTmpl>
+                <label translate="true">Status</label>
+            </settings>
+        </column>
+        <column name="attention_items" class="MagoAssistant\Mago\Ui\Component\Listing\Column\AttentionColumn" sortOrder="35">
+            <settings>
+                <label translate="true">Needs Your Attention</label>
+                <filter>textRange</filter>
+                <bodyTmpl>ui/grid/cells/html</bodyTmpl>
+            </settings>
+        </column>
+        <column name="total_items" sortOrder="40">
+            <settings>
+                <label translate="true">Products</label>
+                <filter>textRange</filter>
+            </settings>
+        </column>
+        <column name="applied_items" sortOrder="50">
+            <settings>
+                <label translate="true">Saved</label>
+            </settings>
+        </column>
+        <column name="skipped_items" sortOrder="55">
+            <settings>
+                <label translate="true">Not Saved</label>
+            </settings>
+        </column>
+        <column name="failed_items" sortOrder="60">
+            <settings>
+                <label translate="true">Failed</label>
+                <visible>false</visible>
+            </settings>
+        </column>
+        <column name="unverified_items" sortOrder="65">
+            <settings>
+                <label translate="true">Needs Checking</label>
+                <visible>false</visible>
+            </settings>
+        </column>
+        <column name="proposed_items" sortOrder="67">
+            <settings>
+                <label translate="true">Waiting for Approval</label>
+                <visible>false</visible>
+            </settings>
+        </column>
+        <column name="status_message" sortOrder="75">
+            <settings>
+                <label translate="true">Message</label>
+                <sortable>false</sortable>
+                <visible>false</visible>
+            </settings>
+        </column>
+        <column name="approved_by" sortOrder="80">
+            <settings>
+                <label translate="true">Approved By</label>
+                <filter>text</filter>
+            </settings>
+        </column>
+        <column name="type" sortOrder="85">
+            <settings>
+                <label translate="true">Type</label>
+                <filter>text</filter>
+                <visible>false</visible>
+            </settings>
+        </column>
+        <column name="created_at" class="Magento\Ui\Component\Listing\Columns\Date" component="Magento_Ui/js/grid/columns/date" sortOrder="90">
+            <settings>
+                <label translate="true">Queued At</label>
+                <filter>dateRange</filter>
+                <dataType>date</dataType>
+            </settings>
+        </column>
+        <column name="finished_at" class="Magento\Ui\Component\Listing\Columns\Date" component="Magento_Ui/js/grid/columns/date" sortOrder="95">
+            <settings>
+                <label translate="true">Finished At</label>
+                <dataType>date</dataType>
+            </settings>
+        </column>
+        <actionsColumn name="actions" class="MagoAssistant\Mago\Ui\Component\Listing\Column\JobActions" sortOrder="100">
+            <settings>
+                <label translate="true">Actions</label>
+                <indexField>entity_id</indexField>
+            </settings>
+        </actionsColumn>
+    </columns>
+</listing>
