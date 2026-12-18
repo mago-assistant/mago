@@ -72,6 +72,14 @@ class ConversationVault
         }
     }
 
+    /**
+     * The conversation the vault is bound to in this request, if any
+     */
+    public function conversationId(): ?int
+    {
+        return $this->conversationId;
+    }
+
     public function tokenise(string $value, string $type): string
     {
         $type = PiiClass::tokenType($type);

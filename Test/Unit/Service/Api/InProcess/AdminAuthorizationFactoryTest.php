@@ -9,7 +9,6 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Api\InProcess;
 use MagoAssistant\Mago\Service\Api\InProcess\AccessDeniedException;
 use MagoAssistant\Mago\Service\Api\InProcess\AdminAuthorizationFactory;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAclPolicy;
-use MagoAssistant\Mago\Test\Unit\Fakes\FakeFrameworkAuthorizationFactory;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUserCollectionFactory;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeWebapiRoleLocatorFactory;
 use PHPUnit\Framework\Attributes\Test;
@@ -32,7 +31,6 @@ final class AdminAuthorizationFactoryTest extends TestCase
         $this->users = new FakeUserCollectionFactory([self::EDITOR_ID, self::VIEWER_ID]);
         $this->roles = new FakeWebapiRoleLocatorFactory([self::EDITOR_ID => '10', self::VIEWER_ID => '20']);
         $this->factory = new AdminAuthorizationFactory(
-            new FakeFrameworkAuthorizationFactory(),
             $this->roles,
             new FakeAclPolicy(['10' => [self::PRODUCTS, self::ORDERS], '20' => [self::ORDERS]]),
             $this->users

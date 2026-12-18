@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Mago Assistant
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/consumer.xsd">
+    <!-- Starts background jobs within seconds. Shops that do not run it (or leave it off a consumer
+         whitelist) still get their jobs done by the mago_run_jobs cron task, within a minute. -->
+    <consumer name="mago.jobs.run" queue="mago.jobs.run" handler="MagoAssistant\Mago\Model\Job\RunJobsConsumer::execute"/>
+</config>

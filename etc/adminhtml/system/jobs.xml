@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<include xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_include.xsd">
+    <group id="jobs" translate="label comment" sortOrder="37" showInDefault="1" showInWebsite="0" showInStore="0">
+        <label>Background Jobs</label>
+        <comment><![CDATA[Lets Mago run large changes, such as a bulk product update, in the background after an admin approves them. Jobs start within seconds after you approve them and run as the admin who approved them, with that admin's permissions checked again before every batch. Follow them under Stores &gt; Mago Assistant &gt; Background Jobs.]]></comment>
+        <field id="enabled" translate="label comment" type="select" sortOrder="10" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Enable background jobs</label>
+            <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+            <comment><![CDATA[Needs Magento cron to be running. For developers: jobs start through the queue consumer <code>mago.jobs.run</code>; with a consumer whitelist (<code>cron_consumers_runner</code> in app/etc/env.php), add it there.]]></comment>
+        </field>
+        <field id="max_items_without_ai" translate="label comment" type="text" sortOrder="22" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Maximum products per job</label>
+            <validate>required-entry validate-digits validate-greater-than-zero</validate>
+            <comment>The most products one job may change (default 1000). A larger selection is refused, so it has to be narrowed or split.</comment>
+            <depends><field id="enabled">1</field></depends>
+        </field>
+        <field id="time_budget_seconds" translate="label comment" type="text" sortOrder="30" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Time per cron run (seconds)</label>
+            <validate>required-entry validate-digits validate-greater-than-zero</validate>
+            <comment>Jobs normally run through Magento's queue consumer mago.jobs.run. Cron only picks up what the consumer did not, for this many seconds per minute (default 20), so it never holds up other cron work for long.</comment>
+            <depends><field id="enabled">1</field></depends>
+        </field>
+    </group>
+</include>

@@ -29,6 +29,10 @@
                         <resource id="MagoAssistant_Mago::skills_write" title="Edit Skill Permissions" sortOrder="20"/>
                     </resource>
                     <resource id="MagoAssistant_Mago::reindex_all" title="Reindex All Indexers" sortOrder="70"/>
+                    <resource id="MagoAssistant_Mago::jobs" title="View Background Jobs" sortOrder="80">
+                        <resource id="MagoAssistant_Mago::jobs_manage" title="Pause, Resume, Cancel, Retry and Approve Jobs" sortOrder="10"/>
+                    </resource>
+                    <resource id="MagoAssistant_Mago::change_log" title="View Change Log" sortOrder="90"/>
                 </resource>
             </resource>
         </resources>
