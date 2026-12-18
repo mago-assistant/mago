@@ -44,6 +44,9 @@ class SalesDocumentFixture
             'grand_total' => $data['total'] ?? 100.00,
             'order_currency_code' => self::CURRENCY,
             'created_at' => $this->createdAt,
+            'customer_group_id' => $data['customer_group_id'] ?? 1,
+            'store_id' => $data['store_id'] ?? 1,
+            'remote_ip' => $data['remote_ip'] ?? null,
         ]);
 
         $this->insert('sales_order_item', [
@@ -66,6 +69,19 @@ class SalesDocumentFixture
         ]);
 
         return $orderId;
+    }
+
+    public function historyEntry(int $orderId, string $comment, bool $isVisibleOnFront, string $createdAt): void
+    {
+        $this->insert('sales_order_status_history', [
+            'parent_id' => $orderId,
+            'comment' => $comment,
+            'status' => 'processing',
+            'is_visible_on_front' => (int)$isVisibleOnFront,
+            'is_customer_notified' => 0,
+            'entity_name' => 'order',
+            'created_at' => $createdAt,
+        ]);
     }
 
     public function invoice(int $orderId, string $number, int $state = 2): int

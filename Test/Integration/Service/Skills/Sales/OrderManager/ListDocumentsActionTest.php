@@ -7,9 +7,13 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Integration\Service\Skills\Sales\OrderManager;
 
 use Magento\Framework\App\ResourceConnection;
+use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\OrderChannels;
+use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\OrderDocument;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\ListDocumentsAction;
 use MagoAssistant\Mago\Test\Integration\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Integration\MagentoObjectManager;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -52,6 +56,91 @@ class ListDocumentsActionTest extends TestCase
         $result = $this->listDocuments(['document_type' => 'order', 'limit' => 2]);
         self::assertSame(3, $result['total_count']);
         self::assertCount(2, $result['documents']);
+    }
+
+    #[Test]
+    #[DataProvider('channels')]
+    public function itListsTheOrdersOfAChannel(string $source, string $field, string $value): void
+    {
+        $this->fixture->order('IT-1001');
+        $this->fixture->order('IT-1002', [
+            'customer_group_id' => 2,
+            'store_id' => 0,
+            'payment' => 'it_punchout',
+            'remote_ip' => 'it-oci',
+        ]);
+
+        $channel = ['name' => 'OCI', 'source' => $source, 'field' => $field, 'value' => $value];
+        $action = $this->actionWithChannel($channel);
+        $result = $action->execute(['channel' => 'oci', 'period' => self::PERIOD], self::ADMIN_USER_ID);
+
+        self::assertSame(['IT-1002'], array_column($result['documents'], 'order_number'));
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function channels(): array
+    {
+        return [
+            'customer group' => [OrderChannels::BY_CUSTOMER_GROUP, '', 'Wholesale'],
+            'store view' => [OrderChannels::BY_STORE_VIEW, '', 'admin'],
+            'payment method' => [OrderChannels::BY_PAYMENT_METHOD, '', 'it_punchout'],
+            'order field' => [OrderChannels::BY_ORDER_FIELD, 'remote_ip', 'it-oci'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('brokenChannels')]
+    public function aChannelThatCannotMatchIsAnErrorNotAnEmptyList(string $source, string $field, string $error): void
+    {
+        $channel = ['name' => 'OCI', 'source' => $source, 'field' => $field, 'value' => 'no-such-thing'];
+        $result = $this->actionWithChannel($channel)->execute(['channel' => 'OCI'], self::ADMIN_USER_ID);
+
+        self::assertSame(['error' => $error], $result);
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function brokenChannels(): array
+    {
+        return [
+            'group' => [
+                OrderChannels::BY_CUSTOMER_GROUP,
+                '',
+                'This store has no customer group called "no-such-thing"',
+            ],
+            'field' => [OrderChannels::BY_ORDER_FIELD, 'x; DROP', 'An order has no field called "x; DROP"'],
+        ];
+    }
+
+    #[Test]
+    public function anUnknownChannelNamesTheOnesThereAre(): void
+    {
+        $channel = ['name' => 'OCI', 'source' => OrderChannels::BY_PAYMENT_METHOD, 'field' => '', 'value' => 'x'];
+        $result = $this->actionWithChannel($channel)->execute(['channel' => 'EDI'], self::ADMIN_USER_ID);
+
+        self::assertSame(['error' => 'Unknown channel: EDI. Channels of this store: OCI'], $result);
+    }
+
+    /**
+     * @param array{name: string, source: string, field: string, value: string} $channel
+     */
+    private function actionWithChannel(array $channel): ListDocumentsAction
+    {
+        $objectManager = MagentoObjectManager::get();
+        $orderChannels = $objectManager->create(OrderChannels::class, [
+            'configRepository' => (new FakeConfigRepository())->withOrderChannels([$channel]),
+        ]);
+
+        return $objectManager->create(ListDocumentsAction::class, [
+            'authorization' => new FakeAuthorization(['Magento_Sales::actions_view' => true]),
+            'orderChannels' => $orderChannels,
+            'documentTypes' => [
+                'order' => $objectManager->create(OrderDocument::class, ['orderChannels' => $orderChannels]),
+            ],
+        ]);
     }
 
     #[Test]

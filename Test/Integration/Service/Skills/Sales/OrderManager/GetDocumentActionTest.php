@@ -61,6 +61,22 @@ class GetDocumentActionTest extends TestCase
     }
 
     #[Test]
+    public function anOrderComesWithItsHistoryNewestFirst(): void
+    {
+        $orderId = $this->fixture->order('IT-1001');
+        $this->fixture->historyEntry($orderId, 'Please ring twice', true, '2001-02-10 12:00:00');
+        $this->fixture->historyEntry($orderId, 'Sent to ERP as SO-1042', false, '2001-02-10 12:05:00');
+        $this->fixture->historyEntry($this->fixture->order('IT-1002'), 'Other order', false, '2001-02-10 12:06:00');
+
+        $history = $this->getDocument('order', 'IT-1001')['status_history'];
+
+        self::assertCount(2, $history);
+        self::assertSame('Sent to ERP as SO-1042', $history[0]['comment']);
+        self::assertSame('Please ring twice', $history[1]['customer_comment']);
+        self::assertArrayNotHasKey('comment', $history[1]);
+    }
+
+    #[Test]
     public function itReportsADocumentNumberThatDoesNotExist(): void
     {
         $result = $this->getDocument('credit_memo', 'IT-4999');

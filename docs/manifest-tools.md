@@ -159,6 +159,42 @@ can have that name.
 | `result` | Which step's response is the action's result: one placeholder naming a whole step, `{steps.save}` (not a field of it). Default, and when `when` skipped that step: the last step that ran. |
 | `<instructions>` | Per-action text appended to the tool's instructions under a heading. |
 
+### Example: the sync status of an order
+
+"Order 000000549 is not in the ERP, did something go wrong?" Mago can answer that from the order's
+status history when the integration writes a comment there ("Sent to ERP as SO-1042"). An
+integration that keeps the status itself (sent, failed, last attempt) offers it with one read-only
+route and this manifest. The route is the module's own; `Acme_Erp` stands for your module.
+
+```xml
+<config version="1">
+    <tool name="acme_erp" acl="Acme_Erp::sync" module="Acme_Erp" title="ERP order sync"
+          description="Check whether an order was sent to the ERP, when, and why it failed.">
+        <instructions>Use this before cron jobs or logs when the administrator asks whether an order reached the ERP. A status of "pending" is not a failure: the order waits for the next run.</instructions>
+
+        <action name="get_order_sync_status" description="Whether one order was sent to the ERP" method="GET"
+                path="acme-erp/orders/{order_number}/sync-status" readonly="true"
+                status="Checking the ERP sync...">
+            <param name="order_number" type="string" description="Order number, such as 000000549" required="true" in="path"/>
+            <field name="order_number" class="tokenise" token="order"/>
+            <field name="sync_status" class="public"/>
+            <field name="last_attempt_at" class="public"/>
+            <field name="attempts" class="public"/>
+            <field name="erp_reference" class="tokenise" token="erpreference"/>
+            <field name="failure_code" class="public"/>
+            <field name="failure_message" class="tokenise" token="erpmessage"/>
+            <fields class="strip"/>
+        </action>
+    </tool>
+</config>
+```
+
+- `sync_status` and `failure_code` come from a fixed list in the module, so they can be `public`:
+  with them the model can explain what went wrong.
+- `failure_message` is what the ERP answered. That often repeats a name or address from the order,
+  which the customer typed, so the model gets a token and the admin reads the text.
+- Do not call the field `error`: that name is reserved ([below](#field-fields-pick-link)).
+
 ### `<param>`
 
 | Attribute | Meaning |
