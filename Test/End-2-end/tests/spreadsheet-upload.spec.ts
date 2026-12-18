@@ -2,12 +2,12 @@
  * Copyright © Mago Assistant
  */
 
-import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {expect, type Page, test} from '@playwright/test';
 import ChatPanel from 'Pages/backend/ChatPanel';
 import ChatMock from 'Actions/backend/ChatMock';
 import {lookupProduct} from 'Fixtures/scenarios';
+import {runShopScript} from 'Services/ShopScript';
 
 const chatPanel = new ChatPanel();
 const chatMock = new ChatMock();
@@ -54,7 +54,7 @@ async function openWithMock(page: Page) {
  */
 test.describe('Spreadsheet upload', () => {
   test.afterAll(() => {
-    execFileSync('php', [DATA_FILES_SCRIPT, 'delete', FILE_PREFIX]);
+    runShopScript(DATA_FILES_SCRIPT, ['delete', FILE_PREFIX]);
   });
 
   test('Has a button to attach a spreadsheet next to the input', async ({page}) => {
