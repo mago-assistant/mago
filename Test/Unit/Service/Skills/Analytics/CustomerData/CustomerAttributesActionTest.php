@@ -15,6 +15,8 @@ use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
+use MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\AttributeKind;
+use MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\CustomAttribute;
 use MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\CustomAttributes;
 use MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\CustomerAttributesAction;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -175,9 +177,12 @@ class CustomerAttributesActionTest extends TestCase
     }
 
     #[Test]
-    public function aConstrainedAttributeIsSuggestedReadableAndTextMasked(): void
+    public function readableIsNeverSuggested(): void
     {
-        self::assertSame(PiiClass::PUBLIC, $this->suggestionFor($this->attribute('po', 'PO required', 'boolean')));
+        $diet = $this->attribute('dieetwens', 'Dieetwens', 'select', 'int', ['1' => 'Halal', '2' => 'Vegetarisch']);
+
+        self::assertSame(PiiClass::STRIP, $this->suggestionFor($diet));
+        self::assertSame(PiiClass::STRIP, $this->suggestionFor($this->attribute('po', 'PO required', 'boolean')));
         self::assertSame(PiiClass::TOKENISE, $this->suggestionFor($this->attribute('erp', 'Relation', 'text')));
     }
 
@@ -200,8 +205,8 @@ class CustomerAttributesActionTest extends TestCase
     public function aShortPersonalWordInsideAnotherWordDoesNotCount(): void
     {
         self::assertSame(
-            PiiClass::PUBLIC,
-            $this->suggestionFor($this->attribute('private_sale', 'Activated for private sale', 'boolean'))
+            PiiClass::TOKENISE,
+            $this->suggestionFor($this->attribute('private_sale', 'Activated for private sale', 'text'))
         );
     }
 
@@ -438,12 +443,22 @@ class CustomerAttributesActionTest extends TestCase
     }
 
     #[Test]
-    #[DataProvider('maskedChoices')]
-    public function aMaskedChoiceCannotBeSearched(string $attribute, string $value): void
+    public function aChoiceOffersOnlyReadableOrHidden(): void
     {
-        $result = $this->search($this->action([$attribute => PiiClass::TOKENISE]), $attribute, $value);
+        foreach ([AttributeKind::Boolean, AttributeKind::Option, AttributeKind::Options] as $kind) {
+            $attribute = new CustomAttribute('diet', 'Diet', $kind, [], PiiClass::STRIP);
+            self::assertSame([PiiClass::PUBLIC, PiiClass::STRIP], $attribute->allowedClasses(), $kind->name);
+        }
+    }
 
-        self::assertStringContainsString('cannot be searched', $result['error']);
+    #[Test]
+    #[DataProvider('maskedChoices')]
+    public function aChoiceCannotBeMaskedSoItStaysHidden(string $attribute, string $value): void
+    {
+        $action = $this->action([$attribute => PiiClass::TOKENISE]);
+
+        self::assertSame([PiiClass::STRIP], $action->getFieldClassification()[$attribute]);
+        self::assertStringContainsString('may be read', $this->search($action, $attribute, $value)['error']);
         self::assertSame([], $this->apiClient->callsOf(FakeInternalApiClient::GET));
     }
 

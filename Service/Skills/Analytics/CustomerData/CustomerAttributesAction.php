@@ -223,11 +223,6 @@ class CustomerAttributesAction implements ActionInterface
             return ['error' => 'value is required to search by filter_attribute.'];
         }
 
-        if (!$attribute->isSearchable()) {
-            return ['error' => 'Customers cannot be searched by this attribute: it is masked, and searching it '
-                . 'for each of its values would reveal them. Ask the administrator for the customer instead.'];
-        }
-
         $filter = $attribute->searchFilter($value);
         if ($filter === null) {
             return ['error' => $this->unknownValue($attribute)];

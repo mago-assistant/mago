@@ -40,15 +40,19 @@ final readonly class CustomAttribute
 
     /**
      * The classes the merchant can choose. Free text may hold instructions aimed at the assistant, so it can
-     * be masked but never made readable.
+     * be masked but never made readable. A Yes/No or option attribute cannot be masked: its few values each
+     * get one token, so the provider would see which customers share a value, and one search for a value
+     * tells it what the token stands for.
      *
      * @return list<string>
      */
     public function allowedClasses(): array
     {
-        return $this->kind === AttributeKind::Text
-            ? [PiiClass::TOKENISE, PiiClass::STRIP]
-            : [PiiClass::PUBLIC, PiiClass::TOKENISE, PiiClass::STRIP];
+        return match ($this->kind) {
+            AttributeKind::Text => [PiiClass::TOKENISE, PiiClass::STRIP],
+            AttributeKind::Number => [PiiClass::PUBLIC, PiiClass::TOKENISE, PiiClass::STRIP],
+            AttributeKind::Boolean, AttributeKind::Option, AttributeKind::Options => [PiiClass::PUBLIC, PiiClass::STRIP],
+        };
     }
 
     /**
@@ -59,20 +63,6 @@ final readonly class CustomAttribute
         return in_array($this->merchantClass, $this->allowedClasses(), true)
             ? $this->merchantClass
             : self::DEFAULT_CLASS;
-    }
-
-    /**
-     * Whether customers can be searched by this attribute. Searching a masked Yes/No or option attribute for
-     * each of its few values would read the masked value out per customer, so only a masked text or number,
-     * which cannot be guessed, is searchable.
-     */
-    public function isSearchable(): bool
-    {
-        return match ($this->privacyClass()) {
-            PiiClass::PUBLIC => true,
-            PiiClass::TOKENISE => in_array($this->kind, [AttributeKind::Text, AttributeKind::Number], true),
-            default => false,
-        };
     }
 
     /**

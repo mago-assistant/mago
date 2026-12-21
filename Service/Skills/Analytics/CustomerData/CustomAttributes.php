@@ -119,8 +119,9 @@ class CustomAttributes
     }
 
     /**
-     * A suggestion for the merchant only: a 0/1 or an option can still be personal data, even special
-     * category data such as a diet or a religion, so nothing is readable until the merchant chooses.
+     * A suggestion for the merchant only, and never Readable: a 0/1 or an option can still be personal data,
+     * even special category data such as a diet or a religion, and a code in any language can hide that.
+     * Readable stays a deliberate choice of the merchant.
      */
     private function suggestedClass(string $code, string $label, AttributeKind $kind): string
     {
@@ -128,7 +129,9 @@ class CustomAttributes
             return PiiClass::STRIP;
         }
 
-        return $kind === AttributeKind::Text ? PiiClass::TOKENISE : PiiClass::PUBLIC;
+        return in_array($kind, [AttributeKind::Text, AttributeKind::Number], true)
+            ? PiiClass::TOKENISE
+            : PiiClass::STRIP;
     }
 
     private function looksPersonal(string $text): bool
