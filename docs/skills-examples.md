@@ -136,7 +136,7 @@ What is the stock value of our obsolete inventory?
 ```
 
 ### customer_data (read-only)
-Customer counts, recent signups, top spenders, and lookups.
+Customer counts, recent signups, top spenders, lookups, and the customer attributes your store added.
 
 ```
 How many customers do I have?
@@ -144,6 +144,9 @@ Show recent signups from this week
 Who are my top 10 spenders?
 Look up customer john@example.com
 How many customers signed up this month?
+Does customer john@example.com have to enter a purchase order number?
+Find the customer with relation code 1234567
+How many customers have a company account?
 ```
 
 ---

@@ -118,7 +118,7 @@ Use Magento repositories and `SearchCriteriaBuilder`, never raw SQL, and inject
   folded to lowercase letters when the token is minted (`tax_id` becomes `taxid`), and
   `mago:tool:verify` reports it.
   Types in use: `name`, `email`, `phone`, `address`, `customer`, `order`, `invoice`, `shipment`,
-  `creditmemo`, `url`, `entity`, `review`, `reviewtitle`, `reviewtext`, `nickname`.
+  `creditmemo`, `url`, `entity`, `review`, `reviewtitle`, `reviewtext`, `nickname`, `customertext`.
 - `[PiiClass::STRIP]`: never sent.
 - Key `PiiClass::ANY` (`'*'`): the rule for every key the map does not name. Only for output whose
   keys cannot be enumerated.

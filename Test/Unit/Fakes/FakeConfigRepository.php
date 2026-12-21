@@ -25,6 +25,8 @@ class FakeConfigRepository implements RepositoryInterface
     private bool $isEnabled = true;
     private string $docsSourceRepo = '';
     private string $docsRef = '';
+    /** @var array<string, string> */
+    private array $customerAttributeClasses = [];
 
     public function withDebugEnabled(bool $isEnabled): self
     {
@@ -188,6 +190,21 @@ class FakeConfigRepository implements RepositoryInterface
     public function getMaxToolIterations(): int
     {
         return $this->maxToolIterations;
+    }
+
+    /**
+     * @param array<string, string> $classes
+     */
+    public function withCustomerAttributeClasses(array $classes): self
+    {
+        $this->customerAttributeClasses = $classes;
+
+        return $this;
+    }
+
+    public function getCustomerAttributeClasses(): array
+    {
+        return $this->customerAttributeClasses;
     }
 
     public function getCustomerNotificationInterval(): int
