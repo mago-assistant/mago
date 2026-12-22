@@ -78,8 +78,10 @@ class ChatPanel extends Template
             return false;
         }
 
-        // Only show when admin user is logged in
-        return $this->adminSession->isLoggedIn();
+        // The admin session already counts as logged in on the two-factor pages, before the second
+        // factor is given. Magento's 2FA sends every other page there until it is, so not showing on
+        // those pages keeps the panel hidden until 2FA passed, without depending on that module.
+        return $this->adminSession->isLoggedIn() && $this->getRequest()->getModuleName() !== 'tfa';
     }
 
     /**
