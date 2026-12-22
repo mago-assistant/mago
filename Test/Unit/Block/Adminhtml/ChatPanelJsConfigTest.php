@@ -10,6 +10,7 @@ use Magento\Backend\Block\Template\Context;
 use Magento\Backend\Model\Auth\Session as AdminSession;
 use Magento\Directory\Helper\Data as DirectoryHelper;
 use Magento\Framework\App\ObjectManager;
+use Magento\Framework\App\RequestInterface;
 use Magento\Framework\Serialize\Serializer\Json;
 use Magento\Framework\Json\Helper\Data as JsonHelper;
 use MagoAssistant\Mago\Api\PanelConfigProviderInterface;
@@ -121,6 +122,18 @@ class ChatPanelJsConfigTest extends TestCase
         self::assertSame(2, $config['a']);
     }
 
+    #[Test]
+    public function itShowsForALoggedInAdmin(): void
+    {
+        self::assertTrue($this->panelOnPage('mago')->isVisible());
+    }
+
+    #[Test]
+    public function itStaysHiddenOnTheTwoFactorPagesUntilTheSecondFactorIsGiven(): void
+    {
+        self::assertFalse($this->panelOnPage('tfa')->isVisible());
+    }
+
     protected function setUp(): void
     {
         // The backend Template base class fetches two helpers through the ObjectManager
@@ -137,13 +150,23 @@ class ChatPanelJsConfigTest extends TestCase
 
     private function panel(PanelConfigProviderInterface ...$providers): ChatPanel
     {
+        return $this->panelOnPage('mago', ...$providers);
+    }
+
+    private function panelOnPage(string $moduleName, PanelConfigProviderInterface ...$providers): ChatPanel
+    {
+        $request = $this->createStub(RequestInterface::class);
+        $request->method('getModuleName')->willReturn($moduleName);
         $context = $this->createStub(Context::class);
         $context->method('getUrlBuilder')->willReturn(new FakeBackendUrl());
+        $context->method('getRequest')->willReturn($request);
+        $adminSession = $this->createStub(AdminSession::class);
+        $adminSession->method('isLoggedIn')->willReturn(true);
 
         return new ChatPanel(
             context: $context,
             configRepository: new FakeConfigRepository(),
-            adminSession: $this->createStub(AdminSession::class),
+            adminSession: $adminSession,
             json: new Json(),
             toolRegistry: $this->createStub(ToolRegistry::class),
             commandRegistry: new CommandRegistry(),
