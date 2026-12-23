@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\ProductLinks;
 
+use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkChangeSet;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkPlanner;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkRequest;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkType;
@@ -22,6 +23,22 @@ use PHPUnit\Framework\TestCase;
 final class LinkPlannerTest extends TestCase
 {
     #[Test]
+    public function aFingerprintBindsTheActualWritesRegardlessOfFetchOrderAndSkippedLinks(): void
+    {
+        $type = LinkType::Related;
+        $a = new ProductLink('A', $type, '01', 1);
+        $b = new ProductLink('A', $type, '1', 2);
+        $changes = new LinkChangeSet($type, [$a, $b]);
+        $approved = $changes->fingerprint('add_links');
+
+        self::assertSame($approved, (new LinkChangeSet($type, [$b, $a], [], [$a->reversed()]))->fingerprint('add_links'));
+        self::assertNotSame($approved, $changes->fingerprint('set_positions'));
+        self::assertNotSame($approved, (new LinkChangeSet($type, [], [$a, $b]))->fingerprint('add_links'));
+        self::assertNotSame($approved, (new LinkChangeSet($type, [$a, $b->withPosition(3)]))->fingerprint('add_links'));
+        self::assertNotSame($approved, (new LinkChangeSet($type, [$a, $b->reversed()->withPosition(2)]))->fingerprint('add_links'));
+    }
+
+    #[Test]
     public function itAddsEachLinkedSkuToEveryProductAfterItsLastPosition(): void
     {
         $gateway = (new FakeProductLinkGateway())->withProducts('CAM-1', 'CAM-2', 'LENS', 'MOUNT')
@@ -32,6 +49,31 @@ final class LinkPlannerTest extends TestCase
         ]));
 
         self::assertSame(['CAM-1 -related-> LENS @5', 'CAM-2 -related-> LENS @1'], $this->describe($plan->changes()->saves));
+    }
+
+    #[Test]
+    public function itPlansOnTheLinksThatEarlierChangesOfTheSameTypeLeave(): void
+    {
+        $gateway = (new FakeProductLinkGateway())->withProducts('CAM-1', 'CAM-2', 'LENS', 'MOUNT', 'STRAP')
+            ->withLink('CAM-1', LinkType::Related, 'MOUNT', 1)
+            ->withLink('CAM-1', LinkType::Related, 'STRAP', 2);
+        $planner = (new LinkPlanner($gateway))->after(
+            new LinkChangeSet(LinkType::Related, [], [new ProductLink('CAM-1', LinkType::Related, 'MOUNT', 1)]),
+            new LinkChangeSet(LinkType::Related, [
+                new ProductLink('CAM-1', LinkType::Related, 'LENS', 1),
+                new ProductLink('CAM-2', LinkType::Related, 'LENS', 1),
+            ]),
+            new LinkChangeSet(LinkType::Crosssell, [new ProductLink('CAM-1', LinkType::Crosssell, 'MOUNT', 9)])
+        );
+
+        $added = $planner->planAdditions($this->request([
+            'skus' => ['cam-1'], 'linked_skus' => ['LENS', 'MOUNT'], 'link_type' => 'related',
+        ]))->changes();
+        $removed = $planner->planRemovals($this->request(['skus' => ['CAM-1'], 'link_type' => 'related']))->changes();
+
+        self::assertSame(['CAM-1 -related-> MOUNT @3'], $this->describe($added->saves));
+        self::assertSame(['CAM-1 -related-> LENS @1'], $this->describe($added->skipped));
+        self::assertSame(['CAM-1 -related-> LENS @1', 'CAM-1 -related-> STRAP @2'], $this->describe($removed->deletes));
     }
 
     #[Test]
