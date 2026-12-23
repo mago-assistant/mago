@@ -19,13 +19,17 @@ final readonly class LinkPlan
     private function __construct(
         private ?string $refusal,
         private ?LinkChangeSet $changes,
-        public CatalogProducts $products
+        public CatalogProducts $products,
+        public ?int $changeCount
     ) {
     }
 
-    public static function refused(string $reason): self
+    /**
+     * @param int|null $changeCount How many changes the call asked for, when it is refused for asking too many
+     */
+    public static function refused(string $reason, ?int $changeCount = null): self
     {
-        return new self($reason, null, new CatalogProducts([]));
+        return new self($reason, null, new CatalogProducts([]), $changeCount);
     }
 
     public static function of(LinkChangeSet $changes, CatalogProducts $products): self
@@ -34,11 +38,12 @@ final readonly class LinkPlan
         if ($count > self::MAX_CHANGES) {
             return self::refused(
                 'This would change ' . $count . ' product links. The limit is ' . self::MAX_CHANGES
-                . ' per call. Narrow the request to fewer links.'
+                . ' per call. Narrow the request to fewer links.',
+                $count
             );
         }
 
-        return new self(null, $changes, $products);
+        return new self(null, $changes, $products, $count);
     }
 
     public function refusal(): ?string

@@ -72,6 +72,21 @@ final class LoadTest extends TestCase
         self::assertSame([], $this->response['tokens']);
     }
 
+    #[Test]
+    public function aReloadKeepsThePreviewButLeavesItsFingerprintOnTheServer(): void
+    {
+        $json = new Json();
+        $call = ['id' => 'links', 'name' => 'product_links', 'impacts' => ['A removes B.']];
+        $this->loadMessages(new ConversationVault(), [[
+            'role' => 'assistant',
+            'content' => '',
+            'tool_calls' => $json->serialize([$call + ['write_fingerprint' => 'server-only']]),
+            'pending_confirmation' => 1,
+        ]]);
+
+        self::assertSame([$call], $json->unserialize($this->response['messages'][0]['tool_calls']));
+    }
+
     /**
      * Audit 2026-11-02 finding 2: a pending confirmation row stores its impact lines tokenised, so
      * the values behind those tokens must ride along too, or a reloaded card shows mago://order_1

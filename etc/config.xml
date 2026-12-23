@@ -26,6 +26,8 @@
                 <max_response_tokens>4000</max_response_tokens>
                 <allow_reindex>0</allow_reindex>
                 <customer_notification_interval>60</customer_notification_interval>
+                <coupon_codes_per_confirmation>100</coupon_codes_per_confirmation>
+                <product_links_per_confirmation>200</product_links_per_confirmation>
             </tools>
             <privacy>
                 <history_retention_days>90</history_retention_days>

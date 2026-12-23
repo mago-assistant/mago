@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\ProductLinks;
 
+use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkChangeSet;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkPlanner;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkRequest;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkType;
@@ -21,6 +22,22 @@ use PHPUnit\Framework\TestCase;
  */
 final class LinkPlannerTest extends TestCase
 {
+    #[Test]
+    public function aFingerprintBindsTheActualWritesRegardlessOfFetchOrderAndSkippedLinks(): void
+    {
+        $type = LinkType::Related;
+        $a = new ProductLink('A', $type, '01', 1);
+        $b = new ProductLink('A', $type, '1', 2);
+        $changes = new LinkChangeSet($type, [$a, $b]);
+        $approved = $changes->fingerprint('add_links');
+
+        self::assertSame($approved, (new LinkChangeSet($type, [$b, $a], [], [$a->reversed()]))->fingerprint('add_links'));
+        self::assertNotSame($approved, $changes->fingerprint('set_positions'));
+        self::assertNotSame($approved, (new LinkChangeSet($type, [], [$a, $b]))->fingerprint('add_links'));
+        self::assertNotSame($approved, (new LinkChangeSet($type, [$a, $b->withPosition(3)]))->fingerprint('add_links'));
+        self::assertNotSame($approved, (new LinkChangeSet($type, [$a, $b->reversed()->withPosition(2)]))->fingerprint('add_links'));
+    }
+
     #[Test]
     public function itAddsEachLinkedSkuToEveryProductAfterItsLastPosition(): void
     {

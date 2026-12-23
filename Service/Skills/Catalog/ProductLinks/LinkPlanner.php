@@ -8,9 +8,8 @@ namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks;
 
 /**
  * Works out the writes of add_links, remove_links and set_positions from the current links, or the
- * reason the call would be refused. The card, the refusal and the save each plan with the same rules
- * from the links as they are at that moment. When the links change between the card and the
- * confirm, the save follows the current links, and its result names every link it wrote.
+ * reason the call would be refused. Confirmation compares a fresh plan to the one shown and
+ * passes the verified changes directly to the gateway.
  */
 class LinkPlanner
 {

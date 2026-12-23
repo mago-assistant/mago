@@ -1630,7 +1630,7 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
     }
 
     // S07 Irreversible: impact list and a ticked acknowledgement before the button arms.
-    // {title, tool, text, params, impacts: [...], ackLabel, confirmLabel, onConfirm, onCancel, classes: {actions, confirm, cancel}}
+    // {title, tool, text, params, impacts: [...], summary, ackLabel, confirmLabel, onConfirm, onCancel, classes: {actions, confirm, cancel}}
     function skillIrreversible(opts) {
         var L = labels(opts);
         var classes = opts.classes || {};
@@ -1658,6 +1658,7 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
                 opts.impacts && opts.impacts.length ? el('div', 'mago-impacts', opts.impacts.map(function (i) {
                     return el('div', 'mago-impact', [el('span', 'mago-impact-mark', '−'), content(i)]);
                 })) : null,
+                opts.summary || null,
                 ack,
                 el('div', 'mago-actions is-tight' + (classes.actions ? ' ' + classes.actions : ''), [confirm, cancel])
             ])
@@ -1671,7 +1672,8 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
     // An item with needsAck (no undo, or a caution) adds an acknowledgement under the list; while such an
     // item is ticked the button stays disabled until it is ticked too, and onConfirm reports it.
     // {title, icon, text, items: [{id, label, meta, params, checked, disabled, needsAck}], ackLabel, confirmLabel(n),
-    //  onConfirm(selectedIds, selectedItems, event, acknowledged), onLater, classes: {actions, confirm, later}}
+    //  summary, onSelectionChange(selectedItems), onConfirm(selectedIds, selectedItems, event, acknowledged),
+    //  onLater, classes: {actions, confirm, later}}
     function skillBulk(opts) {
         var L = labels(opts);
         var classes = opts.classes || {};
@@ -1706,6 +1708,9 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
             counter.textContent = tpl(L.ofSelected, n, items.length);
             confirm.textContent = typeof opts.confirmLabel === 'function' ? opts.confirmLabel(n) : (opts.confirmLabel || L.confirm) + (n ? ' (' + n + ')' : '');
             confirm.disabled = n === 0 || waitsForAck();
+            if (opts.onSelectionChange) {
+                opts.onSelectionChange(items.filter(function (it, i) { return state[i]; }));
+            }
         }
         var rows = items.map(function (it, i) {
             var box = el('span', 'mago-check-box', icon('check', 11, 3.2));
@@ -1744,6 +1749,7 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
                 opts.text ? el('div', 'mago-ask-text is-lead', content(opts.text)) : null,
                 opts.notice || null,
                 el('div', 'mago-bulk-rows', rows),
+                opts.summary || null,
                 ack,
                 el('div', 'mago-actions is-tight' + (classes.actions ? ' ' + classes.actions : ''), [
                     confirm,

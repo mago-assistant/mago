@@ -2029,6 +2029,39 @@
     }
 }
 
+// Per-confirmation limits on single and batch writes
+.mago-confirm-limits {
+    margin-top: @mago-size__12;
+    padding: 0 @mago-size__12;
+    border: @mago-size__1 solid var(--mago-hairline);
+    border-radius: var(--mago-radius-sm);
+    background: var(--mago-panel);
+}
+
+.mago-confirm-limit {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: @mago-size__8;
+    padding: @mago-size__10 0;
+    font-size: @mago-font-size__13;
+
+    + .mago-confirm-limit {
+        border-top: @mago-size__1 solid var(--mago-hairline);
+    }
+}
+
+.mago-limit-planned {
+    flex-basis: 100%;
+    font-size: @mago-font-size__12-5;
+    color: var(--mago-ink-muted);
+}
+
+.mago-limit-selected {
+    font-weight: 600;
+    color: var(--mago-accent-ink);
+}
+
 // Bulk selection (S08)
 .mago-bulk-rows {
     display: flex;

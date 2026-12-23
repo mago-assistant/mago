@@ -6,19 +6,10 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks;
 
-use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
-use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
-class AddLinksAction implements CautionedActionInterface, ValidatingActionInterface
+class AddLinksAction extends LinkWriteAction
 {
-    public function __construct(
-        private readonly LinkPlanner $planner,
-        private readonly ProductLinkGatewayInterface $gateway,
-        private readonly ChangeLines $changeLines
-    ) {
-    }
-
     public function getName(): string
     {
         return 'add_links';
@@ -69,34 +60,18 @@ class AddLinksAction implements CautionedActionInterface, ValidatingActionInterf
         return 'Say how many links were added to how many products, and name the ones that were already linked.';
     }
 
-    public function findRefusal(array $params): ?array
+    protected function plan(LinkRequest $request): LinkPlan
     {
-        $refusal = $this->planner->planAdditions(LinkRequest::fromParams($params))->refusal();
-
-        return $refusal === null ? null : ['error' => $refusal];
+        return $this->planner->planAdditions($request);
     }
 
-    public function getCautions(array $params, int $adminUserId): array
+    protected function lines(LinkPlan $plan): array
     {
-        $plan = $this->planner->planAdditions(LinkRequest::fromParams($params));
-
-        return $plan->refusal() === null ? $this->changeLines->forAdditions($plan) : [];
+        return $this->changeLines->forAdditions($plan);
     }
 
-    public function execute(array $params, int $adminUserId): array
+    protected function success(LinkChangeSet $changes): array
     {
-        $plan = $this->planner->planAdditions(LinkRequest::fromParams($params));
-        if ($plan->refusal() !== null) {
-            return ['error' => $plan->refusal()];
-        }
-
-        $changes = $plan->changes();
-        try {
-            $this->gateway->apply($changes);
-        } catch (LinkWriteFailedException $exception) {
-            return ['error' => $exception->getMessage()];
-        }
-
         return [
             'success' => true,
             'message' => 'Added ' . count($changes->saves) . ' ' . $changes->type->label() . ' links to '
