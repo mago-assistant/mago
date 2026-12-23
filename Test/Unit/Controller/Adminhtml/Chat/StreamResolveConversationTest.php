@@ -25,8 +25,10 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use MagoAssistant\Mago\Service\Http\EventStreamHeaders;
+use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeChatService;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
@@ -114,8 +116,9 @@ final class StreamResolveConversationTest extends TestCase
             new CompositePolicy($policies),
             new ProposalSuperseder($this->repository, new Json()),
             new PromptRequestContext(),
+            new ImageAttachmentValidator(new Json()),
             new ShownFormHistory(),
-            new HistoryFormatter()
+            new HistoryFormatter(new ImageAttachmentValidator(new Json()), new FakeConfigRepository())
         );
 
         return (new \ReflectionMethod($stream, 'resolveConversation'))->invoke($stream, $conversationId, self::ADMIN_USER_ID);

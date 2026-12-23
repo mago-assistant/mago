@@ -36,7 +36,10 @@ class RequireAdminUserToken
      */
     public function afterValidate(RequestValidator $subject, mixed $result): mixed
     {
-        $route = $this->router->match($this->request);
+        // The router stores the matched route's parameters on the request it is given. This plugin
+        // also runs for the async bulk validator, which matches with its own router, so matching the
+        // shared request here would add parameters of a different route to the bulk request.
+        $route = $this->router->match(clone $this->request);
         if (!in_array($route->getServiceClass(), $this->serviceClasses, true)) {
             return $result;
         }

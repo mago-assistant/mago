@@ -33,6 +33,20 @@ class PrivacyServiceTest extends TestCase
     }
 
     #[Test]
+    public function aShortIdCannotBreakUpAPhoneNumberOrAnEmailBeforeMasking(): void
+    {
+        $vault = new ConversationVault();
+        $service = $this->service($vault);
+        $id = $vault->tokenise('1', 'customer');
+        $tokens = [];
+        $service->rehydrateArguments(['id' => $id], $tokens);
+
+        $result = $service->filterToolResult([], ['error' => 'ID 1: 0612345678, user1@example.test'], $tokens);
+
+        self::assertSame(['error' => 'ID mago://customer_1: mago://phone_1, mago://email_1'], $result);
+    }
+
+    #[Test]
     public function theSameTypedValueKeepsItsTokenAcrossMessages(): void
     {
         $service = $this->service(new ConversationVault());

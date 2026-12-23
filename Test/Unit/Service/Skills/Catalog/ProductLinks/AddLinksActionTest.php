@@ -80,6 +80,32 @@ final class AddLinksActionTest extends TestCase
     }
 
     #[Test]
+    public function theLimitCountsBothDirectionsButSkipsExistingLinks(): void
+    {
+        $products = range('A', 'K');
+        $linked = range('L', 'U');
+        $gateway = (new FakeProductLinkGateway())->withProducts(...$products, ...$linked);
+        $action = $this->action($gateway);
+        $params = ['skus' => $products, 'linked_skus' => $linked, 'two_way' => true] + self::PARAMS;
+
+        $refusal = $action->findRefusal($params);
+        self::assertSame(['error' => 'This would change 220 product links. The limit is 200 per call. '
+            . 'Narrow the request to fewer links.'], $refusal);
+        self::assertSame($refusal, $action->execute($params, 1));
+        self::assertSame([], $gateway->appliedChanges());
+
+        foreach ($linked as $position => $sku) {
+            $gateway->withLink('A', LinkType::Crosssell, $sku, $position + 1)
+                ->withLink($sku, LinkType::Crosssell, 'A', 1);
+        }
+
+        self::assertNull($action->findRefusal($params));
+        $result = $action->execute($params, 1);
+        self::assertSame(200, $result['added_count']);
+        self::assertSame(20, $result['already_linked_count']);
+    }
+
+    #[Test]
     public function aFailedWriteIsReportedAsAnError(): void
     {
         $result = $this->action($this->catalog()->givenWritesFail())->execute(self::PARAMS, 1);

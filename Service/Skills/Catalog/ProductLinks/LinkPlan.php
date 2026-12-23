@@ -14,6 +14,8 @@ use LogicException;
  */
 final readonly class LinkPlan
 {
+    public const MAX_CHANGES = 200;
+
     private function __construct(
         private ?string $refusal,
         private ?LinkChangeSet $changes,
@@ -28,6 +30,14 @@ final readonly class LinkPlan
 
     public static function of(LinkChangeSet $changes, CatalogProducts $products): self
     {
+        $count = $changes->changeCount();
+        if ($count > self::MAX_CHANGES) {
+            return self::refused(
+                'This would change ' . $count . ' product links. The limit is ' . self::MAX_CHANGES
+                . ' per call. Narrow the request to fewer links.'
+            );
+        }
+
         return new self(null, $changes, $products);
     }
 

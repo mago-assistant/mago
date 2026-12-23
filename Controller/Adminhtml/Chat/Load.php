@@ -15,6 +15,7 @@ use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Flag\FlagRepository;
+use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 
 class Load extends Action implements HttpPostActionInterface
@@ -28,7 +29,8 @@ class Load extends Action implements HttpPostActionInterface
         private readonly PrivacyService $privacyService,
         private readonly FlagRepository $flagRepository,
         private readonly ErrorReporter $errorReporter,
-        private readonly Json $json
+        private readonly Json $json,
+        private readonly ImageAttachmentValidator $imageAttachmentValidator
     ) {
         parent::__construct($context);
     }
@@ -63,6 +65,9 @@ class Load extends Action implements HttpPostActionInterface
             $ratings = $this->flagRepository->ratingsAmong(array_column($messages, 'entity_id'));
             foreach ($messages as $index => $message) {
                 $messages[$index]['rating'] = $ratings[(int)($message['entity_id'] ?? 0)] ?? null;
+                $messages[$index]['attachments'] = $this->imageAttachmentValidator->decodeStored(
+                    $message['attachments'] ?? null
+                );
             }
 
             return $result->setData([
@@ -84,8 +89,35 @@ class Load extends Action implements HttpPostActionInterface
     {
         return $this->privacyService->tokenValues(implode("\n", array_merge(
             array_filter(array_column($messages, 'content'), 'is_string'),
-            $this->impactLinesOf($messages)
+            $this->impactLinesOf($messages),
+            $this->previewedCallTextsOf($messages)
         )));
+    }
+
+    /**
+     * The calls a tool previewed for its confirmation card are stored with their tokens, like the
+     * impact lines, so their values ride along too: the rebuilt card shows what is sent.
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return array<int, string>
+     */
+    private function previewedCallTextsOf(array $messages): array
+    {
+        $texts = [];
+        foreach ($messages as $message) {
+            foreach ($this->toolCallsOf($message) as $toolCall) {
+                $calls = $toolCall['calls'] ?? null;
+                if (is_array($calls)) {
+                    array_walk_recursive($calls, static function (mixed $value) use (&$texts): void {
+                        if (is_string($value)) {
+                            $texts[] = $value;
+                        }
+                    });
+                }
+            }
+        }
+
+        return $texts;
     }
 
     /**

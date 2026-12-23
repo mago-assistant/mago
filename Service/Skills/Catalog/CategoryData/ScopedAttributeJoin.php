@@ -50,6 +50,35 @@ class ScopedAttributeJoin
     }
 
     /**
+     * Read the default once and only the store values that differ, including case-only translations.
+     *
+     * @param list<int> $storeIds
+     */
+    public function joinStoreValues(
+        Select $select,
+        string $entityType,
+        string $code,
+        string $entityAlias,
+        string $linkField,
+        array $storeIds
+    ): void {
+        $attribute = $this->eavConfig->getAttribute($entityType, $code);
+        $attributeId = (int)$attribute->getAttributeId();
+        $table = $attribute->getBackendTable();
+        $stores = $this->resource->getConnection()->quoteInto('v.store_id IN (?)', [0, ...$storeIds]);
+        $select->joinLeft(
+            ['d' => $table],
+            "d.$linkField = $entityAlias.$linkField AND d.attribute_id = $attributeId AND d.store_id = 0",
+            []
+        )->joinLeft(
+            ['v' => $table],
+            "v.$linkField = $entityAlias.$linkField AND v.attribute_id = $attributeId AND $stores"
+                . ' AND (v.store_id = 0 OR d.value IS NULL OR CAST(v.value AS BINARY) <> d.value)',
+            ['store_id', 'value']
+        );
+    }
+
+    /**
      * @return string SQL expression for the value, NULL when the attribute does not exist
      */
     public function join(

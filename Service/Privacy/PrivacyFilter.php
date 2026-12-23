@@ -23,7 +23,7 @@ class PrivacyFilter
      * instead of dropped, so the panel can hand the admin a link that opens, and a wildcard-public
      * tool cannot make it public by accident.
      */
-    private const NEVER_PUBLIC = ['admin_url' => 'url'];
+    public const NEVER_PUBLIC = ['admin_url' => 'url'];
 
     /**
      * Kept whatever the classification so a tool's failure or ACL denial can still be explained,
@@ -43,11 +43,12 @@ class PrivacyFilter
     /**
      * @param array<string,array{0:string,1?:string}> $classes
      * @param array<string,mixed> $result
+     * @param array<array-key,string> $argumentTokens Rehydrated value => token for this call
      * @return array<string,mixed>
      */
-    public function filter(array $classes, array $result): array
+    public function filter(array $classes, array $result, array $argumentTokens = []): array
     {
-        return $this->apply($result, $classes, null);
+        return $this->apply($result, $classes, null, $argumentTokens);
     }
 
     /**
@@ -114,9 +115,10 @@ class PrivacyFilter
      * @param array<array-key,mixed> $node
      * @param array<string,array{0:string,1?:string}> $classes
      * @param array{0:string,1?:string}|null $inherited Rule for numeric keys, from the enclosing key
+     * @param array<array-key,string> $argumentTokens
      * @return array<array-key,mixed>
      */
-    private function apply(array $node, array $classes, ?array $inherited): array
+    private function apply(array $node, array $classes, ?array $inherited, array $argumentTokens): array
     {
         $out = [];
         foreach ($node as $key => $value) {
@@ -131,12 +133,12 @@ class PrivacyFilter
             }
 
             if (is_array($value)) {
-                $out[$key] = $this->apply($value, $classes, $keyStr !== null ? $rule : $inherited);
+                $out[$key] = $this->apply($value, $classes, $keyStr !== null ? $rule : $inherited, $argumentTokens);
                 continue;
             }
 
             if ($keyStr !== null && in_array($keyStr, self::ALWAYS_ALLOW, true)) {
-                $out[$key] = $this->keep($value);
+                $out[$key] = $this->keep($value, $argumentTokens);
                 continue;
             }
 
@@ -167,8 +169,10 @@ class PrivacyFilter
      * the tool echoes back (a lookup miss repeating the search email in its message, or
      * search_orders echoing the query) would otherwise cross to the LLM raw. The vault returns the
      * same token, so the model's continuity is unaffected; a non-string is left as is.
+     *
+     * @param array<array-key,string> $argumentTokens
      */
-    private function keep(mixed $value): mixed
+    private function keep(mixed $value, array $argumentTokens = []): mixed
     {
         if (!is_string($value)) {
             return $value;
@@ -186,7 +190,10 @@ class PrivacyFilter
         // A value the vault already tokenised (an order number, an id) has no signature the
         // heuristic can match when a tool echoes it back in free text; the vault itself does.
         $value = $this->vault->concealKnownValues($value);
+        $value = $this->heuristic->tokeniseFreeText($value, $this->vault);
 
-        return $this->heuristic->tokeniseFreeText($value, $this->vault);
+        // Mask short arguments last. A single digit could otherwise break up a phone number
+        // or email address before the heuristic recognises it.
+        return $argumentTokens === [] ? $value : $this->vault->concealArguments($value, $argumentTokens);
     }
 }

@@ -46,6 +46,26 @@ final class SetPositionsActionTest extends TestCase
         );
     }
 
+    #[Test]
+    public function theLimitCountsEveryLinkThatMovesEvenWhenOnlyOneSkuIsListed(): void
+    {
+        $gateway = $this->catalog();
+        foreach (range(4, 201) as $position) {
+            $gateway->withProduct('LENS-' . $position)
+                ->withLink('CAM-1', LinkType::Upsell, 'LENS-' . $position, $position);
+        }
+        $action = $this->action($gateway);
+        $params = ['linked_skus' => ['LENS-201']] + self::PARAMS;
+
+        $refusal = $action->findRefusal($params);
+        self::assertNotNull($refusal);
+        self::assertStringContainsString('201 product links', $refusal['error']);
+        self::assertSame($refusal, $action->execute($params, 1));
+        self::assertSame([], $gateway->appliedChanges());
+
+        self::assertCount(3, $action->execute(self::PARAMS, 1)['moved']);
+    }
+
     private function catalog(): FakeProductLinkGateway
     {
         return (new FakeProductLinkGateway())

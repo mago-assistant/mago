@@ -130,7 +130,8 @@ a plain Allow button. The card's lines carry real values; the copy persisted in 
 `tool_calls` has any vaulted value concealed back to its token, like the input (privacy-mode
 decision 1). Built-in irreversible actions: `order_manager` `cancel`,
 `create_invoice`, `create_shipment`, `create_creditmemo` and `resend_confirmation`,
-`url_rewrite_manager` `delete`. An invoice or shipment cannot be deleted once created; when
+`url_rewrite_manager` `delete`, `layered_navigation` `delete_options` and `merge_options` (the card
+previews which products change, by SKU). An invoice or shipment cannot be deleted once created; when
 `notify_customer` is true the card also names the e-mail.
 
 A write that can be reverted but changes something the admin should weigh first implements
@@ -166,7 +167,9 @@ page, a block wherever its identifier is used, new content on an enabled page or
 and enabling or disabling one. Content holding scripts, frames, forms or event handlers gets an
 extra line, also on a disabled page. Editing a disabled page that stays disabled gets the plain
 card (#196). `product_links` `add_links`, `remove_links` and `set_positions` list every link they
-add, remove or move, per product.
+add, remove or move, per product. Each call can change up to 200 links (#391). The limit counts
+reverse links and every link that changes position. Skipped links do not count. Mago checks the
+limit when planning the confirmation and again before writing.
 `config_writer` uses it for storefront scripts, admin security, URLs, mail routing, developer,
 environment and sensitive settings, with the current and the new value (#245). The ACL still
 decides whether the admin may make the change at all.
@@ -256,6 +259,20 @@ tool from another module implements this interface instead. The display name rea
 through the skills list (`MAGO_CONFIG.skills[].title`). To add an answer widget alongside a tool,
 see [widgets.md](widgets.md).
 
+#### `CallPreviewToolInterface`
+
+A write is confirmed on a card that lists what the model sent. A tool that turns that input into
+calls of its own (it adds fixed values, defaults, or wraps the fields) says so by implementing
+`MagoAssistant\Mago\Api\Tool\CallPreviewToolInterface`:
+
+- `getCallPreview(array $input): array` returns the calls the input leads to, in order, without
+  making any: per call `method` and `path`, and where they apply `body`, `store` and `when`.
+
+`ChatService` puts them on the confirm event as `calls`, built from the input with its real values,
+and on the stored tool call, built from the input with its privacy tokens. The panel lists them
+below the input; they never reach the model. On confirmation the preview is made again and has to
+equal the stored one, or the write is refused. Tools from a manifest implement it.
+
 #### `AdminDescribedToolInterface`
 
 The Skills & Permissions page describes each tool to the administrator. `getDescription()` is
@@ -339,7 +356,7 @@ Most tools read and write through `MagoAssistant\Mago\Api\InternalApiClientInter
 2. **Route:** `RouteResolver` matches the path against `webapi.xml` on a request object of its own, so the query, post data and headers of the request running the chat never leak into the call. An exact path wins over a path with parameters (`cmsBlock/search` over `cmsBlock/:blockId`), as in REST.
 3. **ACL:** `AdminAuthorizationFactory` builds the ACL of the admin the tool acts for, whichever area runs the chat (admin panel, the `/V1/mago/chat` REST endpoint, or the command line), and `RouteAuthorizer` requires every resource the route declares. A disabled or unknown admin user is refused. The admin user and their role are looked up once per admin and request; a refused admin is looked up again on the next call.
 4. **Input, call, output:** Magento's `ServiceInputProcessor` builds the service arguments, the ObjectManager resolves the route's service class, and the output goes through a `ServiceOutputProcessor` that applies the same field-level ACL as `webapi_rest` (a product's `stock_item` is left out for a role without `Magento_CatalogInventory::cataloginventory`). The result is JSON round-tripped so it has exactly the shape a REST response decodes to; a scalar answer sits under `result`.
-5. **Errors:** every failure comes back as `['error' => message]`, as before: Magento's untranslated message with its placeholders filled in, `Resource not found` for a 404, and `You do not have permission to access this data.` followed by what is missing when the admin's role does not allow the route (for example `The admin user is not allowed to use Magento_Sales::actions_cancel.`), so the model can tell the admin which permission to ask for. Exceptions and PHP errors never escape the client. A `TypeError` from input that does not fit the service reads as its PHP message without the `called in <file> on line <n>` part.
+5. **Errors** come back as `['error' => message]`. The client provides fixed messages for missing resources, permission checks and a few known failures such as an already attached product. Other failures, including validation exceptions and PHP errors, return a generic message with a reference to the masked entry in `var/log/mago-error.log`. A tool can include that reference in its own explanation. Keep route text and submitted values out of the explanation.
 6. **Transactions:** `TransactionBoundary` notes the connection's transaction level before the call and rolls back to it when the call fails. Magento's resource models and EntityManager only roll back on an `\Exception`, so a PHP `\Error` from an observer or plugin during a save would otherwise leave a transaction open, and every later commit in the chat request (other tool writes, the conversation itself) would be nested inside it and lost.
 
 `postAsync()` queues the call on `async.operations.all` through `AsyncScheduler`, as `POST /rest/async/V1/...` would: same ACL check, the bulk is recorded under the admin user, and the topic name comes from `Magento_WebapiAsync`. The route must stay declared in `webapi.xml`, because that is where the topic is generated from. `Magento_WebapiAsync` and `Magento_AsynchronousOperations` are optional (composer `suggest`): `WebapiAsyncQueue` resolves their classes only when a call is queued, and `InternalApiClient` gets the scheduler as a proxy, so a store that removed them keeps every other tool working and `postAsync()` answers with an error that names the missing modules. Like REST async, `AsyncScheduler` runs no guards or follow-ups: the consumer runs the service later, outside this request. Only the reindex uses it today; a future async write must add its own checks.
@@ -492,7 +509,9 @@ The module ships with these tools, grouped by skill area:
 
 | Tool | Class | Read-only | Description |
 |------|-------|-----------|-------------|
-| `category_data` | `Service\Skills\Catalog\CategoryData` | Yes | `empty_categories`: enabled categories that show no products, per active store view or one store view (`store`). A product counts when it is enabled and visible in the catalog in that store view, assigned to its website and, when the store hides out-of-stock products, salable in the website's stock (legacy stock status, or the MSI stock index of the website's stock); an anchor category also counts the products of its enabled subcategories, as Magento's category product indexer does. Each row gives the reason (`no_products_assigned`, `no_live_products`, `out_of_stock_only`, `static_block_only`) and the store views it is empty in. `uncategorized_products`: products no enabled category below the store's root leads to, with the reason `no_category`, `root_only` (only the root, or categories of another root) or `disabled_categories_only`; by default only live products (enabled, in the website, visible in the catalog), `only_live: false` checks every product, and the answer flags `is_partial` when the list is cut. Gated by the Categories screen resource (`Magento_Catalog::categories`); `uncategorized_products` also needs `Magento_Catalog::products`. |
+| `category_data` | `Service\Skills\Catalog\CategoryData` | Yes | `empty_categories`: enabled categories that show no products, per active store view or one store view (`store`). A product counts when it is enabled and visible in the catalog in that store view, assigned to its website and, when the store hides out-of-stock products, salable in the website's stock (legacy stock status, or the MSI stock index of the website's stock); an anchor category also counts the products of its enabled subcategories, as Magento's category product indexer does. Each row gives the reason (`no_products_assigned`, `no_live_products`, `out_of_stock_only`, `static_block_only`) and the store views it is empty in. `uncategorized_products`: products no enabled category below the store's root leads to, with the reason `no_category`, `root_only` (only the root, or categories of another root) or `disabled_categories_only`; by default only live products (enabled, in the website, visible in the catalog), `only_live: false` checks every product, and the answer flags `is_partial` when the list is cut. `search_categories`: categories whose name contains any of the given words (`names`, case-insensitive), in the names each store view shows, with the path, enabled and anchor state, products assigned to the category itself (any status) and the products the storefront lists there from the store view's category product index (enabled, visible in the catalog, in the website, an anchor including its subcategories, and in stock when the store hides out-of-stock products); a category matching in several store views is listed once per set of store views where its enabled state and that count are the same. Gated by the Categories screen resource (`Magento_Catalog::categories`); `uncategorized_products` also needs `Magento_Catalog::products`. |
+| `layered_navigation` | `Service\Skills\Catalog\LayeredNavigation` | Mixed | Filters on category and search pages. `list_filters`: attributes shown as filters, in filter order, with filterable level (`with_results`/`no_results`), search, position and attribute sets. `audit_filters`: one category (id or exact name) in one store view: per filter the fill rate, options used and options without products there, flagged `unused`, `low_fill` (under 20%) or `single_option`, plus merchant attributes that would make good filters (50%+ filled, 2 to 30 options). Counts enabled products visible in the catalog from the category product index; a configurable counts when it or a variant has the value; store view values win over the default; a name several categories share returns `category_choices` with each path to ask about, not an error. `update_filter`: filterable on category or search pages and position; only values that differ from the current settings are saved, and the caution card names each change (a model sends every field, so a move can carry a filterable `no` along). `rename_filter`: the default label, its own action so a model filling in every field cannot rename a filter while moving it. Both save through the attribute resource model, options untouched. `cleanup_options`: options without products and duplicate groups (case, accents, spaces and separators ignored) with product counts. `delete_options` (irreversible): unused options only. `merge_options` (irreversible, also needs `Magento_Catalog::products`): rewrites the product values of the merged options to the kept one in every store view in one transaction, deletes the merged options, invalidates `catalog_product_attribute` and `catalogsearch_fulltext` and cleans the products' cache (a failure there is logged and named in the answer, as the products have already moved; only a failed rewrite is rolled back); refused for attributes configurables use for their variants. Gated by `Magento_Catalog::attributes_attributes`. |
+| `product_management` | `Service\Skills\Catalog\ProductManagement` | Mixed | `duplicate_product` (#418) takes a `source_sku` and one to ten objects in `copies`. Each can set `sku`, `name`, `url_key`, `price`, `status` and `attributes` keyed by code. A plain copy uses `[{}]`. Copies default to disabled. The action checks the full request before confirmation and again before saving. Magento copies the products in one transaction. Each result includes an edit link. Requires `Magento_Catalog::products`. |
 | `product_links` | `Service\Skills\Catalog\ProductLinks` | No | Related, up-sell and cross-sell links (#326). `get_links`: the links of one product (`sku`) per type in position order, with totals and `is_partial`. `add_links`: links every `linked_skus` to every `skus` product, `two_way` also back (not for up-sells); a link that exists is skipped and keeps its position, a new one goes after the last. `remove_links`: the links to `linked_skus`, or every link of `link_type` when omitted; `two_way` also removes the links pointing back. `set_positions`: the listed links of one product first, in the order given, the others after in their current order. At most 50 products and 20 linked SKUs per call. Every write asks with the caution card, listing each link per product; the card, the refusal and the save each plan with the same rules (`LinkPlanner`) from the links at that moment, so a link changed between the card and the confirm is planned again, and the result names every link written. Writes go one link at a time through `ProductLinkRepositoryInterface` in one transaction, without saving the product, then clear the product pages from the full page cache. Grouped children (`associated`) are refused. Gated by `Magento_Catalog::products`. |
 
 ### Inventory
@@ -501,8 +520,8 @@ The module ships with these tools, grouped by skill area:
 
 | Tool | Class | Read-only | Description |
 |------|-------|-----------|-------------|
-| `stock_level` | `Service\Skills\Inventory\StockLevel` | Yes | Stock of one SKU from the catalog stock item: quantity, in-stock status, manage stock, backorders. Stores without MSI only. |
-| `stock_level_msi` | `Service\Skills\Inventory\StockLevelMsi` | Yes | Quantity and status per inventory source, salable quantity per stock. Stores with MSI only; MSI services are resolved at run time so disabling or removing the Inventory modules does not break the registry. |
+| `stock_level` | `Service\Skills\Inventory\StockLevel` | Yes | Stock of up to 50 SKUs from the catalog stock item: quantity, in-stock status, manage stock, backorders. One row per SKU; an unknown SKU gets an `error` in its row. Products and stock items are each read in one query. Stores without MSI only. |
+| `stock_level_msi` | `Service\Skills\Inventory\StockLevelMsi` | Yes | Quantity and status per inventory source, salable quantity per stock, for up to 50 SKUs with one row per SKU. Products, source items, sources and stocks are each read once per call; the salable quantity is per SKU and stock. Stores with MSI only; MSI services are resolved at run time so disabling or removing the Inventory modules does not break the registry. |
 | `dead_stock` | `Service\Skills\Inventory\DeadStock` | Yes | Obsolete inventory (in stock, no net sales in N months) and slow-moving inventory (stock lasts at least N days at the current sales rate). Returns totals and the products with the highest stock value; the full list downloads as CSV or Excel from the row under the answer (`mago/chat/export`). Requires `Magento_Reports::report_products`. |
 
 ### Store Configuration
@@ -660,9 +679,11 @@ Magento_Backend::admin
 
 A tool declaring `Acl::MAGO_PER_USER` runs only for an admin with an explicit row for it under Stores > Mago Assistant > Skills & Permissions, whatever the role holds. Without one it stays in the model's tool list, with its read actions only when it has any (a write-only tool keeps its actions), so the model relays the refusal instead of answering with another tool; it is left out of the slash legend and the command menu. An explicit Disabled row hides it from the model as well. Declare `MAGO_PER_USER` for the whole tool, not for single actions: the legend, the menu and the advertised actions read the tool-level answer.
 
+A tool implementing `OptInToolInterface` is off until granted in the same way, with two differences. It keeps its Magento resource: the row comes on top of the ACL instead of replacing it. And without a row it is left out of the model's tool list altogether, so nothing about it reaches the AI provider. It is for a tool Mago did not write, which a manifest tool always is (see [manifest-tools.md](manifest-tools.md), section 4); the tool's page on the Skills screen names the module it comes from, and the first grant is stored only with that notice confirmed.
+
 ### Per-User Skill Permissions
 
-On top of role ACL, the **Skills** admin screen (Stores > Mago Assistant > Skills & Permissions) stores a per-admin-user permission per skill in the `mago_skill_permission` table: `disabled`, `read`, or `write`. `PermissionChecker` resolves these; when a user has no row for a skill, the role ACL above is the fallback. Unknown values in a row are treated as `disabled` (fail closed).
+On top of role ACL, the **Skills** admin screen (Stores > Mago Assistant > Skills & Permissions) stores a per-admin-user permission per skill in the `mago_skill_permission` table: `disabled`, `read`, or `write`. `PermissionChecker` resolves these; when a user has no row for a skill, the role ACL above is the fallback, except for a per-user tool and a tool that is off until granted: those need a row of their own. Unknown values in a row are treated as `disabled` (fail closed).
 
 Enforcement happens at three points, all keyed on the acting admin user id, which the chat controllers pass through `ChatService` into `ToolRegistry`:
 
@@ -686,7 +707,18 @@ Unlike the admin panel, the REST endpoints return message content with the priva
 
 Third-party modules (hosting providers, PSPs, marketplace integrations) can register their own tools.
 
-The quickest route is `bin/magento mago:tool:create` to scaffold the module and `bin/magento mago:tool:verify` to check
+A module that already has a REST API needs no PHP for that: it declares its tools in `etc/mago_tools.xml`, and Mago
+builds a `ManifestTool` per declaration that calls the module's `webapi.xml` routes through the internal API client.
+The parts a review of what the model can reach has to read are classes of their own in `Service/Manifest`:
+`LoadGuard` (what no manifest may declare), `ParamResolver` (what the model sent, held against the declared type,
+enum and items), `RouteGuard` (a value may not move a call to another route), `StepRequest` (the body and store view of a call) and `CallPreview` (the calls
+shown on the confirmation card, built from the same `ParamResolver` and `StepRequest` as the calls themselves).
+The module keeps no dependency on Mago, so it installs on stores without it; see [manifest-tools.md](manifest-tools.md).
+A manifest tool implements `OptInToolInterface`: it is off until an admin is given it under Skills & Permissions (see Permissions below).
+`ToolRegistry` takes these from `ToolProviderInterface` implementations after the tools `di.xml` lists, and a provided
+tool whose name a listed tool already has is left out.
+
+For a tool that needs PHP, the quickest route is `bin/magento mago:tool:create` to scaffold the module and `bin/magento mago:tool:verify` to check
 it; [building-a-tool.md](building-a-tool.md) is the step-by-step guide. The steps below show what the scaffold contains.
 
 ### Step 1: Implement `ToolInterface`

@@ -28,6 +28,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeChatClient;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeGuidedSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeOptInTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUsageLogger;
@@ -87,6 +88,34 @@ final class ChatServiceToolConfirmationTest extends TestCase
         self::assertTrue($result['pending_confirmation']);
         self::assertSame($events[0][1]['tools'][0]['description'], $result['tool_calls'][0]['description']);
         self::assertSame($call['input'], $result['tool_calls'][0]['input']);
+    }
+
+    /**
+     * A write another module declared says so on its card, and on the stored call the card is
+     * rebuilt from after a reload. A write of Mago's own carries no such line.
+     */
+    #[Test]
+    public function aWriteFromAnotherModuleNamesThatModuleOnTheCard(): void
+    {
+        $this->permissions->withExplicitGrant('rma', 'read')->withExplicitGrant('rma', 'write');
+        $service = $this->buildChatService([new FakeOptInTool('rma', ['search', 'approve'], ['search'])]);
+        $shown = null;
+
+        $result = $service->prepareToolConfirmation(
+            [
+                ['id' => 'a', 'name' => 'rma', 'input' => ['action' => 'approve']],
+                ['id' => 'b', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'x']],
+            ],
+            static function (string $type, array $data) use (&$shown): void {
+                $shown = $data['tools'];
+            },
+            self::ADMIN_ID
+        );
+
+        self::assertSame('Vendor_Returns', $shown[0]['origin']);
+        self::assertArrayNotHasKey('origin', $shown[1]);
+        self::assertSame('Vendor_Returns', $result['tool_calls'][0]['origin']);
+        self::assertArrayNotHasKey('origin', $result['tool_calls'][1]);
     }
 
     #[Test]

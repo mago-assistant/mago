@@ -80,6 +80,23 @@ class ConversationVaultTest extends TestCase
     }
 
     #[Test]
+    public function itRestoresTheExactLegacyTokenEvenWhenAShortValueOccursInAnotherToken(): void
+    {
+        $storage = $this->inMemoryStorage();
+        $storage->rows[7] = [['token' => 'mago://tax_id_3', 'value' => '3', 'type' => 'tax_id']];
+        $vault = new ConversationVault($storage);
+        $vault->beginConversation(7);
+        $name = $vault->tokenise('Sample 3', 'name');
+        $tokens = [];
+
+        self::assertSame('ID 3', $vault->rehydrate('ID mago://tax_id_3', $tokens));
+        self::assertSame(
+            'No match for ' . $name . ' with ID mago://tax_id_3',
+            $vault->concealArguments($vault->concealKnownValues('No match for Sample 3 with ID 3'), $tokens)
+        );
+    }
+
+    #[Test]
     public function anUnknownTokenIsNotReadAsTheKnownTokenItStartsWith(): void
     {
         $vault = new ConversationVault();
@@ -167,10 +184,12 @@ class ConversationVaultTest extends TestCase
 
         $vault->beginConversation(1);
         $first = $vault->tokenise('one@example.com', 'email');
+        self::assertSame($first, $vault->concealKnownValues('one@example.com'));
 
         $vault->beginConversation(2);
 
         self::assertFalse($vault->has($first), 'a token from another conversation must not resolve');
+        self::assertSame('one@example.com', $vault->concealKnownValues('one@example.com'));
         self::assertSame('I mailed ' . $first, $vault->rehydrate('I mailed ' . $first));
     }
 

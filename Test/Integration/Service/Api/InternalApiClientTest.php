@@ -116,6 +116,19 @@ final class InternalApiClientTest extends TestCase
     }
 
     #[Test]
+    public function itReturnsAReferenceForAMissingRequiredRouteArgument(): void
+    {
+        // The required page argument is missing, so input conversion stops before the save.
+        $result = $this->client->post('cmsPage', [], $this->adminUserId);
+
+        self::assertSame(['error'], array_keys($result));
+        self::assertMatchesRegularExpression(
+            '/^The store could not complete the request\. Reference: [0-9a-f]{8}$/',
+            $result['error']
+        );
+    }
+
+    #[Test]
     public function itRefusesAnAdminUserThatDoesNotExist(): void
     {
         self::assertSame(

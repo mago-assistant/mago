@@ -17,8 +17,12 @@ use Magento\Framework\View\Element\UiComponent\DataProvider\DataProvider;
 use Magento\Framework\Api\Search\ReportingInterface;
 use Magento\Framework\Api\Search\SearchCriteriaBuilder;
 use Magento\Framework\Api\FilterBuilder;
+use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
+use MagoAssistant\Mago\Api\Tool\ToolInterface;
+use MagoAssistant\Mago\Service\Skills\PermissionChecker;
 use MagoAssistant\Mago\Service\Tool\AdminDescription;
 use MagoAssistant\Mago\Service\Tool\ToolCategory;
+use MagoAssistant\Mago\Service\Tool\ToolModule;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 
 class SkillsDataProvider extends DataProvider
@@ -47,6 +51,8 @@ class SkillsDataProvider extends DataProvider
         private readonly AdminDescription $adminDescription,
         private readonly ToolCategory $toolCategory,
         private readonly ArrayGridQuery $gridQuery,
+        private readonly PermissionChecker $permissionChecker,
+        private readonly ToolModule $toolModule,
         array $meta = [],
         array $data = []
     ) {
@@ -83,10 +89,25 @@ class SkillsDataProvider extends DataProvider
                 'description' => $this->adminDescription->of($tool),
                 'category' => $this->toolCategory->of($tool),
                 'type' => $tool->isReadOnly() ? 'read' : 'write',
-                'assigned_users' => $assignedUsers[$name] ?? '',
+                'origin' => $this->toolModule->of($tool),
+                'assigned_users' => $this->usersOf($tool, $assignedUsers[$name] ?? ''),
             ];
         }
         return $this->skillsData;
+    }
+
+    /**
+     * An empty Users cell means "everyone the role allows" for a skill of Mago's own. For a skill
+     * another module declares it means nobody, so that one says it is off, until an active admin
+     * has been given it.
+     */
+    private function usersOf(ToolInterface $tool, string $assigned): string
+    {
+        if (!$tool instanceof OptInToolInterface || $this->permissionChecker->isGrantedToAnyone($tool->getName())) {
+            return $assigned;
+        }
+
+        return $assigned === '' ? (string)__('Off') : (string)__('Off') . ' · ' . $assigned;
     }
 
     private function getAssignedUsers(): array

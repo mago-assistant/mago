@@ -7,7 +7,9 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills;
 
 use Magento\Framework\AuthorizationInterface;
+use MagoAssistant\Mago\Api\Skill\AdminAwareValidatingActionInterface;
 use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
+use MagoAssistant\Mago\Api\Tool\AdminAwareValidatingToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
@@ -29,6 +31,7 @@ abstract class AbstractSkill implements
     IrreversibleToolInterface,
     HighImpactToolInterface,
     ValidatingToolInterface,
+    AdminAwareValidatingToolInterface,
     HistoryAwareToolInterface,
     ActionAclAwareToolInterface,
     ExportableToolInterface
@@ -237,9 +240,20 @@ abstract class AbstractSkill implements
         return $action instanceof ValidatingActionInterface ? $action->findRefusal($input) : null;
     }
 
-    public function withHistory(array $input, array $history, int $turnStart): array
+    public function findRefusalFor(array $input, int $adminUserId): ?array
     {
         $action = $this->actions[$input['action'] ?? ''] ?? null;
+        if ($action instanceof AdminAwareValidatingActionInterface) {
+            return $action->findRefusalFor($input, $adminUserId);
+        }
+
+        return $this->findRefusal($input);
+    }
+
+    public function withHistory(array $input, array $history, int $turnStart): array
+    {
+        $actionName = $input['action'] ?? '';
+        $action = is_string($actionName) ? ($this->actions[$actionName] ?? null) : null;
 
         return $action instanceof HistoryAwareActionInterface ? $action->withHistory($input, $history, $turnStart) : $input;
     }

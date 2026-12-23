@@ -8,8 +8,11 @@ namespace MagoAssistant\Mago\Service\Ai;
 
 use MageOS\AiBase\Api\AiClientInterface;
 use MagoAssistant\Mago\Api\Skill\HistoryAwareActionInterface;
+use MagoAssistant\Mago\Api\Tool\AdminAwareValidatingToolInterface;
 use MagoAssistant\Mago\Api\Tool\HistoryAwareToolInterface;
+use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
+use MagoAssistant\Mago\Api\Tool\CallPreviewToolInterface;
 use MagoAssistant\Mago\Api\Ai\PromptContributorInterface;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
@@ -494,12 +497,20 @@ class ChatService implements ChatServiceInterface
                 'name' => $tc['name'],
                 'description' => $t->getDescription(),
                 'input' => $shownInput,
-            ] + $this->describeRisk($t, $shownInput, $adminUserId);
+            ] + $this->describeCalls($t, $shownInput) + $this->describeRisk($t, $shownInput, $adminUserId);
+            if ($t instanceof OptInToolInterface) {
+                // A write Mago did not define says on its card which module did
+                $details['origin'] = $t->getDeclaringModule();
+            }
             if ($this->privacyService->containsPersonalToken($tc['input'] ?? [])) {
                 $details['sensitive'] = true;
             }
             $confirmTools[] = $details;
-            $describedCalls[] = $tc + $this->withConcealedImpacts($details);
+            // The stored row keeps its tokens, in the calls as in the input next to them. Set, not
+            // merged: the calls on the row are the tool's, whatever the call came in with.
+            $stored = $tc + $this->withConcealedImpacts($details);
+            unset($stored['calls']);
+            $describedCalls[] = $stored + $this->describeCalls($t, $this->inputForAction($t, $tc['input'] ?? []));
         }
 
         return [$confirmTools, $describedCalls];
@@ -585,10 +596,13 @@ class ChatService implements ChatServiceInterface
                 $refusals[$toolCall['id']] = $this->toolCallGate->controlCharacterRefusal($controlCharacter);
                 continue;
             }
-            if (!$tool instanceof ValidatingToolInterface) {
+            if ($tool instanceof AdminAwareValidatingToolInterface && $adminUserId) {
+                $refusal = $tool->findRefusalFor($toolCall['input'] ?? [], $adminUserId);
+            } elseif ($tool instanceof ValidatingToolInterface) {
+                $refusal = $tool->findRefusal($toolCall['input'] ?? []);
+            } else {
                 continue;
             }
-            $refusal = $tool->findRefusal($toolCall['input'] ?? []);
             if ($refusal !== null) {
                 $refusals[$toolCall['id']] = $refusal;
             }
@@ -629,6 +643,12 @@ class ChatService implements ChatServiceInterface
                     'skipped' => true,
                     'reason' => 'The user chose not to run this action.',
                 ];
+                continue;
+            }
+
+            $changed = $this->changedSinceShown($toolCall, $adminUserId);
+            if ($changed !== null) {
+                $results[$toolCall['id']] = $changed;
                 continue;
             }
 
@@ -768,6 +788,60 @@ class ChatService implements ChatServiceInterface
     }
 
     /**
+     * The card showed the calls a write comes down to, and that is what the admin allowed. When the
+     * tool would now send something else (its declaration changed between the card and the
+     * confirmation), the write does not run: the refusal to record instead, or null.
+     *
+     * Compared as the stored row holds them, so with their privacy tokens on both sides.
+     *
+     * @param array<string, mixed> $toolCall
+     * @return array{error: string}|null
+     */
+    private function changedSinceShown(array $toolCall, ?int $adminUserId): ?array
+    {
+        if (!is_array($toolCall['calls'] ?? null)) {
+            return null;
+        }
+        $tool = $this->toolRegistry->getTool((string)($toolCall['name'] ?? ''), $adminUserId);
+        if ($tool === null) {
+            return null;
+        }
+        $input = is_array($toolCall['input'] ?? null) ? $toolCall['input'] : [];
+        $now = $this->describeCalls($tool, $this->inputForAction($tool, $input))['calls'] ?? [];
+        if (json_encode($now) === json_encode($toolCall['calls'])) {
+            return null;
+        }
+
+        return ['error' => 'What this action sends has changed since it was shown, so nothing was done. '
+            . 'Propose the action again, so the admin can confirm what is sent now.'];
+    }
+
+    /**
+     * The calls a write comes down to, for a tool that can tell: the card then shows what is sent,
+     * with what the tool adds itself, and not only what the model asked for. Empty for any other tool.
+     *
+     * @param ToolInterface $tool
+     * @param array<string, mixed> $input
+     * @return array{calls?: list<array<string, mixed>>}
+     */
+    private function describeCalls(ToolInterface $tool, array $input): array
+    {
+        if (!$tool instanceof CallPreviewToolInterface) {
+            return [];
+        }
+
+        try {
+            $calls = array_values($tool->getCallPreview($input));
+        } catch (\Throwable $e) {
+            // The card still shows what the model sent; a broken preview must not block the ask
+            $this->errorReporter->log('Tool Call Preview ' . $tool->getName(), $e);
+            $calls = [];
+        }
+
+        return $calls === [] ? [] : ['calls' => $calls];
+    }
+
+    /**
      * Irreversibility flag and impact list for the confirmation card, empty for a reversible write
      *
      * @param ToolInterface $tool
@@ -833,6 +907,7 @@ class ChatService implements ChatServiceInterface
         }
 
         try {
+            $logMessages = $messages === null ? null : $this->stripAttachmentPayloads($messages);
             $this->usageLogger->log(
                 $adminUserId ?? 0,
                 $conversationId,
@@ -841,7 +916,7 @@ class ChatService implements ChatServiceInterface
                 $inputTokens,
                 $outputTokens,
                 array_column($response['tool_calls'] ?? [], 'name'),
-                $messages,
+                $logMessages,
                 [
                     'content' => $response['content'] ?? '',
                     'tool_calls' => $response['tool_calls'] ?? [],
@@ -852,6 +927,30 @@ class ChatService implements ChatServiceInterface
         } catch (\Throwable $e) {
             $this->errorReporter->log('UsageLogger', $e);
         }
+    }
+
+    /**
+     * Strip base64 image data URLs before writing debug request payloads to usage logs.
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return array<int, array<string, mixed>>
+     */
+    private function stripAttachmentPayloads(array $messages): array
+    {
+        foreach ($messages as $idx => $message) {
+            if (empty($message['attachments']) || !is_array($message['attachments'])) {
+                continue;
+            }
+            $messages[$idx]['attachments'] = array_map(
+                static fn (mixed $att): array => [
+                    'name' => is_array($att) ? (string)($att['name'] ?? 'image') : 'image',
+                    'mime_type' => is_array($att) ? (string)($att['mime_type'] ?? 'unknown') : 'unknown',
+                ],
+                $message['attachments']
+            );
+        }
+
+        return $messages;
     }
 
     private function nullableInt(mixed $value): ?int
@@ -1014,6 +1113,7 @@ class ChatService implements ChatServiceInterface
 
         // The tool's own declaration of how the invoked action's output crosses to the LLM (#97).
         $classes = $tool->getFieldClassification((string)($input['action'] ?? ''));
+        $argumentTokens = [];
 
         try {
             $this->debugLogger->addLog('Tool Execute', [
@@ -1046,7 +1146,7 @@ class ChatService implements ChatServiceInterface
             // earlier turns and across the confirm round-trip. A token the vault cannot resolve
             // (forged, or minted in another conversation) must never reach a write: it would persist
             // "[order_1]" verbatim into real data. Refuse instead.
-            $input = $this->privacyService->rehydrateArguments($input);
+            $input = $this->privacyService->rehydrateArguments($input, $argumentTokens);
             if (!$tool->isReadOnlyAction($input) && $this->privacyService->containsToken($input)) {
                 return ['error' => 'This action refers to a value that is masked for privacy. Ask the '
                     . 'administrator to enter it directly on the form or in the request.'];
@@ -1054,12 +1154,16 @@ class ChatService implements ChatServiceInterface
             if ($adminUserId !== null) {
                 $input['_admin_user_id'] = $adminUserId;
             }
-            return $this->presentToolResult($tool, $input, $tool->execute($input), $classes, $toolCall['name']);
+            return $this->presentToolResult($tool, $input, $tool->execute($input), $classes, $argumentTokens);
         } catch (\Throwable $e) {
             $error = $this->errorReporter->reportToolFailure('Tool Error ' . $toolCall['name'], $e);
             // The exception message can embed a rehydrated argument, so it goes through the filter
             // (its "error" envelope is re-scrubbed) rather than straight to the LLM.
-            return $this->privacyService->filterToolResult($classes, ['error' => $error]);
+            return $this->privacyService->filterToolResult(
+                $classes,
+                ['error' => $error],
+                $argumentTokens + $this->errorReporter->takeReferenceMessages()
+            );
         }
     }
 
@@ -1070,6 +1174,7 @@ class ChatService implements ChatServiceInterface
      *
      * @param array<string,array{0:string,1?:string}> $classes
      * @param array<string, mixed> $result
+     * @param array<array-key,string> $argumentTokens
      * @return array<string, mixed>
      */
     private function presentToolResult(
@@ -1077,8 +1182,9 @@ class ChatService implements ChatServiceInterface
         array $input,
         array $result,
         array $classes,
-        string $toolName
+        array $argumentTokens
     ): array {
+        $toolName = $tool->getName();
         $linksBefore = count($this->pendingEntityLinks);
         $presented = [];
         $this->privacyService->holdNewTokens();
@@ -1088,7 +1194,11 @@ class ChatService implements ChatServiceInterface
             // entity id against the open form and stages the real values, so a token there makes
             // every form write fail the identity check.
             $directive = $this->clientDirectiveOf($result);
-            $result = $this->privacyService->filterToolResult($classes, $this->withoutClientDirective($result));
+            $result = $this->privacyService->filterToolResult(
+                $classes,
+                $this->withoutClientDirective($result),
+                $argumentTokens + $this->errorReporter->takeReferenceMessages()
+            );
             // An entity a write just created or changed carries an edit link; hold it for the answer
             // that follows and take it out of what the model sees, so the panel shows the link
             // deterministically instead of relying on the model to copy the token into its prose.
@@ -1375,6 +1485,7 @@ class ChatService implements ChatServiceInterface
             'product_data.attribute_fill_rate' => 'Checking attribute fill rates...',
             'category_data.empty_categories' => 'Finding empty categories...',
             'category_data.uncategorized_products' => 'Finding products without a category...',
+            'category_data.search_categories' => 'Searching categories...',
             'product_links.get_links' => 'Reading product links...',
             'product_links.add_links' => 'Adding product links...',
             'product_links.remove_links' => 'Removing product links...',

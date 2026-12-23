@@ -51,7 +51,7 @@ final class ServiceDispatcherTest extends TestCase
 
         $result = $this->dispatcher($transaction, $service)->dispatch($this->call());
 
-        self::assertSame(['error' => FakeExceptionMasker::INTERNAL_ERROR], $result);
+        self::assertStringContainsString('Reference: ', $result['error']);
         self::assertSame(0, $transaction->getLevel());
     }
 
@@ -75,6 +75,23 @@ final class ServiceDispatcherTest extends TestCase
 
         self::assertSame(['result' => 'mug'], $result);
         self::assertSame(0, $transaction->rollBacks());
+    }
+
+    #[Test]
+    public function aRouteCannotSupplyTheErrorMessageByReturningJustTheReservedField(): void
+    {
+        $service = new class {
+            public function save(string $name): array
+            {
+                return ['error' => 'Private note from Sample Person'];
+            }
+        };
+
+        $result = $this->dispatcher(new FakeConnectionTransaction(), $service)->dispatch($this->call());
+
+        self::assertSame(['error'], array_keys($result));
+        self::assertStringNotContainsString('Private note', $result['error']);
+        self::assertStringContainsString('Reference: ', $result['error']);
     }
 
     /**
@@ -172,6 +189,7 @@ final class ServiceDispatcherTest extends TestCase
         array $followUps = [],
         array $guards = []
     ): ServiceDispatcher {
+        $reporter = new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic());
         return new ServiceDispatcher(
             new StoreEmulation(new FakeStoreManager(new FakeStore(1, 'default')), new FakeLocaleResolver()),
             new FakeAdminAuthorizationFactory([self::ACL_RESOURCE]),
@@ -184,9 +202,9 @@ final class ServiceDispatcherTest extends TestCase
             new FakeServiceOutputConverter(),
             new PastLastPageNormalizer(),
             new FakeObjectManager([self::SERVICE_CLASS => $service]),
-            new ErrorMapper(new FakeExceptionMasker()),
+            new ErrorMapper(new FakeExceptionMasker(), $reporter),
             new TransactionBoundary($transaction),
-            new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
+            $reporter,
             $guards,
             $followUps
         );

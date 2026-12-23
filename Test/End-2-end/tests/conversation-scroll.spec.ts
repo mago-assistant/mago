@@ -5,7 +5,7 @@
 import {expect, Page, test} from '@playwright/test';
 import ChatPanel from 'Pages/backend/ChatPanel';
 import ChatMock from 'Actions/backend/ChatMock';
-import {lookupProduct, widgetAnswer} from 'Fixtures/scenarios';
+import {lookupProduct, markdownAnswer, widgetAnswer} from 'Fixtures/scenarios';
 
 const chatPanel = new ChatPanel();
 const chatMock = new ChatMock();
@@ -57,4 +57,34 @@ test('Leaves the admin at the rows they unfold instead of jumping past them to t
 
   await expect(chatPanel.lastAssistantMessage(page).locator('.mago-entities-fold')).toHaveAttribute('open', '');
   await expect(showMore).toBeInViewport({ratio: FULLY});
+});
+
+test('Keeps the missing price in view after Enter and follows the reply once corrected', async ({page}) => {
+  await page.setViewportSize(SHORT_WINDOW);
+  await chatMock.install(page, widgetAnswer({
+    type: 'productForm',
+    fields: ['price', 'qty', 'weight', 'description', 'short_description', 'category', 'website'],
+    required: ['price'],
+  }));
+  await chatPanel.openOnDashboard(page);
+  await chatPanel.askAndAwaitReply(page, 'Create a product called Canvas Bag');
+  const form = chatPanel.lastAssistantMessage(page);
+  const price = form.getByRole('textbox', {name: 'Price'});
+  const category = form.getByRole('textbox', {name: 'Category'});
+
+  await category.fill('Bags');
+  await expect(price).not.toBeInViewport();
+  await category.press('Enter');
+
+  await expect(price).toBeFocused();
+  await expect(price).toHaveAttribute('aria-invalid', 'true');
+  await expect(price).toBeInViewport({ratio: FULLY});
+  await expect(chatPanel.userMessages(page)).toHaveCount(1);
+
+  await chatMock.install(page, markdownAnswer('Thanks for the product details.'));
+  await price.fill('24.90');
+  await price.press('Enter');
+
+  await expect(chatPanel.lastAssistantMessage(page)).toContainText('Thanks for the product details.');
+  await expect(chatPanel.rateButton(page, 'up')).toBeInViewport({ratio: FULLY});
 });

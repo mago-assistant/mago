@@ -60,6 +60,7 @@ class ConversationVault
             $this->tokenByValue = [];
             $this->valueByToken = [];
             $this->counters = [];
+            $this->concealMap = null;
         }
 
         $this->conversationId = $conversationId;
@@ -132,7 +133,10 @@ class ConversationVault
         }
     }
 
-    public function rehydrate(string $text): string
+    /**
+     * @param array<array-key,string> $resolved Record the exact token substituted for each value
+     */
+    public function rehydrate(string $text, array &$resolved = []): string
     {
         if ($this->valueByToken === []) {
             return $text;
@@ -142,7 +146,14 @@ class ConversationVault
         // mago://email_60 and hand back the wrong person's value with a 0 after it.
         return (string)preg_replace_callback(
             self::TOKEN_PATTERN,
-            fn (array $match): string => $this->valueByToken[$match[0]] ?? $match[0],
+            function (array $match) use (&$resolved): string {
+                $value = $this->valueByToken[$match[0]] ?? null;
+                if ($value !== null && $value !== '') {
+                    $resolved[$value] = $match[0];
+                }
+
+                return $value ?? $match[0];
+            },
             $text
         );
     }
@@ -179,6 +190,24 @@ class ConversationVault
         }
 
         return $this->concealMap === [] ? $text : strtr($text, $this->concealMap);
+    }
+
+    /**
+     * In error text, put back even the shortest argument tokens. strtr matches the longest
+     * key first, so an id of "1" leaves an existing mago://email_1 intact.
+     *
+     * @param array<array-key,string> $argumentTokens
+     */
+    public function concealArguments(string $text, array $argumentTokens): string
+    {
+        preg_match_all(self::TOKEN_PATTERN, $text, $matches);
+        foreach ($matches[0] as $token) {
+            if ($this->has($token)) {
+                $argumentTokens[$token] = $token;
+            }
+        }
+
+        return strtr($text, $argumentTokens);
     }
 
     private function persist(string $token, string $value, string $type): void

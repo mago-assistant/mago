@@ -94,6 +94,17 @@ How many products have no categories assigned?
 Which products are only in disabled categories?
 ```
 
+### product_management (requires confirmation)
+Create a product or make up to ten copies of an existing product at once. Copies keep the original
+images, descriptions, categories, websites, custom options and product links. They start disabled
+unless you ask to enable them. Magento generates a SKU and URL key for each one you leave out.
+
+```
+Make a copy of WJ10 and leave it disabled.
+Copy WJ10 twice. Make WJ10-BLUE blue at 49.95 and WJ10-RED red at 54.95.
+Duplicate WJ10 as WJ10-SUMMER, name it Summer Jacket and use summer-jacket as the URL key.
+```
+
 ### product_links (read / write)
 Related, up-sell and cross-sell products. Writes show every link they change on the confirmation card first.
 
@@ -106,10 +117,11 @@ Show 24-MB04 first in the related products of WJ10
 ```
 
 ### stock_level / stock_level_msi (read-only)
-Stock of one product by SKU. Only one of the two is offered: `stock_level` reads the catalog stock item on stores without Multi-Source Inventory, `stock_level_msi` shows quantity per source and salable quantity per stock when MSI is enabled.
+Stock of up to 50 products by SKU in one call. Only one of the two is offered: `stock_level` reads the catalog stock item on stores without Multi-Source Inventory, `stock_level_msi` shows quantity per source and salable quantity per stock when MSI is enabled.
 
 ```
 How much stock does SKU 24-MB01 have?
+What is the stock of 24-MB01, 24-MB04 and 24-MB05?
 Is SKU 24-MB01 in stock, and are backorders allowed?
 Why is the salable quantity of SKU 24-MB01 lower than its stock?
 ```

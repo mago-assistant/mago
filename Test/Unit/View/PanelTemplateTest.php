@@ -43,6 +43,44 @@ class PanelTemplateTest extends TestCase
     }
 
     #[Test]
+    public function itRendersAWelcomeIntroSetThroughLayout(): void
+    {
+        $html = $this->renderPanel([
+            'welcomeTitle' => 'Hello <there>',
+            'welcomeText' => 'Custom intro',
+            'welcomeExtra' => '<p id="extra">More</p>',
+        ]);
+
+        self::assertStringContainsString('Hello &lt;there&gt;', $html);
+        self::assertStringContainsString('Custom intro', $html);
+        self::assertStringContainsString('<p id="extra">More</p>', $html);
+        self::assertStringNotContainsString('what needs doing?', $html);
+        self::assertStringNotContainsString('Ask about your catalog', $html);
+    }
+
+    #[Test]
+    public function itStartsTheSidePanelUnlessAPageNamesAnotherEntryModule(): void
+    {
+        self::assertStringContainsString("require(['MagoAssistant_Mago/js/chat-panel']);", $this->renderPanel());
+
+        $html = $this->renderPanel(['entry' => 'Vendor_Module/js/my-entry']);
+
+        self::assertStringContainsString("require(['Vendor_Module/js/my-entry']);", $html);
+        self::assertStringNotContainsString('chat-panel\']);', $html);
+    }
+
+    #[Test]
+    public function anEntryThatIsNotAPlainModuleNameIsIgnored(): void
+    {
+        foreach (["Vendor_Module/js/entry'];alert(1);//", '', ' ', "a'b", 'a b', '../x '] as $entry) {
+            $html = $this->renderPanel(['entry' => $entry]);
+
+            self::assertStringContainsString("require(['MagoAssistant_Mago/js/chat-panel']);", $html, var_export($entry, true));
+            self::assertStringNotContainsString('alert(1)', $html);
+        }
+    }
+
+    #[Test]
     public function itRendersTheSameLockedNoticeWithoutAccess(): void
     {
         self::assertSame($this->panelFixture('panel-locked.html'), $this->renderPanel(['canUse' => false]));

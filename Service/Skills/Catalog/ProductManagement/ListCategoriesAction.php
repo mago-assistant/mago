@@ -62,11 +62,14 @@ class ListCategoriesAction implements ActionInterface
 
     public function execute(array $params, int $adminUserId): array
     {
-        $stores = $this->activeStores->select('') ?? [];
+        $roots = [];
+        foreach ($this->activeStores->select('') ?? [] as $store) {
+            $roots[(int)$store->getId()] = $this->activeStores->rootCategoryId($store);
+        }
+
         $categories = [];
-        foreach ($stores as $store) {
-            $rootCategoryId = $this->activeStores->rootCategoryId($store);
-            $tree = $this->categoryTree->below((int)$store->getId(), $rootCategoryId);
+        // Use the entire breadcrumb from the first view where the category is enabled.
+        foreach ($this->categoryTree->listingTrees($roots) as $storeId => $tree) {
             foreach ($tree as $id => $category) {
                 if (!$category['is_active'] || isset($categories[$id])) {
                     continue;
@@ -74,7 +77,7 @@ class ListCategoriesAction implements ActionInterface
                 $categories[$id] = [
                     'id' => $id,
                     'name' => $category['name'],
-                    'path' => CategoryTree::breadcrumb($tree, $category['path'], $id, $rootCategoryId),
+                    'path' => CategoryTree::breadcrumb($tree, $category['path'], $id, $roots[$storeId]),
                 ];
             }
         }

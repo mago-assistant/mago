@@ -3,8 +3,9 @@
  */
 
 /**
- * The chrome of the admin side panel: the header toggle, open and close, full size, a new chat, the
- * history list and the "changes this session" view, and the state that survives a page load.
+ * The chrome of the admin side panel: the header toggle, the chat bar at the bottom of the page, open
+ * and close, full size, a new chat, the history list and the "changes this session" view, and the
+ * state that survives a page load.
  *
  * None of this is part of having a conversation, so the chat core does not contain it: a chat that
  * lives somewhere else (a workspace with its own rail) mounts the core without a shell. The shell
@@ -15,13 +16,16 @@
  *   clearConversation()   forget the conversation on screen, without the welcome state
  *   showGreetingIfEmpty() the welcome state, when nothing is on screen yet
  *   focusInput(), hideSlashMenu()
+ *   attachSlashField(field, host, run), submitText(text), announce(message)
+ *   addAssistantMessage(text), hasVoiceConsent(), requireVoiceConsent(proceed)
  *   on('state', fn)       called whenever what the shell stores for the next page load may have changed
  *   sessionLog            the "changes this session" log (read, render, hasEntries)
  */
 define([
     'MagoAssistant_Mago/js/chat/text',
-    'MagoAssistant_Mago/js/chat/i18n'
-], function (text, createTranslator) {
+    'MagoAssistant_Mago/js/chat/i18n',
+    'MagoAssistant_Mago/js/chat/voice-input'
+], function (text, createTranslator, createVoiceInput) {
     'use strict';
 
     var esc = text.esc;
@@ -34,7 +38,7 @@ define([
     /**
      * @param {{root: (Document|Element), config: Object, chat: Object}} options
      *   chat  what createChat returned for the same root
-     * @returns {Object|null} null when the page has no toggle or panel to drive
+     * @returns {Object|null} null when the page has no panel, or no toggle or chat bar to open it
      */
     return function createPanelShell(options) {
         var root = options.root;
@@ -56,10 +60,11 @@ define([
         var sessionLog = core.sessionLog;
         var showingHistory = false;
         var showingLog = false;
+        var dock = qs('#mago-dock');
 
-        // A theme without the header container renders the panel without its
-        // toggle, so bail out before anything binds to a missing element.
-        if (!toggle || !chat) {
+        // The header toggle and the chat bar are each optional (Chat Settings > Display Mode), and a theme
+        // without the header container renders no toggle. With neither there is no way in, so bail out.
+        if (!chat || (!toggle && !dock)) {
             return null;
         }
 
@@ -76,6 +81,9 @@ define([
         // The header icon is the only way in or out of the panel, so its tooltip,
         // aria state and active style all have to follow whatever it will do next.
         function syncToggleLabel() {
+            if (!toggle) {
+                return;
+            }
             var open = chat.classList.contains('is-open');
             var label = open ? toggle.getAttribute('data-label-close') : toggle.getAttribute('data-label-open');
             if (label) {
@@ -118,7 +126,11 @@ define([
             }
         }
 
+        // Where the focus goes when the panel closes: the chat bar when it was opened from there.
+        let returnFocusTo = null;
+
         function openPanel() {
+            returnFocusTo = null;
             chat.inert = false;
             chat.classList.add('is-open');
             document.body.classList.add('mago-active');
@@ -137,19 +149,91 @@ define([
             if (showingHistory) hideHistory();
             if (showingLog) hideLog();
             core.hideSlashMenu();
+            const dockWaitHint = qs('#mago-dock-wait-hint');
+            if (dockWaitHint) dockWaitHint.hidden = true;
             saveState();
             // Off screen but still in the DOM, the closed panel would otherwise stay in the tab order.
             chat.inert = true;
-            if (hadFocus) toggle.focus();
+            const focusTarget = returnFocusTo || toggle || qs('#mago-dock-input');
+            if (hadFocus && focusTarget) focusTarget.focus();
+            returnFocusTo = null;
         }
 
-        toggle.onclick = function () {
-            if (chat.classList.contains('is-open')) {
-                closePanel();
-            } else {
+        // Chat bar at the bottom of the page: what is typed there is sent from the panel, as if typed in it.
+        if (dock) {
+            const dockInput = qs('#mago-dock-input');
+            let dockVoice = null;
+            // The bar is hidden while the panel is open: its slash menu would keep catching the panel's keys,
+            // and a recording still running would keep writing into it out of sight
+            const openFromDock = () => {
+                core.hideSlashMenu();
+                if (dockVoice) dockVoice.cancel();
                 openPanel();
+                returnFocusTo = dockInput;
+            };
+            dock.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const message = dockInput.value.trim();
+                openFromDock();
+                if (!message) {
+                    return;
+                }
+                if (core.submitText(message) !== 'kept') {
+                    dockInput.value = '';
+                    return;
+                }
+                // The bar is hidden behind the panel now: say where its text went
+                const hint = qs('#mago-dock-wait-hint');
+                hint.hidden = false;
+                core.announce(hint.textContent.trim());
+            });
+            qs('#mago-dock-open').addEventListener('click', openFromDock);
+            qs('#mago-dock-mark').addEventListener('click', openFromDock);
+            core.attachSlashField(dockInput, qs('#mago-dock-slash-menu'), () => dock.requestSubmit());
+
+            // A narrow window has no room for the full placeholder: the short one, at the CSS's breakpoint (@screen__m)
+            const narrow = window.matchMedia('(max-width: 768px)');
+            const fullPlaceholder = dockInput.placeholder;
+            const fitPlaceholder = () => {
+                dockInput.placeholder = narrow.matches ? dockInput.dataset.placeholderShort : fullPlaceholder;
+            };
+            fitPlaceholder();
+            narrow.addEventListener('change', fitPlaceholder);
+
+            // Voice input in the bar, when it is on (#141). The consent card and any error need the panel,
+            // so those open it; without consent yet, recording then starts from the panel's own microphone.
+            if (config.voiceInput) {
+                dockVoice = createVoiceInput({
+                    input: dockInput,
+                    button: qs('#mago-dock-mic'),
+                    lang: config.voiceLocale,
+                    t: t,
+                    requireConsent: (start) => {
+                        if (core.hasVoiceConsent()) {
+                            start();
+                            return;
+                        }
+                        openFromDock();
+                        core.requireVoiceConsent(() => qs('#mago-mic').click());
+                    },
+                    onError: (sentence) => {
+                        openFromDock();
+                        core.addAssistantMessage(sentence);
+                    }
+                });
             }
-        };
+            dock.hidden = false;
+        }
+
+        if (toggle) {
+            toggle.onclick = function () {
+                if (chat.classList.contains('is-open')) {
+                    closePanel();
+                } else {
+                    openPanel();
+                }
+            };
+        }
         qs('#mago-close').onclick = closePanel;
         // A module that offers a bigger place for the chat (a workspace) publishes config.expandUrl
         // through a PanelConfigProviderInterface; the button then goes there, on the conversation on

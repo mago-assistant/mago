@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\CategoryData;
 
+use Magento\Catalog\Model\Indexer\Category\Product\TableMaintainer;
 use Magento\Catalog\Model\Product\Visibility;
 use Magento\CatalogInventory\Api\StockConfigurationInterface;
 use Magento\Eav\Model\Config as EavConfig;
@@ -276,6 +277,46 @@ final class EmptyCategoriesReportTest extends TestCase
     }
 
     /**
+     * The storefront count reads the store view's category product index, which keeps every visibility
+     * and every stock status: catalog visibility is filtered here, and stock only when the store hides it.
+     */
+    #[Test]
+    public function storefrontCountsReadTheStoreViewsIndexForCatalogVisibleProducts(): void
+    {
+        $this->categoryTree(hidesOutOfStock: false)->storefrontProductCounts(3, 2, [10, 11]);
+
+        [$counts] = $this->queries;
+        self::assertStringContainsString('FROM `catalog_category_product_index_store3` AS `idx`', $counts);
+        self::assertStringContainsString('idx.category_id IN (10, 11)', $counts);
+        self::assertStringContainsString('idx.visibility IN (2, 4)', $counts);
+        self::assertStringNotContainsString('stock', $counts);
+    }
+
+    #[Test]
+    public function storefrontCountsLeaveOutOutOfStockProductsWhenTheStoreHidesThem(): void
+    {
+        $this->categoryTree(hidesOutOfStock: true)->storefrontProductCounts(3, 2, [10]);
+
+        [$counts] = $this->queries;
+        self::assertStringContainsString(
+            'INNER JOIN `catalog_product_entity` AS `cpe` ON cpe.entity_id = idx.product_id',
+            $counts
+        );
+        self::assertStringContainsString(
+            'LEFT JOIN `cataloginventory_stock_status` AS `stock` ON stock.product_id = cpe.entity_id',
+            $counts
+        );
+        self::assertStringContainsString('(stock.stock_status = 1)', $counts);
+    }
+
+    #[Test]
+    public function storefrontCountsWithoutCategoriesRunNoQuery(): void
+    {
+        self::assertSame([], $this->categoryTree()->storefrontProductCounts(3, 2, []));
+        self::assertSame([], $this->queries);
+    }
+
+    /**
      * @return list<string>
      */
     private function queriesContaining(string $needle): array
@@ -303,6 +344,49 @@ final class EmptyCategoriesReportTest extends TestCase
 
     private function report(bool $hidesOutOfStock = false): EmptyCategoriesReport
     {
+        [$resource, $metadataPool, $attributeJoin, $salableProducts] = $this->collaborators($hidesOutOfStock);
+
+        return new EmptyCategoriesReport(
+            $resource,
+            $metadataPool,
+            new Visibility($this->createStub(\Magento\Eav\Model\ResourceModel\Entity\Attribute::class)),
+            $salableProducts,
+            $this->tree($resource, $metadataPool, $attributeJoin, $salableProducts),
+            $attributeJoin
+        );
+    }
+
+    private function categoryTree(bool $hidesOutOfStock = false): CategoryTree
+    {
+        return $this->tree(...$this->collaborators($hidesOutOfStock));
+    }
+
+    private function tree(
+        ResourceConnection $resource,
+        MetadataPool $metadataPool,
+        ScopedAttributeJoin $attributeJoin,
+        SalableProducts $salableProducts
+    ): CategoryTree {
+        $indexTables = $this->createStub(TableMaintainer::class);
+        $indexTables->method('getMainTable')->willReturnCallback(
+            static fn (int $storeId): string => 'catalog_category_product_index_store' . $storeId
+        );
+
+        return new CategoryTree(
+            $resource,
+            $metadataPool,
+            $attributeJoin,
+            $indexTables,
+            new Visibility($this->createStub(\Magento\Eav\Model\ResourceModel\Entity\Attribute::class)),
+            $salableProducts
+        );
+    }
+
+    /**
+     * @return array{ResourceConnection, MetadataPool, ScopedAttributeJoin, SalableProducts}
+     */
+    private function collaborators(bool $hidesOutOfStock): array
+    {
         $adapter = $this->createStub(Mysql::class);
         $renderer = $this->selectRenderer();
         $adapter->method('select')->willReturnCallback(static fn (): Select => new Select($adapter, $renderer));
@@ -325,6 +409,7 @@ final class EmptyCategoriesReportTest extends TestCase
             return [['entity_id' => 10, 'path' => '1/2/10', 'level' => 2, 'name' => 'Sale',
                 'is_active' => 1, 'is_anchor' => 1, 'display_mode' => 'PRODUCTS']];
         });
+        $adapter->method('isTableExists')->willReturn(true);
         $adapter->method('fetchOne')->willReturnCallback(function (Select $select): string|false {
             $this->queries[] = (string)$select;
             return $this->storeOverrides ? '1' : false;
@@ -377,16 +462,7 @@ final class EmptyCategoriesReportTest extends TestCase
             $this->createStub(ObjectManagerInterface::class)
         );
 
-        $attributeJoin = new ScopedAttributeJoin($resource, $eavConfig);
-
-        return new EmptyCategoriesReport(
-            $resource,
-            $metadataPool,
-            new Visibility($this->createStub(\Magento\Eav\Model\ResourceModel\Entity\Attribute::class)),
-            $salableProducts,
-            new CategoryTree($resource, $metadataPool, $attributeJoin),
-            $attributeJoin
-        );
+        return [$resource, $metadataPool, new ScopedAttributeJoin($resource, $eavConfig), $salableProducts];
     }
 
     private function selectRenderer(): SelectRenderer

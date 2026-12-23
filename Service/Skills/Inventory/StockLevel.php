@@ -6,16 +6,14 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Inventory;
 
-use Magento\Catalog\Api\ProductRepositoryInterface;
-use Magento\CatalogInventory\Api\StockRegistryInterface;
+use Magento\CatalogInventory\Api\Data\StockItemInterface;
 use Magento\CatalogInventory\Model\Stock;
-use Magento\Framework\Exception\NoSuchEntityException;
 use MagoAssistant\Mago\Api\Tool\AdminDescribedToolInterface;
 use MagoAssistant\Mago\Api\Tool\AvailabilityAwareToolInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 /**
- * Stock of one product from the legacy catalog stock item. Only offered without MSI, where that
+ * Stock of products from the legacy catalog stock item. Only offered without MSI, where that
  * item is the single source of truth; with MSI it holds the default source only.
  */
 class StockLevel implements AvailabilityAwareToolInterface, AdminDescribedToolInterface
@@ -27,8 +25,8 @@ class StockLevel implements AvailabilityAwareToolInterface, AdminDescribedToolIn
     ];
 
     public function __construct(
-        private readonly ProductRepositoryInterface $productRepository,
-        private readonly StockRegistryInterface $stockRegistry,
+        private readonly InventoryProducts $products,
+        private readonly LegacyStockItems $stockItems,
         private readonly MsiAvailability $msiAvailability
     ) {
     }
@@ -45,29 +43,22 @@ class StockLevel implements AvailabilityAwareToolInterface, AdminDescribedToolIn
 
     public function getAdminDescription(): string
     {
-        return (string)__('Show the stock of a product.');
+        return (string)__('Show the stock of products.');
     }
 
     public function getDescription(): string
     {
-        return 'Show the stock of one product by SKU from the single catalog stock item: quantity, '
-            . 'in-stock status, whether stock is managed and whether backorders are allowed. Does '
-            . 'not know inventory sources, warehouses or reservations, does not change stock and '
-            . 'does not search products by name; the exact SKU is required.';
+        return 'Show the stock of products by SKU from the single catalog stock item: quantity, '
+            . 'in-stock status, whether stock is managed and whether backorders are allowed. Takes up to '
+            . StockSkus::MAX_SKUS . ' SKUs: for several products, pass them all in skus in one call '
+            . 'instead of one call per product. Does not know inventory sources, warehouses or '
+            . 'reservations, does not change stock and does not search products by name; the exact SKU '
+            . 'is required.';
     }
 
     public function getParameterSchema(): array
     {
-        return [
-            'type' => 'object',
-            'properties' => [
-                'sku' => [
-                    'type' => 'string',
-                    'description' => 'Exact product SKU, e.g. "24-MB01".',
-                ],
-            ],
-            'required' => ['sku'],
-        ];
+        return StockSkus::parameterSchema();
     }
 
     public function getMagentoAcl(array $input = []): string
@@ -103,28 +94,44 @@ class StockLevel implements AvailabilityAwareToolInterface, AdminDescribedToolIn
     {
         return 'When manage_stock is false the quantity is not tracked and the product is always '
             . 'orderable; say that instead of reporting the number. A configurable or bundle product '
-            . 'has no quantity of its own: suggest asking for the SKU of a child product.';
+            . 'has no quantity of its own: suggest asking for the SKU of a child product. Show several '
+            . 'products as one table, one row per product, and name the SKUs that were not found.';
     }
 
     public function execute(array $params): array
     {
-        $sku = trim((string)($params['sku'] ?? ''));
-        if ($sku === '') {
-            return ['error' => 'stock_level needs a sku'];
+        $request = StockSkus::fromParams($params);
+        $refusal = $request->findRefusal($this->getName());
+        if ($refusal !== null) {
+            return ['error' => $refusal];
         }
 
-        try {
-            $product = $this->productRepository->get($sku);
-        } catch (NoSuchEntityException) {
-            return ['error' => 'No product with SKU ' . $sku];
+        $products = $this->products->findBySkus($request->skus);
+        $stockItems = $this->stockItems->forProducts(array_values(array_map(
+            static fn (InventoryProduct $product): int => $product->id,
+            $products
+        )));
+
+        $rows = [];
+        foreach ($request->skus as $sku) {
+            $product = $products[StockSkus::key($sku)] ?? null;
+            $rows[] = $product === null
+                ? ['sku' => $sku, 'error' => 'No product with SKU ' . $sku]
+                : $this->row($product, $stockItems[$product->id]);
         }
 
-        $item = $this->stockRegistry->getStockItemBySku($product->getSku());
+        return ['products' => $rows];
+    }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function row(InventoryProduct $product, StockItemInterface $item): array
+    {
         return [
-            'sku' => $product->getSku(),
-            'product_name' => (string)$product->getName(),
-            'type' => $product->getTypeId(),
+            'sku' => $product->sku,
+            'product_name' => $product->name,
+            'type' => $product->type,
             'qty' => (float)$item->getQty(),
             'is_in_stock' => (bool)$item->getIsInStock(),
             'manage_stock' => (bool)$item->getManageStock(),

@@ -32,6 +32,11 @@ interface RepositoryInterface
     public const XML_PATH_ASSISTANT_NAME = 'mago/chat/assistant_name';
     public const XML_PATH_LANGUAGE = 'mago/chat/language';
     public const XML_PATH_ANSWER_WIDGETS = 'mago/chat/answer_widgets';
+    public const XML_PATH_IMAGE_UPLOADS = 'mago/chat/image_uploads';
+    public const XML_PATH_DISPLAY_MODE = 'mago/chat/display_mode';
+    public const DISPLAY_MODE_BOTH = 'both';
+    public const DISPLAY_MODE_BUTTON = 'button';
+    public const DISPLAY_MODE_CHAT_BAR = 'chat_bar';
     public const XML_PATH_VOICE_INPUT = 'mago/voice/enabled';
     public const XML_PATH_ADDONS_ENABLED = 'mago/addons/enabled';
     public const XML_PATH_DOCS_ENABLED = 'mago/docs/enabled';
@@ -162,6 +167,18 @@ interface RepositoryInterface
      * @return bool
      */
     public function isAnswerWidgetsEnabled(): bool;
+
+    /**
+     * Whether admins may attach images to chat messages.
+     */
+    public function isImageUploadsEnabled(): bool;
+
+    /**
+     * How admins open the chat: the header button, the chat bar at the bottom of the page, or both
+     *
+     * @return string One of the DISPLAY_MODE_* constants
+     */
+    public function getDisplayMode(): string;
 
     /**
      * Whether the chat panel offers a microphone button (browser speech recognition)

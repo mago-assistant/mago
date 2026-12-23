@@ -11,24 +11,32 @@ use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\Phrase;
 use Magento\Framework\Phrase\RendererInterface;
+use Magento\Framework\Serialize\Serializer\Json;
 use Magento\Framework\Webapi\Exception as WebapiException;
+use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Api\InProcess\AccessDeniedException;
 use MagoAssistant\Mago\Service\Api\InProcess\ErrorMapper;
 use MagoAssistant\Mago\Service\Api\InProcess\Guard\DesignChangeRefusedException;
+use MagoAssistant\Mago\Service\Error\ErrorReporter;
+use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeExceptionMasker;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 final class ErrorMapperTest extends TestCase
 {
-    private FakeExceptionMasker $masker;
+    private FakeLogger $logger;
     private ErrorMapper $errorMapper;
     private ?RendererInterface $previousRenderer = null;
 
     protected function setUp(): void
     {
-        $this->masker = new FakeExceptionMasker();
-        $this->errorMapper = new ErrorMapper($this->masker);
+        $this->logger = new FakeLogger();
+        $this->errorMapper = new ErrorMapper(
+            new FakeExceptionMasker(),
+            new ErrorReporter(new ErrorLogger($this->logger, new Json()), new PiiHeuristic())
+        );
         $this->previousRenderer = Phrase::getRenderer();
     }
 
@@ -96,23 +104,30 @@ final class ErrorMapperTest extends TestCase
     }
 
     #[Test]
-    public function itFillsInThePlaceholdersOfABadRequest(): void
+    public function itKeepsTheRouteMessageInTheMaskedLogUnderTheReferenceTheToolReceives(): void
     {
         $error = $this->errorMapper->toError(new LocalizedException(
-            __('The status "%1" is not part of the order status history of "%2"', 'holded', new Phrase('Order %1', ['5']))
+            __('Cannot update "%1" for %2', 'Sample Person', 'person@example.test')
         ));
 
-        self::assertSame(['error' => 'The status "holded" is not part of the order status history of "Order 5"'], $error);
+        self::assertSame(['error'], array_keys($error));
+        self::assertMatchesRegularExpression(
+            '/^The store could not complete the request\. Reference: [0-9a-f]{8}$/',
+            $error['error']
+        );
+        $log = implode("\n", $this->logger->getMessages());
+        self::assertStringContainsString('[' . substr($error['error'], -8) . ']', $log);
+        self::assertStringContainsString('Cannot update', $log);
+        self::assertStringNotContainsString('person@example.test', $log);
     }
 
     #[Test]
-    public function itFillsInNamedPlaceholders(): void
+    public function aWebApiMessageIsUntrustedEvenWithoutPlaceholders(): void
     {
-        $error = $this->errorMapper->toError(new LocalizedException(
-            __('"%fieldName" is required. Enter and try again.', ['fieldName' => 'sku'])
-        ));
+        $error = $this->errorMapper->toError(new WebapiException(__('Sample Person submitted private text')));
 
-        self::assertSame(['error' => '"sku" is required. Enter and try again.'], $error);
+        self::assertStringNotContainsString('Sample Person', $error['error']);
+        self::assertStringContainsString('Reference: ', $error['error']);
     }
 
     /**
@@ -135,25 +150,25 @@ final class ErrorMapperTest extends TestCase
     }
 
     #[Test]
-    public function itReportsAnInputThatDoesNotFitTheServiceAsABadRequest(): void
+    public function itDoesNotAllowArbitraryTextAroundAKnownMessage(): void
     {
-        $error = $this->errorMapper->toError(new \TypeError('Argument #1 ($id) must be of type int, string given'));
+        $error = $this->errorMapper->toError(new LocalizedException(__('The product is already attached. %1', 'Private')));
 
-        self::assertSame(['error' => 'Argument #1 ($id) must be of type int, string given'], $error);
+        self::assertStringNotContainsString('Private', $error['error']);
+        self::assertStringContainsString('Reference: ', $error['error']);
     }
 
     #[Test]
-    public function itLeavesTheServerPathOutOfAnInputThatDoesNotFitTheService(): void
+    public function itKeepsTheWholeTypeErrorLocal(): void
     {
         $error = $this->errorMapper->toError(new \TypeError(
             'Magento\Sales\Model\OrderRepository::get(): Argument #1 ($id) must be of type int, string given, '
             . 'called in /var/www/html/vendor/magento/framework/Webapi/ServiceInputProcessor.php on line 210'
         ));
 
-        self::assertSame(
-            ['error' => 'Magento\Sales\Model\OrderRepository::get(): Argument #1 ($id) must be of type int, string given'],
-            $error
-        );
+        self::assertStringNotContainsString('Argument', $error['error']);
+        self::assertStringNotContainsString('/var', $error['error']);
+        self::assertStringContainsString('Reference: ', $error['error']);
     }
 
     #[Test]
@@ -161,7 +176,8 @@ final class ErrorMapperTest extends TestCase
     {
         $error = $this->errorMapper->toError(new \Error('Call to a member function getId() on null'));
 
-        self::assertSame(['error' => FakeExceptionMasker::INTERNAL_ERROR], $error);
-        self::assertInstanceOf(\Error::class, $this->masker->masked()[0]->getPrevious());
+        self::assertStringContainsString('Reference: ', $error['error']);
+        self::assertStringNotContainsString('getId()', $error['error']);
+        self::assertStringContainsString('getId()', implode("\n", $this->logger->getMessages()));
     }
 }

@@ -74,9 +74,16 @@ class ServiceDispatcher
         $output = $this->objectManager->get($route->serviceClass)->{$route->serviceMethod}(...$arguments);
         $this->runFollowUps($route, $arguments);
 
-        return $this->pastLastPageNormalizer->normalize(
-            $this->serviceOutputConverter->convert($output, $route, $authorization)
-        );
+        $response = $this->serviceOutputConverter->convert($output, $route, $authorization);
+        // Only here can we tell a route's own field from the client's failure envelope. Keep a
+        // lone error a failure so a manifest stops before the next write, but discard its text.
+        if (count($response) === 1 && is_string($response['error'] ?? null)) {
+            return $this->errorMapper->toError(new \UnexpectedValueException(
+                'Only the reserved error field was returned by ' . $route->routePath
+            ));
+        }
+
+        return $this->pastLastPageNormalizer->normalize($response);
     }
 
     /**

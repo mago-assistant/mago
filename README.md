@@ -5,7 +5,7 @@
 <h1 align="center">Ask Mago anything. Or tell it what to do.</h1>
 
 <p align="center">
-  <strong>The free, open source AI admin assistant for Magento 2 and Mage-OS.</strong><br>
+  <strong>The free, open source AI admin assistant for Magento Open Source, Adobe Commerce and Mage-OS.</strong><br>
   Ask what sold best this week and get a live answer — or tell it to change a setting, and it does, after your OK.
 </p>
 
@@ -19,10 +19,36 @@
 <p align="center">
   <img alt="Free for merchants" src="https://img.shields.io/badge/price-free-FF7A33">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-373330">
-  <img alt="Magento 2.4.8+" src="https://img.shields.io/badge/Magento-2.4.8%2B-373330">
-  <img alt="Mage-OS 1.1+" src="https://img.shields.io/badge/Mage--OS-1.1%2B-373330">
   <img alt="PHP 8.2+" src="https://img.shields.io/badge/PHP-8.2%2B-373330">
 </p>
+
+<table align="center">
+  <tr>
+    <td align="center" width="180">
+      <img src="docs/images/compat/magento.svg" height="34" alt=""><br>
+      <strong>Magento Open Source</strong><br>
+      <sub>2.4.8 and up</sub>
+    </td>
+    <td align="center" width="180">
+      <img src="docs/images/compat/adobe-commerce.svg" height="34" alt=""><br>
+      <strong>Adobe Commerce</strong><br>
+      <sub>2.4.8 and up</sub>
+    </td>
+    <td align="center" width="180">
+      <img src="docs/images/compat/mage-os.svg" height="34" alt=""><br>
+      <strong>Mage-OS</strong><br>
+      <sub>1.1 and up</sub>
+    </td>
+    <td align="center" width="180">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/compat/hyva-dark.svg">
+        <img src="docs/images/compat/hyva.svg" height="34" alt="Hyv&#228;">
+      </picture><br>
+      <strong>Hyv&#228; compatible</strong><br>
+      <sub>any storefront theme</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -82,11 +108,28 @@ See [docs/skills-examples.md](docs/skills-examples.md) for more example prompts 
 - **Multi-provider** — Anthropic, OpenAI, Azure, Google Gemini, DeepSeek, Hugging Face, OpenRouter, Ollama and LM Studio, through [MageOS_AiBase](https://github.com/mage-os-lab/module-ai-base)
 - **Documentation grounding** — answers admin how-to questions from Magento/Adobe Commerce docs, fetched into your database (optional)
 
-## Requirements
+## Requirements and compatibility
 
-- PHP >= 8.2
-- Magento >= 2.4.8 or Mage-OS >= 1.1
-- An API key for one of the supported providers
+Mago is not tied to one distribution. It is a regular Magento 2 module that runs in the admin
+panel, so it works wherever Magento 2 does.
+
+| Platform | Version | Status |
+|---|---|---|
+| Magento Open Source | 2.4.8 and up | Tested on every pull request |
+| Mage-OS | 1.1 and up | Tested on every pull request |
+| Adobe Commerce | 2.4.8 and up | Works: same code base as Magento Open Source. Not part of the automated tests yet |
+| PHP | 8.2 and up | |
+
+- **Adobe Commerce** means on-premises and Adobe Commerce on cloud infrastructure. Adobe Commerce
+  as a Cloud Service, the SaaS edition, does not allow installing modules, so Mago cannot run there.
+- **Hyv&#228; compatible.** Mago lives in the admin panel and never touches the storefront, so it
+  behaves the same with Hyv&#228;, Luma or a headless frontend. For stores on Hyv&#228; Commerce there
+  is a separate add-on that builds Hyv&#228; CMS pages and components from the chat:
+  [magento2-hyva-cms](https://github.com/mago-assistant/magento2-hyva-cms).
+- **Mage-OS** provides the AI provider layer Mago builds on
+  ([MageOS_AiBase](https://github.com/mage-os-lab/module-ai-base)). It installs as a normal
+  Composer dependency on Magento Open Source and Adobe Commerce as well.
+- You need an API key for one of the supported providers.
 
 ## Installation
 
@@ -132,6 +175,13 @@ chatting: the route's ACL resources are checked against that admin's role, and n
 HTTP. There is no internal URL to configure and no admin token is created. The former `Internal API
 URL` and `Verify TLS Certificate` settings are removed, along with their saved values.
 
+### Display mode: button, chat bar or both
+
+`Stores > Configuration > Mago Assistant > Chat Settings > Display Mode` sets how admins open the
+chat: the **Button** in the admin header, the **Chat Bar** (an "Ask Mago" field at the bottom
+centre of every admin page; what you type there opens the panel and is sent from it), or
+**Button and Chat Bar** (the default). The chat bar hides while the panel is open.
+
 ### Voice input (off by default)
 
 `Stores > Configuration > Mago Assistant > Voice Input > Enabled` adds a microphone button next to
@@ -152,6 +202,7 @@ only appears in browsers with built-in speech recognition, such as Chrome, Edge 
 |------------|-------|--------|
 | Store Analytics | `sales_data`, `product_data` (including attribute fill rates), `customer_data` | Read |
 | Catalog | `category_data` (enabled categories without live products, products without a category) | Read |
+| Catalog | `product_management` (create products or duplicate a product with changes per copy) | Read / Write |
 | Catalog | `product_links` (related, up-sell and cross-sell products, also in bulk) | Read / Write |
 | Inventory | `dead_stock` (obsolete and slow-moving inventory) | Read |
 | Store Configuration | `config_reader`, `config_writer`, `cache_manager`, `indexer_manager` | Read / Write |
@@ -238,7 +289,9 @@ See [docs/skills-architecture.md](docs/skills-architecture.md) for the full arch
 - Data & privacy details
 - MCP compatibility roadmap
 
-Building your own tool? `bin/magento mago:tool:create` scaffolds the module and `bin/magento mago:tool:verify` checks
+Building your own tool? A module that has a REST API declares its tools in `etc/mago_tools.xml`, drafted by
+`bin/magento mago:tool:manifest`, with no dependency on Mago; a merchant switches such a tool on per user: [docs/manifest-tools.md](docs/manifest-tools.md). For a tool
+that needs PHP, `bin/magento mago:tool:create` scaffolds the module and `bin/magento mago:tool:verify` checks
 it, including every returned field's privacy class. [docs/building-a-tool.md](docs/building-a-tool.md) walks through it
 and works as instructions for any coding agent: point your `AGENTS.md` at it.
 

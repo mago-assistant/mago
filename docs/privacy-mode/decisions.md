@@ -64,8 +64,9 @@ consolidated spec lives on issue #97.
   before.
 - **Vault-conceal pass**: values the vault already tokenised (an order number echoed inside an
   ack message) are re-concealed in any kept string; the heuristic alone cannot catch them
-  because bare ids have no signature. Values shorter than six characters are excluded
-  (false-positive risk), which is why short-id ack messages are classified STRIP instead.
+  because bare ids have no signature. In an `error` field, conceal every value rehydrated for
+  that call, even a one-digit id. Elsewhere the six-character minimum avoids replacing unrelated
+  numbers in public data, so short-id acknowledgement messages still use STRIP.
 
 ## API surface changes in 2.0.0 (decision 8)
 

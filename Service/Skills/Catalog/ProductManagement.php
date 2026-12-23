@@ -17,7 +17,7 @@ class ProductManagement extends AbstractSkill
 
     protected function getBaseDescription(): string
     {
-        return 'Create catalog products of any type (simple, virtual, downloadable, configurable, grouped, bundle).';
+        return 'Create or duplicate catalog products (simple, virtual, downloadable, configurable, grouped, bundle).';
     }
 
     public function getMagentoAcl(array $input = []): string
@@ -30,7 +30,10 @@ class ProductManagement extends AbstractSkill
         return <<<'TEXT'
 Merchants think in SKU, name, price, image and description — not in product types, attribute sets,
 category IDs or website IDs. Work from what they give you:
-- Collect everything the user already gave in a single create_product call — do not call it once per
+- To copy an existing product, use duplicate_product once with source_sku and one entry in copies per
+  new product. Include only changes the merchant requested. The product form is for new products
+  from scratch. Never enable a copy unless asked. Report each new SKU and edit link.
+- For a new product from scratch, collect everything in one create_product call. Do not call it once per
   field, and do not ask anything in plain text before calling it. Derive a SKU from the name when none
   is given (uppercase, dashes) and mention it. Assume product_type "simple" and the default attribute
   set unless the request clearly says otherwise (variants → configurable, service → virtual, file →
@@ -43,8 +46,8 @@ category IDs or website IDs. Work from what they give you:
   straight away. A SKU that already exists and a similar name are reported together; ask about both
   in one message. Never ask about product type or attribute sets, and never invent descriptions,
   stock, weight or categories. The confirmation prompt is the user's check.
-- Images and extra attributes can only be finished on the admin edit page; point there once, after
-  creating.
+- For create_product, point to the admin edit page once for images and extra attributes. A duplicate
+  keeps the original images and can take attribute changes directly.
 - Never ask the user for a category ID or website ID. For a named category, resolve it with
   "list_categories" first. For a named website, match it against the [Store scope] section already in
   the system prompt. Only ask a short clarifying question if the name does not match anything.

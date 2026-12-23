@@ -17,6 +17,16 @@
             <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
             <comment>Let the assistant answer with stat cards, charts, tables and record lists instead of plain text where the data allows it. Adds a short instruction block to every request.</comment>
         </field>
+        <field id="image_uploads" translate="label comment" type="select" sortOrder="16" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Image Uploads</label>
+            <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+            <comment>Allow admins to attach screenshots (PNG, JPEG, WebP, GIF) via upload, drag-and-drop, or paste. Requires a multimodal AI model. Images are re-encoded server-side to strip EXIF metadata and never written to disk; avoid uploading screenshots containing customer personal data.</comment>
+        </field>
+        <field id="display_mode" translate="label comment" type="select" sortOrder="17" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Display Mode</label>
+            <source_model>MagoAssistant\Mago\Model\Config\Source\DisplayMode</source_model>
+            <comment>How admins open the chat: the button in the admin header, the "Ask" field at the bottom of every admin page (what is typed there opens the chat panel and is sent from it), or both.</comment>
+        </field>
         <field id="max_tool_iterations" translate="label comment" type="text" sortOrder="20" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
             <label>Max Tool Iterations</label>
             <comment>Maximum number of tool call loops per message (default: 10)</comment>

@@ -73,6 +73,12 @@
                 <dataType>select</dataType>
             </settings>
         </column>
+        <column name="origin" sortOrder="45">
+            <settings>
+                <label translate="true">Module</label>
+                <filter>text</filter>
+            </settings>
+        </column>
         <column name="assigned_users" sortOrder="50">
             <settings>
                 <label translate="true">Users</label>

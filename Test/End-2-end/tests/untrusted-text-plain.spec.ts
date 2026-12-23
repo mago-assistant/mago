@@ -80,6 +80,27 @@ test.describe('Customer text in an answer', () => {
     await expect(button).toHaveAttribute('data-mago-send', 'Reply to ' + REVIEW_TOKEN);
   });
 
+  test('a clicked chip shows its label in the admin\'s bubble and sends the token', async ({page}) => {
+    const chip = '```mago\n{"type":"suggestions","chips":[{"label":"Reply to ' + REVIEW_TOKEN + '"}]}\n```';
+    await chatMock.install(page, vaultAnswer(['Next step?\n\n' + chip], {[REVIEW_TOKEN]: HOSTILE_TEXT}));
+    await chatPanel.openOnDashboard(page);
+    await chatPanel.askAndAwaitReply(page, 'What does the latest review say?');
+
+    const sent: string[] = [];
+    page.on('request', (request) => {
+      if (/\/mago\/chat\/stream/.test(request.url()) && request.method() === 'POST') {
+        sent.push(String((request.postDataJSON() as {message?: unknown}).message));
+      }
+    });
+    await chatPanel.lastAssistantMessage(page).locator('[data-mago-send]').click();
+
+    const question = chatPanel.userMessages(page).last();
+    await expectShownLiterally(question);
+    await expect(question).not.toContainText(REVIEW_TOKEN);
+    await expect.poll(() => sent).toEqual(['Reply to ' + REVIEW_TOKEN]);
+    expect(await wasScriptRun(page)).toBe(false);
+  });
+
   test('it still links an admin url the server built', async ({page}) => {
     await chatMock.install(page, vaultAnswer(['[Open the review](' + URL_TOKEN + ')'], {[URL_TOKEN]: REVIEW_URL}));
     await chatPanel.openOnDashboard(page);

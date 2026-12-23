@@ -4,9 +4,10 @@ define([
     'MagoAssistant_Mago/js/chat/session-log',
     'MagoAssistant_Mago/js/chat/confirm-text',
     'MagoAssistant_Mago/js/chat/voice-input',
+    'MagoAssistant_Mago/js/chat/image-attachments',
     'MagoAssistant_Mago/js/markdown',
     'MagoAssistant_Mago/js/vault-tokens'
-], function (text, createTranslator, createSessionLog, createConfirmText, createVoiceInput, markdownRenderer, vaultTokens) {
+], function (text, createTranslator, createSessionLog, createConfirmText, createVoiceInput, createImageAttachments, markdownRenderer, vaultTokens) {
     'use strict';
 
     /**
@@ -149,6 +150,8 @@ define([
         website: t('Website')
     };
     UI.labels.formRequired = t('required');
+    UI.labels.formConfirmSimilar = t('Create anyway');
+    UI.labels.formYes = t('yes');
     UI.labels.formNote = t('Fill in what you know, the rest can wait.');
     UI.labels.formSubmit = t('Send');
     // A ```mago fenced block holds a widget spec ({"type": "stat", ...} or a
@@ -295,12 +298,18 @@ define([
     var loading = qs('#mago-loading');
     var sendBtn = qs('#mago-send');
     var slashMenu = qs('#mago-slash-menu');
+    // The slash menu serves the chat's own input and any field attached with attachSlashField() (the
+    // chat bar): the field it was opened from, and the container it renders in next to that field.
+    var slashField = input;
+    var slashHost = slashMenu;
+    var slashHosts = new Map();
 
     // Nothing to bind to without the conversation's own container.
     if (!chat) {
         return null;
     }
 
+    var isAtEnd = true;
     keepLatestInView();
 
     // Whatever lands at the end of the conversation (the thinking indicator, tool tags, the
@@ -309,10 +318,13 @@ define([
     // such as "Show 15 more" or a trace line, is not followed, or what they opened would slide
     // out of view. A sent question and a streaming answer still scroll on their own.
     function keepLatestInView() {
-        var isAtEnd = true;
         var isOpenedByAdmin = false;
         function followEnd() {
-            if (isAtEnd && !isOpenedByAdmin) msgs.scrollTop = msgs.scrollHeight;
+            if (!isAtEnd || isOpenedByAdmin) return;
+            // Enter focuses the first missing field before the observer sees the validation changes.
+            var focused = document.activeElement;
+            if (msgs.contains(focused) && focused.matches('.mago-form-input[aria-invalid="true"]')) return;
+            msgs.scrollTop = msgs.scrollHeight;
         }
         function readIsAtEnd() {
             isAtEnd = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight <= END_OF_CONVERSATION_MARGIN;
@@ -435,7 +447,11 @@ define([
         return item.full.indexOf(q) !== -1 || item.description.toLowerCase().indexOf(q) !== -1;
     }
 
-    function showSlashMenu(filter) {
+    function showSlashMenu(filter, field) {
+        field = field || input;
+        if (slashActive && field !== slashField) hideSlashMenu();
+        slashField = field;
+        slashHost = field === input ? slashMenu : slashHosts.get(field);
         var q = (filter || '').toLowerCase();
         filteredItems = slashItems.filter(function(item) { return matchesSlashItem(item, q); });
         if (!filteredItems.length) {
@@ -444,7 +460,7 @@ define([
         }
         slashIndex = hasHighlightOnOpen() ? 0 : NO_HIGHLIGHT;
         slashActive = true;
-        slashMenu.innerHTML = '';
+        slashHost.innerHTML = '';
         // S14 skill menu: one row per entry with its risk colour. Commands and skills
         // get a group heading inside the one menu when both kinds survive the filter.
         var hasCommands = filteredItems.some(function(i) { return i.type === 'command'; });
@@ -464,13 +480,13 @@ define([
             activeIndex: slashIndex,
             onSelect: function(entry, i) { selectSlashItem(filteredItems[i]); }
         });
-        slashMenu.appendChild(slashMenuNode);
-        slashMenu.classList.add('is-visible');
-        input.setAttribute('aria-controls', slashMenuNode.magoListId);
+        slashHost.appendChild(slashMenuNode);
+        slashHost.classList.add('is-visible');
+        slashField.setAttribute('aria-controls', slashMenuNode.magoListId);
         if (isHighlighted()) {
-            input.setAttribute('aria-activedescendant', slashMenuNode.magoItems[slashIndex].id);
+            slashField.setAttribute('aria-activedescendant', slashMenuNode.magoItems[slashIndex].id);
         } else {
-            input.removeAttribute('aria-activedescendant');
+            slashField.removeAttribute('aria-activedescendant');
         }
         if (filteredItems.length !== announcedSlashCount) {
             announcedSlashCount = filteredItems.length;
@@ -514,23 +530,24 @@ define([
         isOpenedFromSkillsHint = false;
         slashMenuNode = null;
         announcedSlashCount = null;
-        slashMenu.classList.remove('is-visible');
-        slashMenu.innerHTML = '';
-        input.removeAttribute('aria-controls');
-        input.removeAttribute('aria-activedescendant');
+        slashHost.classList.remove('is-visible');
+        slashHost.innerHTML = '';
+        slashField.removeAttribute('aria-controls');
+        slashField.removeAttribute('aria-activedescendant');
     }
 
     function selectSlashItem(item) {
+        var field = slashField;
         if (isInlineSlash()) {
             insertSkillAtSlash(item.skill);
         } else {
-            input.value = item.type === 'command'
+            field.value = item.type === 'command'
                 ? '/' + item.full + ' '
                 : 'Use the ' + item.skill.name + ' skill to ';
         }
-        autoGrow();
+        if (field === input) autoGrow();
         hideSlashMenu();
-        input.focus();
+        field.focus();
     }
 
     function isInlineSlash() {
@@ -549,14 +566,14 @@ define([
     // ("/cache", which the backend answers with its usage), so Enter should send, not complete.
     function isTypedCommand(item) {
         if (!item || item.type !== 'command') return false;
-        var typed = input.value.trim().toLowerCase();
+        var typed = slashField.value.trim().toLowerCase();
         return typed === '/' + item.full || typed === '/' + item.command;
     }
 
     function updateSlashHighlight() {
         if (!slashMenuNode) return;
         slashMenuNode.magoSetActive(slashIndex);
-        input.setAttribute('aria-activedescendant', slashMenuNode.magoItems[slashIndex].id);
+        slashField.setAttribute('aria-activedescendant', slashMenuNode.magoItems[slashIndex].id);
     }
 
     function autoGrow() {
@@ -586,14 +603,28 @@ define([
         privacyHint.hidden = !hit;
     }
 
+    var imagePrivacyHint = qs('#mago-image-privacy-hint');
+
+    function syncSendButton() {
+        var hasText = !!input.value.trim();
+        var hasImages = !!(imageAttachments && imageAttachments.hasAny());
+        sendBtn.classList.toggle('is-idle', !hasText && !hasImages);
+        if (imagePrivacyHint) {
+            if (hasImages && imagePrivacyHint.hidden) {
+                announce(imagePrivacyHint.textContent.trim());
+            }
+            imagePrivacyHint.hidden = !hasImages;
+        }
+    }
+
     listen(input, 'input', function() {
         autoGrow();
         var v = input.value;
-        sendBtn.classList.toggle('is-idle', !v.trim());
+        syncSendButton();
         updatePrivacyHint(v);
         if (isStartOfMessageSlash(v)) {
             inlineSlashStart = NO_INLINE_SLASH;
-            showSlashMenu(v.replace(/^\s+/, '').substring(1));
+            showSlashMenu(v.replace(/^\s+/, '').substring(1), input);
             return;
         }
         var caret = input.selectionStart;
@@ -606,7 +637,7 @@ define([
         var wordRest = SLASH_WORD_REST_PATTERN.exec(v.substring(caret))[0];
         inlineSlashStart = inlineSlash.index + inlineSlash[1].length;
         inlineSlashEnd = caret + wordRest.length;
-        showSlashMenu(inlineSlash[2] + wordRest);
+        showSlashMenu(inlineSlash[2] + wordRest, input);
     });
 
     // send() trims the message, so " /cache flush" still runs as a command.
@@ -630,38 +661,69 @@ define([
         });
     }
 
-    input.onkeydown = function(e) {
-        if (slashActive && e.keyCode === 13 && !isHighlighted()) hideSlashMenu(); // enter with no row picked sends, see hasHighlightOnOpen
-        if (slashActive) {
-            if (e.keyCode === 38) { // up
-                e.preventDefault();
-                slashIndex = Math.max(0, slashIndex - 1);
-                updateSlashHighlight();
-                return;
-            }
-            if (e.keyCode === 40) { // down
-                e.preventDefault();
-                slashIndex = Math.min(filteredItems.length - 1, slashIndex + 1);
-                updateSlashHighlight();
-                return;
-            }
-            if (e.keyCode === 13 && isTypedCommand(filteredItems[slashIndex])) { // enter on a complete command runs it
-                e.preventDefault();
-                hideSlashMenu();
-                send();
-                return;
-            }
-            if (e.keyCode === 13 || e.keyCode === 9) { // enter or tab
-                e.preventDefault();
-                selectSlashItem(filteredItems[isHighlighted() ? slashIndex : 0]);
-                return;
-            }
-            if (e.keyCode === 27) { // escape
-                e.preventDefault();
-                hideSlashMenu();
-                return;
-            }
+    /**
+     * Arrow keys, Enter, Tab and Escape while the slash menu is open, for whichever field it serves.
+     * Returns true when the key was the menu's; run() sends a complete command as typed.
+     */
+    function handleSlashKey(e, run) {
+        if (!slashActive) return false;
+        if (e.keyCode === 13 && !isHighlighted()) { // enter with no row picked sends, see hasHighlightOnOpen
+            hideSlashMenu();
+            return false;
         }
+        if (e.keyCode === 38) { // up
+            e.preventDefault();
+            slashIndex = Math.max(0, slashIndex - 1);
+            updateSlashHighlight();
+            return true;
+        }
+        if (e.keyCode === 40) { // down
+            e.preventDefault();
+            slashIndex = Math.min(filteredItems.length - 1, slashIndex + 1);
+            updateSlashHighlight();
+            return true;
+        }
+        if (e.keyCode === 13 && isTypedCommand(filteredItems[slashIndex])) { // enter on a complete command runs it
+            e.preventDefault();
+            hideSlashMenu();
+            run();
+            return true;
+        }
+        if (e.keyCode === 13 || e.keyCode === 9) { // enter or tab
+            e.preventDefault();
+            selectSlashItem(filteredItems[isHighlighted() ? slashIndex : 0]);
+            return true;
+        }
+        if (e.keyCode === 27) { // escape
+            e.preventDefault();
+            hideSlashMenu();
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Gives another text field (the chat bar) the chat's slash menu, rendered in host; run() sends
+     * that field's complete command. Only a "/" at the start opens it there, never mid-sentence.
+     */
+    function attachSlashField(field, host, run) {
+        slashHosts.set(field, host);
+        listen(field, 'input', function () {
+            var v = field.value;
+            if (isStartOfMessageSlash(v)) {
+                inlineSlashStart = NO_INLINE_SLASH;
+                showSlashMenu(v.replace(/^\s+/, '').substring(1), field);
+            } else if (slashField === field) {
+                hideSlashMenu();
+            }
+        });
+        listen(field, 'keydown', function (e) {
+            if (slashField === field) handleSlashKey(e, run);
+        });
+    }
+
+    input.onkeydown = function(e) {
+        if (slashField === input && handleSlashKey(e, send)) return;
         if (e.keyCode === 13 && !e.shiftKey) { e.preventDefault(); send(); }
     };
     sendBtn.onclick = send;
@@ -721,7 +783,11 @@ define([
                 removeCard();
                 proceed();
             },
-            onLater: removeCard
+            onLater: function () {
+                removeCard();
+                // The card had the focus; without this it is lost and Escape no longer closes the panel
+                input.focus();
+            }
         });
         card.classList.add('mago-voice-consent');
         holder.querySelector('.mago-message-content').appendChild(card);
@@ -737,10 +803,22 @@ define([
         onError: function (sentence) { addTextMsg('assistant', sentence); }
     }) : null;
 
+    var imageAttachments = Boolean(config.imageUploadsEnabled) ? createImageAttachments({
+        button: qs('#mago-attach'),
+        fileInput: qs('#mago-image-input'),
+        previewEl: qs('#mago-attachments-preview'),
+        dropTargets: [chat],
+        input: input,
+        t: t,
+        onChange: syncSendButton,
+        onError: function (sentence) { showError(addMsg('assistant', ''), sentence); }
+    }) : null;
+
 
 
     function loadConversation(id, title) {
         clearMsgs();
+        if (imageAttachments) imageAttachments.clear();
         lastDateLabel = '';
         conversationId = id;
         chat.classList.remove('is-empty');
@@ -788,6 +866,11 @@ define([
                             return vaultTokens.replaceTokens(line, tokens);
                         });
                     }
+                    // The same goes for the calls a tool previewed: stored with their tokens,
+                    // shown with the values that are sent.
+                    if (t.calls && t.calls.length) {
+                        t.calls = previewedCallsWithValues(t.calls, tokens);
+                    }
                     return t;
                 });
                 if (m.role === 'assistant' && tools.length) {
@@ -812,12 +895,12 @@ define([
                     } else {
                         restoreWriteResult(confirmEl, tools);
                     }
-                } else if ((m.role === 'user' || m.role === 'assistant') && (m.content || '').trim()) {
+                } else if ((m.role === 'user' || m.role === 'assistant') && ((m.content || '').trim() || (m.role === 'user' && m.attachments && m.attachments.length))) {
                     addDateSep(m.created_at);
                     // No timestamp: a live bubble never carries one, and a reloaded conversation
                     // that grows them is not the same conversation the admin was just looking at.
                     var msgEl = m.role === 'user'
-                        ? addTextMsg('user', vaultTokens.replaceTokens(m.content, tokens))
+                        ? addTextMsg('user', vaultTokens.replaceTokens(m.content || '', tokens), m.attachments || [])
                         : addMsg('assistant', renderMd(m.content, tokens));
                     if (m.role === 'assistant') {
                         attachFeedback(msgEl, m.entity_id, m.rating || null);
@@ -878,13 +961,74 @@ define([
     }
 
 
+    function approxAttachmentBytes(att) {
+        if (att && typeof att.size_bytes === 'number' && att.size_bytes > 0) {
+            return att.size_bytes;
+        }
+        var url = att && typeof att.data_url === 'string' ? att.data_url : '';
+        var idx = url.indexOf(',');
+        if (idx === -1) return 0;
+        return Math.floor(((url.length - idx - 1) * 3) / 4);
+    }
+
+    function formatAttachmentSize(bytes) {
+        if (!bytes || bytes < 1024) return (bytes || 0) + ' B';
+        if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    var VALID_IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+
     // Anything that is not the model's answer (what the admin typed, the panel's own notices) is
     // shown exactly as written: a text node, never markdown or HTML.
-    function addTextMsg(role, text) {
+    function addTextMsg(role, text, attachments) {
         const msgEl = addMsg(role, '');
-        const paragraph = document.createElement('p');
-        paragraph.textContent = text;
-        msgEl.querySelector('.mago-message-content').appendChild(paragraph);
+        const contentEl = msgEl.querySelector('.mago-message-content');
+        const validAttachments = (attachments || []).filter(function (att) {
+            return att && typeof att.data_url === 'string' && VALID_IMAGE_DATA_URL.test(att.data_url);
+        });
+        if (validAttachments.length) {
+            const details = document.createElement('details');
+            details.className = 'mago-msg-attachments-toggle';
+
+            const summary = document.createElement('summary');
+            summary.className = 'mago-msg-attachments-summary';
+
+            const totalBytes = validAttachments.reduce(function (sum, att) {
+                return sum + approxAttachmentBytes(att);
+            }, 0);
+            const firstMime = validAttachments[0].mime_type || 'image/png';
+            const label = validAttachments.length === 1
+                ? t('1 image attached (%1, %2)', formatAttachmentSize(totalBytes), firstMime)
+                : t('%1 images attached (%2)', validAttachments.length, formatAttachmentSize(totalBytes));
+
+            summary.innerHTML = '<svg class="mago-msg-attachments-chevron" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>'
+                + '<svg class="mago-msg-attachments-clip" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'mago-msg-attachments-label';
+            labelSpan.textContent = label;
+            summary.appendChild(labelSpan);
+
+            const gallery = document.createElement('div');
+            gallery.className = 'mago-msg-attachments';
+            validAttachments.forEach(function (att) {
+                const img = document.createElement('img');
+                img.className = 'mago-msg-attachment-img';
+                img.src = att.data_url;
+                img.alt = att.name || t('Attached image');
+                img.title = att.name || '';
+                gallery.appendChild(img);
+            });
+
+            details.appendChild(summary);
+            details.appendChild(gallery);
+            contentEl.appendChild(details);
+        }
+        if (text) {
+            const paragraph = document.createElement('p');
+            paragraph.textContent = text;
+            contentEl.appendChild(paragraph);
+        }
         return msgEl;
     }
 
@@ -901,6 +1045,8 @@ define([
         chat.classList.remove('is-empty');
         msgs.insertBefore(div, loading);
         msgs.scrollTop = msgs.scrollHeight;
+        // A fast reply can finish before the scroll event catches up with the new message.
+        isAtEnd = true;
         return div;
     }
 
@@ -1275,26 +1421,40 @@ define([
     // interactions are wired here once, for built-in and registered widgets alike:
     // data-mago-send sends its value as the next message, data-mago-focus moves the
     // focus to the input, and a value prompt (S10) sends the value the admin typed.
-    function askFromWidget(text) {
+    // shownText is what the admin's bubble shows: the widget's own label with names filled in,
+    // while text, still holding privacy tokens, is what goes to the server.
+    function askFromWidget(text, shownText) {
         if (!text || busy) return;
         input.value = text;
         input.dispatchEvent(new Event('input'));
-        send();
+        send({shownText: shownText});
     }
 
     // W22: an empty required field is pointed at instead of sent; a sent form locks, so the same
     // answer cannot go out twice.
+    var formErrorSeq = 0;
+
     function submitForm(form) {
         if (!form || busy || form.classList.contains('is-sent')) return;
         var answer = UI.formAnswer(form);
         Array.prototype.forEach.call(form.querySelectorAll('.mago-form-input'), function(field) {
             field.removeAttribute('aria-invalid');
+            field.removeAttribute('aria-describedby');
             field.parentNode.classList.remove('is-invalid');
+        });
+        Array.prototype.forEach.call(form.querySelectorAll('.mago-form-error'), function(message) {
+            message.parentNode.removeChild(message);
         });
         if (answer.missing.length) {
             answer.missing.forEach(function(field) {
                 field.setAttribute('aria-invalid', 'true');
                 field.parentNode.classList.add('is-invalid');
+                var message = UI.el('span', 'mago-form-error', t('%1 is required', field.getAttribute('data-mago-form-key')));
+                message.id = 'mago-form-error-' + (++formErrorSeq);
+                message.setAttribute('role', 'alert');
+                field.setAttribute('aria-describedby', message.id);
+                var row = field.closest('.mago-form-row');
+                row.parentNode.insertBefore(message, row.nextSibling);
             });
             answer.missing[0].focus();
             return;
@@ -1325,7 +1485,10 @@ define([
         var sendEl = e.target.closest('[' + UI.sendAttr + ']');
         if (sendEl && scope.contains(sendEl)) {
             e.preventDefault();
-            askFromWidget(sendEl.getAttribute(UI.sendAttr).trim());
+            askFromWidget(
+                sendEl.getAttribute(UI.sendAttr).trim(),
+                sendEl.textContent.replace(/\s+/g, ' ').trim()
+            );
             return;
         }
         // Chips a value prompt draws carry no send value; they still ask their label
@@ -1423,6 +1586,34 @@ define([
         addExportRows(msgEl, tools.filter(function(t) {
             return t.exportable && t.status === 'done' && !(cardTools && cardTools.indexOf(t) !== -1);
         }));
+    }
+
+    // A value in a route is sent percent-encoded, as PHP's rawurlencode writes it; everywhere else
+    // in a previewed call it is sent as it is. Every string of the call is text on the card.
+    function previewedCallsWithValues(calls, tokens) {
+        var encoded = {};
+        Object.keys(tokens || {}).forEach(function(token) {
+            encoded[token] = encodeURIComponent(String(tokens[token])).replace(/[!'()*]/g, function(c) {
+                return '%' + c.charCodeAt(0).toString(16).toUpperCase();
+            });
+        });
+        function withValues(value, map) {
+            if (typeof value === 'string') return vaultTokens.replaceTokens(value, map);
+            if (Array.isArray(value)) return value.map(function(item) { return withValues(item, map); });
+            if (value !== null && typeof value === 'object') {
+                var out = {};
+                Object.keys(value).forEach(function(key) { out[key] = withValues(value[key], map); });
+                return out;
+            }
+            return value;
+        }
+        return calls.map(function(call) {
+            var shown = withValues(call, tokens);
+            if (call && typeof call.path === 'string') {
+                shown.path = vaultTokens.replaceTokens(call.path, encoded);
+            }
+            return shown;
+        });
     }
 
     // Stored tool calls come back as a JSON string from the database and as an array from the
@@ -1661,10 +1852,13 @@ define([
         };
     }
 
-    function send() {
+    function send(sendOptions) {
+        var skipAttachments = !!(sendOptions && sendOptions.skipAttachments);
         var text = input.value.trim();
-        if (!text || busy) return;
+        var attachments = (!skipAttachments && imageAttachments) ? imageAttachments.getAll() : [];
+        if ((!text && !attachments.length) || busy) return;
         if (voiceInput) voiceInput.cancel();
+        if (!skipAttachments && imageAttachments) imageAttachments.clear();
         hideSlashMenu();
         input.value = '';
         sendBtn.classList.add('is-idle');
@@ -1672,7 +1866,7 @@ define([
         updatePrivacyHint('');
         setBusy(true);
         supersedeOpenCards();
-        addTextMsg('user', text);
+        addTextMsg('user', (sendOptions && sendOptions.shownText) || text, attachments);
 
         var msg = null;
         var content = null;
@@ -1684,10 +1878,20 @@ define([
         host.whenSettled(postMessage);
 
         function postMessage(settled) {
+        var payload = {
+            message: text,
+            conversation_id: conversationId,
+            form_key: formKey,
+            page_context: buildPageContext(settled),
+            context: requestContext()
+        };
+        if (attachments.length) {
+            payload.attachments = attachments;
+        }
         fetch(config.streamUrl, {
             method: 'POST',
             headers: {'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},
-            body: JSON.stringify({message:text, conversation_id:conversationId, form_key:formKey, page_context:buildPageContext(settled), context:requestContext()}),
+            body: JSON.stringify(payload),
             credentials: 'same-origin'
         }).then(function(r) {
             if (!r.ok) {
@@ -1838,6 +2042,22 @@ define([
             messageId: ids.messageId || null,
             conversationId: ids.conversationId || conversationId
         });
+        // What the model asked for, and below it, for a tool that names the calls it will make,
+        // what is sent: the route and the body, with what the tool adds itself. Both, because a
+        // value the model chose may only steer a lookup (which record is written) and be in no body.
+        function cardParams(tool) {
+            var asked = UI.paramsFromInput(tool.input);
+            if (!tool.calls || !tool.calls.length) {
+                return asked;
+            }
+            return [{section: t('Asked for')}].concat(asked, UI.paramsFromCalls(tool.calls, {
+                sends: t('Sent'),
+                wrapped: t('fields of'),
+                store: t('store view'),
+                onlyIf: t('only if')
+            }));
+        }
+
         tools = tools || [];
         var first = tools[0] || null;
         var title = first ? skillTitle(first.name) : 'Confirm action';
@@ -1869,7 +2089,7 @@ define([
                             + cautioned.map(function(c) { return toolLabel(c) + ': ' + (c.impacts || []).slice(0, 2).join(' '); }).join(' ')
                     }) : null,
                 items: tools.map(function(t, i) {
-                    return {id: t.id || String(i), label: toolLabel(t), meta: summarizeInput(t.input), params: UI.paramsFromInput(t.input), needsAck: !!(t.irreversible || t.caution)};
+                    return {id: t.id || String(i), label: toolLabel(t), meta: summarizeInput(t.input), params: cardParams(t), needsAck: !!(t.irreversible || t.caution)};
                 }),
                 ackLabel: irreversible.length ? t('I understand what these change, and that some cannot be undone') : t('I understand what these change'),
                 confirmLabel: function(n) { return 'Run ' + n; },
@@ -1885,7 +2105,7 @@ define([
                 title: title,
                 tool: first.name,
                 text: text,
-                params: UI.paramsFromInput(first.input),
+                params: cardParams(first),
                 impacts: first.impacts || [],
                 ackLabel: first.irreversible ? 'I understand this cannot be undone' : t('I understand what this changes'),
                 confirmLabel: 'Allow',
@@ -1900,7 +2120,7 @@ define([
                 title: title,
                 tool: first ? first.name : null,
                 text: formWriteMessage || text,
-                params: formWriteMessage || !first ? [] : UI.paramsFromInput(first.input),
+                params: formWriteMessage || !first ? [] : cardParams(first),
                 classes: hooks,
                 onAllow: function() { decide(true); },
                 onLater: function() { decide(false); }
@@ -1910,6 +2130,14 @@ define([
         // A write carrying a value that was masked for privacy (#114) is allowed, but only with that value in plain sight.
         if (tools.some(function(t) { return t.sensitive; })) {
             actions.parentNode.insertBefore(UI.callout({tone: 'warn', text: t('This writes values that were masked for privacy: personal or customer data, such as a name, an email address or an order number. Check them before you allow it.')}), actions);
+        }
+        // A write that comes from another module's manifest names that module: Mago shows the call, the
+        // module decided what it does.
+        var origins = tools.map(function(tool) { return tool.origin; }).filter(function(origin, index, all) {
+            return origin && all.indexOf(origin) === index;
+        });
+        if (origins.length) {
+            actions.parentNode.insertBefore(UI.callout({tone: 'info', text: t('From the module %1, not verified by Mago.', origins.join(', '))}), actions);
         }
         msgEl.appendChild(card);
         msgs.scrollTop = msgs.scrollHeight;
@@ -2222,6 +2450,7 @@ define([
         // A blank conversation with the welcome state
         newChat: function () {
             clearMsgs();
+            if (imageAttachments) imageAttachments.clear();
             conversationId = null;
             showGreeting();
             saveState();
@@ -2230,14 +2459,50 @@ define([
         clearConversation: function () {
             conversationId = null;
             clearMsgs();
+            if (imageAttachments) imageAttachments.clear();
         },
         showGreetingIfEmpty: function () {
-            if (msgs.children.length <= 1 && !conversationId) {
+            // No message on screen: the welcome and the "thinking" line are always in the region
+            if (!msgs.querySelector('.mago-message') && !conversationId) {
                 showGreeting();
             }
         },
+        // Send a message as if the admin had typed it. Ignored while an answer is still coming in.
+        ask: askFromWidget,
         focusInput: function () { input.focus(); },
         hideSlashMenu: hideSlashMenu,
+        attachSlashField: attachSlashField,
+        announce: announce,
+        addAssistantMessage: function (message) { addTextMsg('assistant', message); },
+        hasVoiceConsent: hasVoiceConsent,
+        requireVoiceConsent: requireVoiceConsent,
+        /**
+         * Sends text typed somewhere else (the chat bar) as if typed in the input. A draft in the
+         * input is never overwritten: it comes back after sending. While a reply is still coming in,
+         * the text waits in the input when that is empty ('waiting'), or is not taken when the input
+         * holds a draft ('kept'), so the caller leaves it where it was. Otherwise 'sent'.
+         */
+        submitText: function (message) {
+            var draft = input.value;
+            if (busy) {
+                if (draft.trim()) return 'kept';
+                input.value = message;
+                input.dispatchEvent(new Event('input'));
+                return 'waiting';
+            }
+            input.value = message;
+            send({skipAttachments: true});
+            if (!draft) {
+                syncSendButton();
+                return 'sent';
+            }
+            // Put back without an input event, which would reopen the slash menu for a draft starting with "/"
+            input.value = draft;
+            autoGrow();
+            syncSendButton();
+            updatePrivacyHint(draft);
+            return 'sent';
+        },
         // Events: 'title' {title}, 'stream-end' {conversationId}, 'confirmation-pending'
         // {messageId, conversationId}, 'confirmation-resolved' {messageId, outcome} and 'state' (the
         // shell's cue to store what it keeps across page loads). on() returns the unsubscribe function.
@@ -2249,6 +2514,7 @@ define([
             if (destroyed) return;
             destroyed = true;
             lifetime.abort();
+            if (imageAttachments) imageAttachments.destroy();
             if (followObserver) followObserver.disconnect();
             input.onkeydown = null;
             sendBtn.onclick = null;

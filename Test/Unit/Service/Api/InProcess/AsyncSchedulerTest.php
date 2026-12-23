@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Api\InProcess;
 
 use Magento\Framework\Exception\BulkException;
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Api\InProcess\ApiCall;
 use MagoAssistant\Mago\Service\Api\InProcess\AsyncScheduler;
 use MagoAssistant\Mago\Service\Api\InProcess\ErrorMapper;
@@ -16,6 +17,8 @@ use MagoAssistant\Mago\Service\Api\InProcess\ResolvedRoute;
 use MagoAssistant\Mago\Service\Api\InProcess\RouteAuthorizer;
 use MagoAssistant\Mago\Service\Api\InProcess\StoreEmulation;
 use MagoAssistant\Mago\Service\Api\InProcess\TransactionBoundary;
+use MagoAssistant\Mago\Service\Error\ErrorReporter;
+use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminAuthorizationFactory;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAsyncQueue;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAsyncResponse;
@@ -23,6 +26,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAsyncResponseProcessor;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConnectionTransaction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeExceptionMasker;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLocaleResolver;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeRouteResolver;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeServiceInputProcessor;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeStore;
@@ -121,7 +125,8 @@ final class AsyncSchedulerTest extends TestCase
 
         $result = $this->scheduler()->schedule($this->call());
 
-        self::assertSame(['error' => FakeExceptionMasker::INTERNAL_ERROR], $result);
+        self::assertStringContainsString('Reference: ', $result['error']);
+        self::assertStringNotContainsString('getId()', $result['error']);
         self::assertSame(0, $this->transaction->getLevel());
     }
 
@@ -142,7 +147,10 @@ final class AsyncSchedulerTest extends TestCase
             $this->asyncQueue,
             new FakeAsyncResponseProcessor(),
             new OutputNormalizer(new Json()),
-            new ErrorMapper(new FakeExceptionMasker()),
+            new ErrorMapper(
+                new FakeExceptionMasker(),
+                new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic())
+            ),
             new TransactionBoundary($this->transaction)
         );
     }

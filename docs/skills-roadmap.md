@@ -29,7 +29,7 @@ Overview of all Magento admin areas, current skill coverage, and planned additio
 | `customer_data` | count, recent_signups, top_spenders, lookup_customer |
 | `config_reader` | Read config by path/scope |
 | `admin_navigator` | Search admin pages, direct links to entities |
-| `stock_level` / `stock_level_msi` | Stock of one SKU, legacy stock item or per MSI source and stock |
+| `stock_level` / `stock_level_msi` | Stock of up to 50 SKUs, legacy stock item or per MSI source and stock |
 
 ### Write (requires confirmation)
 | Skill | Actions |
@@ -39,6 +39,7 @@ Overview of all Magento admin areas, current skill coverage, and planned additio
 | `indexer_manager` | status, reindex, reindex_all, set_mode |
 | `cms_data` | list_pages, get_page, update_page, list_blocks, get_block, update_block |
 | `content_generator` | generate_description, generate_meta, generate_short_description |
+| `product_management` | list_attribute_sets, get_attribute_options, list_categories, create_product, duplicate_product (#418), add_configurable_variants |
 | `product_links` | get_links, add_links, remove_links, set_positions (#326) |
 
 ---

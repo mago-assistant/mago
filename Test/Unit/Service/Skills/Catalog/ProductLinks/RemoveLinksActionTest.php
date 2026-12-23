@@ -53,6 +53,26 @@ final class RemoveLinksActionTest extends TestCase
     }
 
     #[Test]
+    public function removingAllLinksIsRefusedIfTheCountGrowsPastTheLimitAfterPreview(): void
+    {
+        $gateway = (new FakeProductLinkGateway())->withProduct('CAM-1');
+        foreach (range(1, 200) as $position) {
+            $gateway->withProduct('LENS-' . $position)
+                ->withLink('CAM-1', LinkType::Related, 'LENS-' . $position, $position);
+        }
+        $action = $this->action($gateway);
+        self::assertNull($action->findRefusal(self::PARAMS));
+
+        $gateway->withLink('LENS-1', LinkType::Related, 'CAM-1', 1);
+        $result = $action->execute(self::PARAMS, 1);
+
+        self::assertSame([], $gateway->appliedChanges());
+        self::assertStringContainsString('201 product links', $result['error']);
+        self::assertSame($result, $action->findRefusal(self::PARAMS));
+        self::assertSame([], $action->getCautions(self::PARAMS, 1));
+    }
+
+    #[Test]
     public function itUsesTheCautionCardNotTheIrreversibleOne(): void
     {
         self::assertNotInstanceOf(IrreversibleActionInterface::class, $this->action($this->catalog()));

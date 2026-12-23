@@ -23,6 +23,9 @@ final class FakeChatService implements ChatServiceInterface
     /** @var array<int, array<string, mixed>> The messages of the last processMessage() */
     public array $processedMessages = [];
 
+    /** @var array<string, mixed> What processMessage() answers with */
+    public array $response = ['content' => '', 'tool_calls' => []];
+
     /** @var callable(array<string, mixed>): array<string, mixed> */
     private $resultFor;
 
@@ -38,7 +41,7 @@ final class FakeChatService implements ChatServiceInterface
     {
         $this->processedMessages = $messages;
 
-        return ['content' => '', 'tool_calls' => []];
+        return $this->response;
     }
 
     public function processMessageStreaming(

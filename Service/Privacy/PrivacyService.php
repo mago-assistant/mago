@@ -50,11 +50,12 @@ class PrivacyService
      *
      * @param array<string,array{0:string,1?:string}> $classes
      * @param array<string,mixed> $result
+     * @param array<array-key,string> $argumentTokens Values rehydrated for this call, including short ones
      * @return array<string,mixed>
      */
-    public function filterToolResult(array $classes, array $result): array
+    public function filterToolResult(array $classes, array $result, array $argumentTokens = []): array
     {
-        return $this->filter->filter($classes, $result);
+        return $this->filter->filter($classes, $result, $argumentTokens);
     }
 
     /**
@@ -113,15 +114,16 @@ class PrivacyService
      * address or its lookup finds nothing. Applied on every execution path (read, stream, confirm).
      *
      * @param array<array-key,mixed> $input
+     * @param array<array-key,string> $argumentTokens Collect the tokens to restore in error text
      * @return array<array-key,mixed>
      */
-    public function rehydrateArguments(array $input): array
+    public function rehydrateArguments(array $input, array &$argumentTokens = []): array
     {
         foreach ($input as $key => $value) {
             if (is_array($value)) {
-                $input[$key] = $this->rehydrateArguments($value);
+                $input[$key] = $this->rehydrateArguments($value, $argumentTokens);
             } elseif (is_string($value)) {
-                $input[$key] = $this->vault->rehydrate($this->canonicalTokens($value));
+                $input[$key] = $this->vault->rehydrate($this->canonicalTokens($value), $argumentTokens);
             }
         }
 

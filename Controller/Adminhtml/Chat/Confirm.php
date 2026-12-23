@@ -145,7 +145,7 @@ class Confirm extends Action implements HttpPostActionInterface
                 $this->shownFormHistory->restore($this->conversationRepository->getMessages($conversationId))
             );
 
-            $formattedMessages = $this->historyFormatter->format($messages);
+            $formattedMessages = $this->historyFormatter->format($messages, true);
 
             $heldConfirm = null;
             $result = $this->chatService->processMessageStreaming(
