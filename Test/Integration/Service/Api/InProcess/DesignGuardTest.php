@@ -59,8 +59,11 @@ final class DesignGuardTest extends TestCase
         $result = $this->dispatchRolledBack(self::PAGE_ROUTE_RESOURCES, $this->pageCall());
 
         self::assertSame(
-            ['error' => 'You are not allowed to change CMS pages design settings. '
-                . 'This needs the Magento_Cms::save_design permission.'],
+            [
+                'error' => 'You are not allowed to change CMS pages design settings. '
+                    . 'This needs the Magento_Cms::save_design permission.',
+                'error_code' => 'access_denied',
+            ],
             $result
         );
     }
@@ -83,8 +86,11 @@ final class DesignGuardTest extends TestCase
         $result = $this->dispatchRolledBack(self::PRODUCT_ROUTE_RESOURCES, $this->productCall());
 
         self::assertSame(
-            ['error' => 'Not allowed to edit the product\'s design attributes. '
-                . 'This needs the Magento_Catalog::edit_product_design permission.'],
+            [
+                'error' => 'Not allowed to edit the product\'s design attributes. '
+                    . 'This needs the Magento_Catalog::edit_product_design permission.',
+                'error_code' => 'access_denied',
+            ],
             $result
         );
     }

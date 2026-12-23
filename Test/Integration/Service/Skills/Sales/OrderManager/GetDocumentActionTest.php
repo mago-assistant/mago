@@ -64,7 +64,7 @@ class GetDocumentActionTest extends TestCase
     public function itReportsADocumentNumberThatDoesNotExist(): void
     {
         $result = $this->getDocument('credit_memo', 'IT-4999');
-        self::assertSame('No credit memo has number IT-4999', $result['error']);
+        self::assertSame('not_found', $result['error_code']);
     }
 
     private function getDocument(string $documentType, string $documentNumber): array

@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\ReviewManager;
 use Magento\Review\Model\ResourceModel\Review as ReviewResource;
 use Magento\Review\Model\Review;
 use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Catalog\ReviewManager\ApproveAction;
 use MagoAssistant\Mago\Service\Skills\Catalog\ReviewManager\ReviewServices;
 use PHPUnit\Framework\Attributes\Test;
@@ -44,7 +45,7 @@ class ApproveActionTest extends TestCase
     {
         $action = $this->actionWithReviews([]);
 
-        self::assertSame(['error' => 'Review not found: 99'], $action->execute(['review_id' => 99], 1));
+        self::assertSame(ToolError::NotFound->result(), $action->execute(['review_id' => 99], 1));
     }
 
     /**

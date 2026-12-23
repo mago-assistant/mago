@@ -19,6 +19,7 @@ use MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\FilterAttributes
 use MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\OptionSelection;
 use MagoAssistant\Mago\Service\Skills\Catalog\LayeredNavigation\UpdateFilterAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -131,8 +132,26 @@ class OptionActionsTest extends TestCase
             ->execute(['attribute' => 'resolution', 'option_ids' => [105, 104, 103]], 1);
 
         self::assertStringStartsWith('Deleting "12 MP" failed: The tool failed unexpectedly.', $result['error']);
+        self::assertSame('partly_completed', $result['error_code']);
         self::assertSame(['8mp'], $result['deleted']);
         self::assertSame(['12 MP', '24 MP'], $result['not_deleted']);
+
+        $seen = PrivacyFixture::filter()->filter($this->deleteAction()->getFieldClassification(), $result);
+        self::assertSame(['8mp'], $seen['deleted']);
+        self::assertSame(['12 MP', '24 MP'], $seen['not_deleted']);
+        self::assertStringNotContainsString('Deleting', $seen['error']);
+    }
+
+    #[Test]
+    public function aDeleteThatFailsAtTheFirstOptionIsAPlainFailure(): void
+    {
+        $optionManagement = $this->createStub(ProductAttributeOptionManagementInterface::class);
+        $optionManagement->method('delete')->willThrowException(new \RuntimeException('Lock wait timeout'));
+
+        $result = $this->deleteAction(optionManagement: $optionManagement)
+            ->execute(['attribute' => 'resolution', 'option_ids' => [105]], 1);
+
+        self::assertSame(['error'], array_keys($result));
     }
 
     #[Test]

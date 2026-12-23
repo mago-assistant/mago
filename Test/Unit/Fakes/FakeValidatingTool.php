@@ -20,11 +20,13 @@ final class FakeValidatingTool implements ToolInterface, ValidatingToolInterface
 
     /**
      * @param string[] $knownIds
+     * @param string[] $declaredIds
      */
     public function __construct(
         private readonly string $name,
         private readonly array $knownIds,
-        private readonly string $acl = 'Magento_Backend::cache'
+        private readonly string $acl = 'Magento_Backend::cache',
+        private readonly array $declaredIds = []
     ) {
     }
 
@@ -45,7 +47,12 @@ final class FakeValidatingTool implements ToolInterface, ValidatingToolInterface
 
     public function getParameterSchema(): array
     {
-        return ['type' => 'object', 'properties' => ['args' => ['type' => 'array']]];
+        $properties = ['args' => ['type' => 'array']];
+        if ($this->declaredIds !== []) {
+            $properties['id'] = ['type' => 'string', 'enum' => $this->declaredIds];
+        }
+
+        return ['type' => 'object', 'properties' => $properties];
     }
 
     public function execute(array $params): array

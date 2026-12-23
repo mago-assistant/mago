@@ -12,7 +12,8 @@ const chatPanel = new ChatPanel();
  * The request runs through the real controller and ChatService; only the provider is WireMock
  * (wiremock/mappings/unknown-tool-id.json). The mocked model asks for a write on an id the store
  * does not have. The tool refuses it before any confirmation card, and the provider only answers
- * with the corrected suggestion when the next request carries that refusal and the valid list (#131).
+ * with the corrected suggestion when the next request carries Mago's own sentence for it (#131) and not
+ * the tool's diagnostic, which quotes the submitted id (#440).
  */
 test.describe('Unknown tool id', () => {
   test('Refuses a reindex of an unknown indexer without a confirmation card', async ({page}) => {

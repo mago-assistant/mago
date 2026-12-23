@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Privacy;
 
+use MagoAssistant\Mago\Service\Error\ToolFailureFormatter;
+
 /**
  * The single choke point (issue #97): a tool result is filtered here before it becomes the tool
  * message sent to the LLM (ChatService::executeTool()'s return). The classification comes from the
@@ -25,35 +27,37 @@ class PrivacyFilter
      */
     public const NEVER_PUBLIC = ['admin_url' => 'url'];
 
-    /**
-     * Kept whatever the classification so a tool's failure or ACL denial can still be explained,
-     * otherwise a failing action would reach the model as {}. The value is still run through the
-     * heuristic and the vault conceal pass. "message" is deliberately not here: it carries a tool's
-     * ordinary answer, not its failure, and a sentence is exactly where an identifier travels
-     * unrecognised. A tool that answers in prose declares that prose like any other field.
-     */
-    private const ALWAYS_ALLOW = ['error'];
-
     public function __construct(
         private readonly ConversationVault $vault,
-        private readonly PiiHeuristic $heuristic
+        private readonly PiiHeuristic $heuristic,
+        private readonly ToolFailureFormatter $failures
     ) {
     }
 
     /**
      * @param array<string,array{0:string,1?:string}> $classes
      * @param array<string,mixed> $result
-     * @param array<array-key,string> $argumentTokens Rehydrated value => token for this call
+     * @param string $source The tool and action the result is from, for the log entry of a failure
      * @return array<string,mixed>
      */
-    public function filter(array $classes, array $result, array $argumentTokens = []): array
+    public function filter(array $classes, array $result, string $source = ''): array
     {
-        return $this->apply($result, $classes, null, $argumentTokens);
+        return $this->apply($result, $classes, null, true, $source);
+    }
+
+    public function storedResult(string $content): string
+    {
+        return $this->failures->storedResult($content);
+    }
+
+    public function storedStatus(string $message): string
+    {
+        return $this->failures->storedStatus($message);
     }
 
     /**
      * Dotted paths of the scalars filter() drops only because no rule covers them. A declared STRIP
-     * and the always-allowed keys are deliberate, so they are not reported. Tool authors use this to
+     * and the failure envelope are deliberate, so they are not reported. Tool authors use this to
      * find fields they forgot to classify (mago:tool:verify).
      *
      * @param array<string,array{0:string,1?:string}> $classes
@@ -88,6 +92,9 @@ class PrivacyFilter
      */
     private function collectUndeclared(array $node, array $classes, ?array $inherited, string $path): array
     {
+        if ($this->failures->isFailure($node, $path === '')) {
+            $node = $this->failures->progressOf($node);
+        }
         $found = [];
         foreach ($node as $key => $value) {
             $rule = $this->ruleFor($key, $classes, $inherited);
@@ -103,7 +110,7 @@ class PrivacyFilter
                 continue;
             }
 
-            if ($rule === null && !in_array($key, self::ALWAYS_ALLOW, true)) {
+            if ($rule === null) {
                 $found[] = $childPath;
             }
         }
@@ -115,12 +122,20 @@ class PrivacyFilter
      * @param array<array-key,mixed> $node
      * @param array<string,array{0:string,1?:string}> $classes
      * @param array{0:string,1?:string}|null $inherited Rule for numeric keys, from the enclosing key
-     * @param array<array-key,string> $argumentTokens
+     * @param bool $topLevel
+     * @param string $source
      * @return array<array-key,mixed>
      */
-    private function apply(array $node, array $classes, ?array $inherited, array $argumentTokens): array
+    private function apply(array $node, array $classes, ?array $inherited, bool $topLevel, string $source): array
     {
         $out = [];
+        // Even a wildcard-public tool cannot publish a diagnostic. A wildcard strip must
+        // still leave the action marked as failed. What a partly completed write did goes on
+        // through the field rules like any other result.
+        if ($this->failures->isFailure($node, $topLevel)) {
+            $out = $this->failures->format($node, $source);
+            $node = $this->failures->progressOf($node);
+        }
         foreach ($node as $key => $value) {
             $keyStr = is_string($key) ? $key : null;
             $rule = $this->ruleFor($key, $classes, $inherited);
@@ -133,12 +148,7 @@ class PrivacyFilter
             }
 
             if (is_array($value)) {
-                $out[$key] = $this->apply($value, $classes, $keyStr !== null ? $rule : $inherited, $argumentTokens);
-                continue;
-            }
-
-            if ($keyStr !== null && in_array($keyStr, self::ALWAYS_ALLOW, true)) {
-                $out[$key] = $this->keep($value, $argumentTokens);
+                $out[$key] = $this->apply($value, $classes, $keyStr !== null ? $rule : $inherited, false, $source);
                 continue;
             }
 
@@ -165,14 +175,12 @@ class PrivacyFilter
     }
 
     /**
-     * A kept value (public or envelope) still goes through the PII heuristic: a rehydrated argument
+     * A public value still goes through the PII heuristic: a rehydrated argument
      * the tool echoes back (a lookup miss repeating the search email in its message, or
      * search_orders echoing the query) would otherwise cross to the LLM raw. The vault returns the
      * same token, so the model's continuity is unaffected; a non-string is left as is.
-     *
-     * @param array<array-key,string> $argumentTokens
      */
-    private function keep(mixed $value, array $argumentTokens = []): mixed
+    private function keep(mixed $value): mixed
     {
         if (!is_string($value)) {
             return $value;
@@ -190,10 +198,7 @@ class PrivacyFilter
         // A value the vault already tokenised (an order number, an id) has no signature the
         // heuristic can match when a tool echoes it back in free text; the vault itself does.
         $value = $this->vault->concealKnownValues($value);
-        $value = $this->heuristic->tokeniseFreeText($value, $this->vault);
 
-        // Mask short arguments last. A single digit could otherwise break up a phone number
-        // or email address before the heuristic recognises it.
-        return $argumentTokens === [] ? $value : $this->vault->concealArguments($value, $argumentTokens);
+        return $this->heuristic->tokeniseFreeText($value, $this->vault);
     }
 }

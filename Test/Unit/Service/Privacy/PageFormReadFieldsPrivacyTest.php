@@ -7,9 +7,8 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Privacy;
 
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Skills\Form\PageForm\ReadFieldsAction;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -28,7 +27,7 @@ class PageFormReadFieldsPrivacyTest extends TestCase
     {
         $classes = (new \ReflectionClass(ReadFieldsAction::class))->newInstanceWithoutConstructor()->getFieldClassification();
 
-        return (new PrivacyFilter($vault, new PiiHeuristic()))->filter($classes, $result);
+        return PrivacyFixture::filter($vault)->filter($classes, $result);
     }
 
     #[Test]

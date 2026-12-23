@@ -19,10 +19,9 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Flag\FlagRepository;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
-use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -50,6 +49,26 @@ final class LoadTest extends TestCase
         $this->load($vault, ['The review says ' . $review]);
 
         self::assertSame('The review says ' . $review, $this->response['messages'][0]['content']);
+    }
+
+    #[Test]
+    public function aLegacyFailureIsFilteredInBothTheStoredResultAndTheStatusLine(): void
+    {
+        $this->loadMessages(new ConversationVault(), [
+            [
+                'role' => 'assistant',
+                'content' => '',
+                'tool_calls' => json_encode([['id' => 'call_1', 'status' => 'failed', 'status_error' => 'OLD_MARKER']]),
+            ],
+            ['role' => 'tool', 'tool_call_id' => 'call_1', 'content' => '{"error":"OLD_MARKER"}'],
+        ]);
+
+        self::assertStringNotContainsString('OLD_MARKER', (string)json_encode($this->response));
+        $messages = $this->response['messages'];
+        $call = json_decode($messages[0]['tool_calls'], true)[0];
+        self::assertSame('failed', $call['status']);
+        self::assertStringContainsString('Reference: ', $call['status_error']);
+        self::assertSame($call['status_error'], json_decode($messages[1]['content'], true)['error']);
     }
 
     #[Test]
@@ -153,7 +172,7 @@ final class LoadTest extends TestCase
             $this->context(),
             $repository,
             $this->jsonFactory(),
-            new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
+            PrivacyFixture::service($vault),
             (new \ReflectionClass(FlagRepository::class))->newInstanceWithoutConstructor(),
             new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic()),
             new Json(),

@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Seo\UrlRewriteManager;
 use Magento\UrlRewrite\Model\ResourceModel\UrlRewrite as UrlRewriteResource;
 use Magento\UrlRewrite\Model\UrlRewriteFactory;
 use MagoAssistant\Mago\Api\Skill\IrreversibleActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
@@ -102,7 +103,7 @@ class DeleteAction implements IrreversibleActionInterface
             $this->urlRewriteResource->load($urlRewrite, $rewriteId);
 
             if (!$urlRewrite->getId()) {
-                return ['error' => 'URL rewrite with ID ' . $rewriteId . ' not found'];
+                return ToolError::NotFound->result();
             }
 
             $entityType = $urlRewrite->getData('entity_type');

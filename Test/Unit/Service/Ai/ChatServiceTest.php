@@ -17,6 +17,12 @@ use MagoAssistant\Mago\Api\Config\RepositoryInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Logger\DebugLogger;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
+use MagoAssistant\Mago\Model\WebApi\ChatManagement;
+use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
+use MagoAssistant\Mago\Service\Conversation\ListedConversations;
+use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
+use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Model\Ai\CompositePromptContributor;
 use MagoAssistant\Mago\Service\Ai\AiNotConfiguredException;
 use MagoAssistant\Mago\Service\Ai\AnswerWidgets;
@@ -27,7 +33,6 @@ use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Skills\PermissionChecker;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
@@ -40,6 +45,8 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminAwareAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeExportableAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCautionedAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeUserContext;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeHighImpactTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCallPreviewTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeIrreversibleAction;
@@ -55,6 +62,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUsageLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeValidatingTool;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -107,20 +115,21 @@ final class ChatServiceTest extends TestCase
         ?PrivacyService $privacy = null,
         bool $answerWidgets = false,
         bool $isDebugEnabled = false,
-        ?PromptContributorInterface $promptContributor = null,
-        ?ErrorReporter $reporter = null
+        ?PromptContributorInterface $promptContributor = null
     ): ChatService
     {
-        $authorization = $this->createMock(AuthorizationInterface::class);
+        $authorization = $this->createStub(AuthorizationInterface::class);
         $authorization->method('isAllowed')->willReturn(true);
 
         $cmsData = new FakeSkill('cms_data', $authorization, [
             'list_pages' => new FakeAction('list_pages', true, ['query' => ['type' => 'string']], 'Always mention the page count.'),
             'update_page' => new FakeAction('update_page', false, ['content' => ['type' => 'string']]),
-            'check_links' => new FakeAction('check_links', true, [], '', ['error' => 'Link checker is offline']),
+            'check_links' => new FakeAction('check_links', true, [], '', [
+                'error' => 'DIAGNOSTIC_MARKER jan@example.com token=synthetic-value',
+            ]),
         ]);
 
-        $checker = $this->createMock(PermissionChecker::class);
+        $checker = $this->createStub(PermissionChecker::class);
         $checker->method('isAllowed')->willReturnCallback(
             fn (int $adminUserId, string $skill, string $action): bool => match ($this->grants[$skill] ?? 'disabled') {
                 'write' => true,
@@ -129,8 +138,8 @@ final class ChatServiceTest extends TestCase
             }
         );
 
-        $client = $this->createMock(Client::class);
-        $client->method('resolve')->willReturn($this->createMock(AiClientInterface::class));
+        $client = $this->createStub(Client::class);
+        $client->method('resolve')->willReturn($this->createStub(AiClientInterface::class));
         $client->method('chat')->willReturnCallback(function (AiClientInterface $c, array $messages): array {
             $this->requests[] = $messages;
             return array_shift($this->responses) ?? ['content' => 'done', 'tool_calls' => []];
@@ -164,7 +173,7 @@ final class ChatServiceTest extends TestCase
             $client,
             $toolRegistry,
             new DebugLogger($this->debugLog, $json, $config),
-            $reporter ?? new ErrorReporter(new ErrorLogger(new FakeLogger(), $json), new PiiHeuristic()),
+            new ErrorReporter(new ErrorLogger(new FakeLogger(), $json), new PiiHeuristic()),
             $this->usageLogger,
             new StoreScopeContext($this->singleStoreManager()),
             new AnswerWidgets(new ErrorLogger(new FakeLogger(), new Json())),
@@ -180,7 +189,7 @@ final class ChatServiceTest extends TestCase
     {
         $vault ??= new ConversationVault();
 
-        return new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic());
+        return PrivacyFixture::service($vault, $this->errorLog);
     }
 
     /**
@@ -569,9 +578,134 @@ final class ChatServiceTest extends TestCase
             $events[] = $type . ':' . ($data['status'] ?? '') . ($data['status'] === 'failed' ? ':' . $data['message'] : '');
         };
 
-        $this->chatService->processMessageStreaming([$this->userMessage()], $onChunk, null, self::ADMIN_ID);
+        $result = $this->chatService->processMessageStreaming([$this->userMessage()], $onChunk, null, self::ADMIN_ID);
 
-        self::assertSame(['tool_status:running', 'tool_status:failed:Link checker is offline'], $events);
+        $toolMessage = $this->lastMessageOfRole($this->requests[1], 'tool');
+        $error = json_decode($toolMessage['content'], true)['error'];
+        self::assertSame(1, preg_match('/Reference: ([a-f0-9]{8})$/', $error, $matches));
+        self::assertSame(['tool_status:running', 'tool_status:failed:' . $error], $events);
+        self::assertSame($error, $result['executed_tool_calls'][0]['status_error']);
+        self::assertStringNotContainsString('DIAGNOSTIC_MARKER', (string)json_encode([$result, $this->requests]));
+        $log = $this->errorLog->getMessages();
+        self::assertCount(1, $log);
+        self::assertStringContainsString('[' . $matches[1] . '] DIAGNOSTIC_MARKER [email] token=[redacted]', $log[0]);
+        self::assertStringContainsString('Tool Error cms_data check_links', $log[0]);
+    }
+
+    #[Test]
+    public function debugModeDoesNotChangeTheProviderViewOfAKnownFailure(): void
+    {
+        $this->grants['addon'] = 'read';
+        $tool = (new FakeTool('addon', ['list'], ['list']))->withResult([
+            'error_code' => 'missing_store_view',
+            'error' => 'DIAGNOSTIC_MARKER',
+            'message' => 'DIAGNOSTIC_MARKER',
+        ]);
+        foreach ([false, true] as $debug) {
+            $this->responses = [[
+                'content' => '',
+                'tool_calls' => [['id' => 'call_1', 'name' => 'addon', 'input' => ['action' => 'list']]],
+            ]];
+            $this->buildChatService([$tool], isDebugEnabled: $debug)
+                ->processMessage([$this->userMessage()], null, self::ADMIN_ID);
+            self::assertStringNotContainsString('DIAGNOSTIC_MARKER', implode("\n", $this->debugLog->getMessages()));
+        }
+
+        self::assertSame($this->requests[1], $this->requests[3]);
+        $message = $this->lastMessageOfRole($this->requests[1], 'tool');
+        self::assertSame(
+            ['error' => 'Choose a store view.', 'error_code' => 'missing_store_view'],
+            json_decode($message['content'], true)
+        );
+        self::assertSame([], $this->errorLog->getMessages());
+    }
+
+    #[Test]
+    public function aRefusalBeforeConfirmationAlsoUsesTheFailureFormat(): void
+    {
+        $this->grants['addon'] = 'write';
+        $tool = new FakeValidatingTool('addon', ['DIAGNOSTIC_MARKER']);
+        $this->responses = [[
+            'content' => '',
+            'tool_calls' => [['id' => 'call_1', 'name' => 'addon', 'input' => ['args' => ['invalid']]]],
+        ]];
+        $result = $this->buildChatService([$tool])->processMessageStreaming(
+            [$this->userMessage()],
+            static function (): void {
+            },
+            null,
+            self::ADMIN_ID
+        );
+
+        self::assertSame(1, $tool->getRefusalChecks());
+        self::assertSame('failed', $result['executed_tool_calls'][0]['status']);
+        $message = $this->lastMessageOfRole($this->requests[1], 'tool');
+        self::assertStringContainsString('Reference: ', $message['content']);
+        self::assertStringNotContainsString('Unknown id', $message['content']);
+        self::assertStringNotContainsString('DIAGNOSTIC_MARKER', (string)json_encode([$result, $this->requests]));
+    }
+
+    #[Test]
+    public function aConfirmedRestWriteStoresOnlyTheFailureSentToTheProviderAndReusesItOnReopen(): void
+    {
+        $this->grants['addon'] = 'write';
+        $tool = (new FakeTool('addon', ['save'], []))->withResult(['error' => 'DIAGNOSTIC_MARKER']);
+        $service = $this->buildChatService([$tool], isDebugEnabled: true);
+        $repository = new FakeConversationRepository();
+        $json = new Json();
+        $policy = new CompositePolicy();
+        $rest = new ChatManagement(
+            $service,
+            $repository,
+            new FakeUserContext(self::ADMIN_ID),
+            $json,
+            new ErrorReporter(new ErrorLogger($this->errorLog, $json), new PiiHeuristic()),
+            $this->privacyService(),
+            new ConfirmationClaim($repository, $json, $policy),
+            new ListedConversations($repository, $policy),
+            $policy,
+            new ProposalSuperseder($repository, $json),
+            new ImageAttachmentValidator($json)
+        );
+        $id = $repository->create(self::ADMIN_ID);
+        $proposal = $repository->addMessage($id, 'assistant', '', [
+            ['id' => 'call_1', 'name' => 'addon', 'input' => ['action' => 'save']],
+        ], true);
+
+        $response = $json->unserialize($rest->confirmAction($proposal));
+        $failure = $response['tool_results']['call_1'];
+        self::assertStringContainsString('Reference: ', $failure['error']);
+        $stored = $repository->getMessages($id);
+        self::assertSame($failure, $json->unserialize($this->lastMessageOfRole($stored, 'tool')['content']));
+        $reopened = $rest->getConversation($id);
+        $rest->sendMessage('What happened?', $id);
+        self::assertCount(2, $this->requests);
+        foreach ($this->requests as $request) {
+            $result = $this->lastMessageOfRole($request, 'tool');
+            self::assertSame('call_1', $result['tool_call_id']);
+            self::assertSame($failure, $json->unserialize($result['content']));
+        }
+        self::assertStringNotContainsString('DIAGNOSTIC_MARKER', (string)json_encode([
+            $stored, $response, $reopened, $this->requests, $this->debugLog->getMessages(),
+        ]));
+        self::assertCount(1, $this->errorLog->getMessages());
+    }
+
+    #[Test]
+    public function aConversationSavedBeforeTheChangeIsFilteredForBothProviderPaths(): void
+    {
+        $legacy = $this->confirmedWrite(['error' => 'DIAGNOSTIC_MARKER', 'detail' => 'DIAGNOSTIC_MARKER']);
+        $legacy[1]['tool_calls'][0]['status_error'] = 'DIAGNOSTIC_MARKER';
+        $legacy[] = $this->userMessage();
+        $this->chatService->processMessage($legacy, 42, self::ADMIN_ID);
+        $this->chatService->processMessageStreaming($legacy, static function (): void {
+        }, 42, self::ADMIN_ID);
+
+        self::assertCount(2, $this->requests);
+        foreach ($this->requests as $request) {
+            self::assertStringNotContainsString('DIAGNOSTIC_MARKER', (string)json_encode($request));
+            self::assertStringContainsString('Reference: ', $this->lastMessageOfRole($request, 'tool')['content']);
+        }
     }
 
     #[Test]
@@ -590,7 +724,7 @@ final class ChatServiceTest extends TestCase
 
         $toolResult = $this->lastMessageOfRole($this->requests[1], 'tool');
         self::assertStringContainsString('Access denied', $toolResult['content']);
-        self::assertStringContainsString('cms_data', $toolResult['content']);
+        self::assertSame('access_denied', json_decode($toolResult['content'], true)['error_code']);
     }
 
     #[Test]
@@ -1196,6 +1330,35 @@ final class ChatServiceTest extends TestCase
         self::assertArrayNotHasKey('client_directive', $results['call_1']);
     }
 
+    /**
+     * Cut like any other result, a long list of what was done would take the error with it
+     */
+    #[Test]
+    public function aPartlyCompletedWriteStaysAFailureWhenItsListIsTooBigToKeep(): void
+    {
+        $service = $this->serviceWithTool((new FakeTool('options', ['delete'], []))->withResult([
+            'error' => 'DIAGNOSTIC_MARKER',
+            'error_code' => 'partly_completed',
+            'deleted' => array_fill(0, 40, str_repeat('a', 500)),
+        ]));
+
+        $events = [];
+        $results = $service->executeConfirmedTools(
+            [['id' => 'call_1', 'name' => 'options', 'input' => ['action' => 'delete']]],
+            null,
+            function (string $event, array $data) use (&$events): void {
+                $events[] = [$event, $data['status'] ?? null, $data['message'] ?? null];
+            }
+        );
+
+        $result = $results['call_1'];
+        self::assertTrue($result['_truncated']);
+        self::assertSame('partly_completed', $result['error_code']);
+        self::assertStringStartsWith('This action stopped partway.', $result['error']);
+        self::assertContains(['tool_status', 'failed', $result['error']], $events);
+        self::assertStringNotContainsString('DIAGNOSTIC_MARKER', (string)json_encode($result));
+    }
+
     #[Test]
     public function itForgetsTheTokensOfRowsTheResponseCapCutOff(): void
     {
@@ -1559,51 +1722,41 @@ final class ChatServiceTest extends TestCase
     }
 
     #[Test]
-    public function itConcealsEvenShortArgumentsInErrorsSentToTheProvider(): void
+    public function anErrorNeverSendsTheRealValueOfAnArgumentToTheProvider(): void
     {
         $vault = new ConversationVault();
         $vault->tokenise('Li', 'name');
-        $vault->tokenise('XYZ', 'order');
-        $reporter = new ErrorReporter(new ErrorLogger(new FakeLogger(), new Json()), new PiiHeuristic());
-        $failure = $reporter->reportRouteFailure(new LocalizedException(__('Private text')));
-        // Force a collision between the rehydrated id and part of the issued reference.
-        $id = substr($failure, -1);
-        $vault->tokenise($id, 'customer');
         $lookup = new FakeAction('find', true, ['filters' => ['type' => 'array']], '', [
-            'error' => 'XYZ: Li (#' . $id . ') ' . $failure,
             'items' => [['error' => 'Missing Li']],
-            'summary' => 'Value ' . $id,
         ]);
         $this->grants['lookup'] = 'read';
         $service = $this->buildChatService(
             [new FakeSkill('lookup', new FakeAuthorization(), ['find' => $lookup])],
-            $this->privacyService($vault),
-            reporter: $reporter
+            $this->privacyService($vault)
         );
         $this->responses = [[
             'content' => '',
             'tool_calls' => [[
                 'id' => 'call_1',
                 'name' => 'lookup',
-                'input' => ['action' => 'find', 'filters' => ['mago://name\_1', '#mago://customer_1']],
+                'input' => ['action' => 'find', 'filters' => ['mago://name\_1']],
             ]],
         ]];
 
         $service->processMessage([$this->userMessage()], null, self::ADMIN_ID);
 
-        self::assertSame(['Li', '#' . $id], $lookup->executedParams()['filters']);
+        self::assertSame(['Li'], $lookup->executedParams()['filters']);
         $sent = $this->lastMessageOfRole($this->requests[1], 'tool')['content'];
         self::assertStringNotContainsString('Li', $sent);
-        self::assertStringContainsString('XYZ: mago://name_1 (#mago://customer_1) ' . $failure, $sent);
-        self::assertStringContainsString('Missing mago://name_1', $sent);
-        self::assertStringContainsString('Value ' . $id, $sent);
+        self::assertStringContainsString('Reference: ', $sent);
     }
 
     #[Test]
-    public function aThrownErrorOnConfirmationAlsoConcealsTheShortValue(): void
+    public function aThrownErrorOnConfirmationNeverReturnsTheRealValue(): void
     {
         $vault = new ConversationVault();
         $token = $vault->tokenise('Li', 'name');
+        $log = new FakeLogger();
         $write = $this->createMock(ActionInterface::class);
         $write->method('getName')->willReturn('save');
         $write->method('getParameterSchema')->willReturn(['name' => ['type' => 'string']]);
@@ -1613,7 +1766,7 @@ final class ChatServiceTest extends TestCase
         $this->grants['writer'] = 'write';
         $service = $this->buildChatService(
             [new FakeSkill('writer', new FakeAuthorization(), ['save' => $write])],
-            $this->privacyService($vault)
+            PrivacyFixture::service($vault, $log)
         );
 
         $result = $service->executeConfirmedTools([[
@@ -1622,7 +1775,10 @@ final class ChatServiceTest extends TestCase
             'input' => ['action' => 'save', 'name' => $token],
         ]], self::ADMIN_ID);
 
-        self::assertSame(['error' => 'Cannot save ' . $token], $result['call_1']);
+        self::assertSame(['error'], array_keys($result['call_1']));
+        self::assertStringContainsString('Reference: ', $result['call_1']['error']);
+        self::assertStringNotContainsString('Cannot save', $result['call_1']['error']);
+        self::assertStringContainsString('Cannot save Li', implode("\n", $log->getMessages()));
     }
 
     #[Test]
@@ -1805,7 +1961,7 @@ final class ChatServiceTest extends TestCase
         ], self::ADMIN_ID);
 
         self::assertStringContainsString('control character', (string)($results['call_1']['error'] ?? ''));
-        self::assertStringContainsString('"content"', (string)$results['call_1']['error']);
+        self::assertSame('invalid_character', $results['call_1']['error_code']);
         self::assertArrayNotHasKey('error', $results['call_2'], 'tab and line breaks are ordinary text');
     }
 
@@ -1999,7 +2155,7 @@ final class ChatServiceTest extends TestCase
         }, null, self::ADMIN_ID);
 
         self::assertSame(0, $tool->getRefusalChecks());
-        self::assertStringContainsString('you have not been given it', (string)json_encode($this->requests[1]));
+        self::assertStringContainsString('access_denied', (string)json_encode($this->requests[1]));
     }
 
     #[Test]

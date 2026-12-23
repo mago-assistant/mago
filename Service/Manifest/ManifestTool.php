@@ -16,6 +16,7 @@ use MagoAssistant\Mago\Api\Tool\CategorisedToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
 use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\PresentableToolInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
@@ -53,6 +54,8 @@ class ManifestTool implements
     private const RESULT_KEY = 'result';
     private const LINKS_KEY = '_links';
     private const ADMIN_URL_KEY = 'admin_url';
+    private const COMPLETED_STEPS_KEY = 'completed_steps';
+    private const FAILED_STEP_KEY = 'failed_step';
     private const NO_MESSAGE = 'The call failed without saying why, at step ';
 
     /**
@@ -140,8 +143,8 @@ class ManifestTool implements
     }
 
     /**
-     * The manifest's field rules, plus the rules for the structure this tool adds itself: its own
-     * error message, the `items` / `total_count` wrapper of a list and the `_links` it builds. The
+     * The manifest's field rules, plus the rules for the structure this tool adds itself:
+     * the `items` / `total_count` wrapper of a list and the `_links` it builds. The
      * privacy filter matches keys by name at every depth, so those structure rules would also open
      * a route's own field of the same name; guardStructure() takes such a field out of the result
      * before the filter sees it.
@@ -161,16 +164,15 @@ class ManifestTool implements
     }
 
     /**
-     * Rules the manifest cannot change. The error message is this tool's own: under a catch-all of
-     * strip the filter would drop it, and a failed write would read as done. The url of a link is
-     * signed with the admin secret key, so the model only ever sees a token for it.
+     * Rules the manifest cannot change. The url of a link is signed with the admin secret
+     * key, so the model only ever sees a token for it. Failures are handled before field rules.
      *
      * @param ActionDef $action
      * @return array<string, array{0: string, 1?: string}>
      */
     private function forcedRules(array $action): array
     {
-        $rules = [self::ERROR_KEY => [PiiClass::PUBLIC]];
+        $rules = [];
         if ($action['links'] !== []) {
             $rules['url'] = [PiiClass::TOKENISE, 'url'];
         }
@@ -180,7 +182,8 @@ class ManifestTool implements
 
     /**
      * Rules for the rest of the structure this tool adds, where the manifest gave none: the `items`
-     * and `total_count` of a list, the bare `result` of a write, and the label of a link.
+     * and `total_count` of a list, the bare `result` of a write, the label of a link, and the steps
+     * of an action that stopped partway.
      *
      * @param ActionDef $action
      * @return array<string, array{0: string, 1?: string}>
@@ -197,6 +200,10 @@ class ManifestTool implements
         if ($action['links'] !== []) {
             $rules['_links'] = [PiiClass::PUBLIC];
             $rules['label'] = [PiiClass::PUBLIC];
+        }
+        if (count($action['steps']) > 1) {
+            $rules[self::COMPLETED_STEPS_KEY] = [PiiClass::PUBLIC];
+            $rules[self::FAILED_STEP_KEY] = [PiiClass::PUBLIC];
         }
 
         return array_diff_key($rules, $action['fields']);
@@ -352,13 +359,14 @@ class ManifestTool implements
             }
             $response = $this->call($action, $step, $values, $steps, $adminUserId, $storeCode);
             if ($this->isFailure($response)) {
+                // After a write the reason alone would hide that something changed
+                if ($written === [] && isset($response['error_code'])) {
+                    return $response;
+                }
                 $message = trim($response[self::ERROR_KEY]);
+                $message = $message === '' ? self::NO_MESSAGE . $step['name'] . '.' : $message;
 
-                return $this->failed($this->afterEarlierSteps(
-                    $message === '' ? self::NO_MESSAGE . $step['name'] . '.' : $message,
-                    $step,
-                    $written
-                ));
+                return $written === [] ? $this->failed($message) : $this->stoppedAfter($message, $step, $written);
             }
             $steps[$step['name']] = $response;
             $ran[] = $step['name'];
@@ -422,26 +430,26 @@ class ManifestTool implements
      */
     private function isFailure(array $response): bool
     {
-        return count($response) === 1 && is_string($response[self::ERROR_KEY] ?? null);
+        return is_string($response[self::ERROR_KEY] ?? null)
+            && array_diff_key($response, [self::ERROR_KEY => true, 'error_code' => true]) === [];
     }
 
     /**
      * A later step that fails does not undo the steps before it. The model has to know which ones
-     * were carried out, or it reports the whole action as failed and repeats them.
+     * were carried out, or it reports the whole action as failed and repeats them. The names come
+     * from the manifest, so they reach the model; the route's own message only reaches the log.
      *
      * @param StepDef $step
      * @param list<string> $written
+     * @return array{error: string, error_code: string, completed_steps: list<string>, failed_step: string}
      */
-    private function afterEarlierSteps(string $message, array $step, array $written): string
+    private function stoppedAfter(string $message, array $step, array $written): array
     {
-        if ($written === []) {
-            return $message;
-        }
-        $several = count($written) > 1;
-
-        return 'Step ' . $step['name'] . ' failed: ' . $message . ' The earlier step' . ($several ? 's ' : ' ')
-            . implode(', ', $written) . ($several ? ' were' : ' was')
-            . ' already carried out and not undone; do not repeat ' . ($several ? 'them' : 'it') . '.';
+        return $this->failed('Step ' . $step['name'] . ' failed: ' . $message) + [
+            'error_code' => ToolError::PartlyCompleted->value,
+            self::COMPLETED_STEPS_KEY => $written,
+            self::FAILED_STEP_KEY => $step['name'],
+        ];
     }
 
     /**
@@ -660,7 +668,7 @@ class ManifestTool implements
         // A client_directive is carried to the admin's browser unfiltered; only a tool may send one.
         // The chat turns _links and admin_url into links in its answer, so those are this tool's
         // to add (from a <link>) and never a route's to bring along.
-        $reserved = [self::ERROR_KEY, self::DIRECTIVE_KEY, self::LINKS_KEY, self::ADMIN_URL_KEY];
+        $reserved = [self::ERROR_KEY, 'error_code', self::DIRECTIVE_KEY, self::LINKS_KEY, self::ADMIN_URL_KEY];
         if ($this->isPublicField($action, PiiClass::ANY)) {
             return $reserved;
         }

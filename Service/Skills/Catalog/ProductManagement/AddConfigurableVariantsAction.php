@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
@@ -73,6 +74,7 @@ class AddConfigurableVariantsAction implements ActionInterface
             'label' => [PiiClass::PUBLIC],
             'reused' => [PiiClass::PUBLIC],
             'created_so_far' => [PiiClass::PUBLIC],
+            'linked_so_far' => [PiiClass::PUBLIC],
             'url' => [PiiClass::TOKENISE, 'url'],
         ];
     }
@@ -104,7 +106,7 @@ TEXT;
 
         $parent = $this->apiClient->get('products/' . urlencode($parentSku), [], $adminUserId);
         if (isset($parent['error'])) {
-            return ['error' => 'Configurable parent not found: ' . $parentSku];
+            return $parent;
         }
         if (($parent['type_id'] ?? '') !== 'configurable') {
             return ['error' => 'Product "' . $parentSku . '" is not a configurable product'];
@@ -156,13 +158,13 @@ TEXT;
             foreach ($attributeCodes as $code) {
                 $value = trim((string)($variant['attributes'][$code] ?? ''));
                 if ($value === '') {
-                    return ['error' => 'Variant is missing a value for attribute "' . $code . '"'];
+                    return $this->failed('Variant is missing a value for attribute "' . $code . '"', $created);
                 }
                 $optionId = $attributes[$code]['by_label'][mb_strtolower($value)]
                     ?? (isset($attributes[$code]['ids'][$value]) ? $value : null);
                 if ($optionId === null) {
-                    return ['error' => 'Unknown option "' . $value . '" for attribute "' . $code
-                        . '". Use get_attribute_options to list valid options.'];
+                    return $this->failed('Unknown option "' . $value . '" for attribute "' . $code
+                        . '". Use get_attribute_options to list valid options.', $created);
                 }
                 $resolved[$code] = $optionId;
                 $usedOptionIds[$code][$optionId] = true;
@@ -175,7 +177,7 @@ TEXT;
             $existing = $this->apiClient->get('products/' . urlencode($childSku), [], $adminUserId);
             if (!isset($existing['error'])) {
                 if (($existing['type_id'] ?? '') !== 'simple') {
-                    return ['error' => 'SKU "' . $childSku . '" exists but is not a simple product'];
+                    return $this->failed('SKU "' . $childSku . '" exists but is not a simple product', $created);
                 }
                 $created[] = ['sku' => $childSku, 'label' => implode(' / ', $labelParts), 'reused' => true];
                 continue;
@@ -195,10 +197,10 @@ TEXT;
             ], $adminUserId);
 
             if (isset($result['error']) || !empty($result['not_created'])) {
-                return [
-                    'error' => 'Failed to create variant "' . $childSku . '": ' . ($result['error'] ?? 'not created'),
-                    'created_so_far' => array_column($created, 'sku'),
-                ];
+                return $this->failed(
+                    'Failed to create variant "' . $childSku . '": ' . ($result['error'] ?? 'not created'),
+                    $created
+                );
             }
 
             $created[] = ['sku' => $childSku, 'label' => implode(' / ', $labelParts)];
@@ -218,17 +220,23 @@ TEXT;
                 ],
             ], $adminUserId);
             if (isset($result['error']) && stripos($result['error'], 'already') === false) {
-                return ['error' => 'Failed to set option "' . $code . '" on parent: ' . $result['error']];
+                return $this->failed('Failed to set option "' . $code . '" on parent: ' . $result['error'], $created);
             }
         }
 
+        $linked = [];
         foreach ($created as $child) {
             $result = $this->apiClient->post('configurable-products/' . urlencode($parentSku) . '/child', [
                 'childSku' => $child['sku'],
             ], $adminUserId);
             if (isset($result['error']) && stripos($result['error'], 'already') === false) {
-                return ['error' => 'Failed to link variant "' . $child['sku'] . '": ' . $result['error']];
+                return $this->failed(
+                    'Failed to link variant "' . $child['sku'] . '": ' . $result['error'],
+                    $created,
+                    $linked
+                );
             }
+            $linked[] = $child['sku'];
         }
 
         return [
@@ -241,6 +249,29 @@ TEXT;
                     'url' => $this->secureAdminUrl->getUrl('catalog/product/edit', ['id' => $parent['id'] ?? '']),
                 ],
             ],
+        ];
+    }
+
+    /**
+     * Products created before the failure stay, and without a link the parent does not show them
+     *
+     * @param string $message
+     * @param list<array{sku: string, label: string, reused?: bool}> $created
+     * @param list<string> $linked
+     * @return array<string, mixed>
+     */
+    private function failed(string $message, array $created, array $linked = []): array
+    {
+        $new = array_column(array_filter($created, static fn (array $child): bool => empty($child['reused'])), 'sku');
+        if ($new === [] && $linked === []) {
+            return ['error' => $message];
+        }
+
+        return [
+            'error' => $message,
+            'error_code' => ToolError::PartlyCompleted->value,
+            'created_so_far' => $new,
+            'linked_so_far' => $linked,
         ];
     }
 

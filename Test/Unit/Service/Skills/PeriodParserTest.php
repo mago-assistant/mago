@@ -7,9 +7,12 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills;
 
 use Magento\Framework\Stdlib\DateTime\TimezoneInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
+use MagoAssistant\Mago\Api\Tool\ToolErrorException;
 use MagoAssistant\Mago\Service\Skills\PeriodParser;
 use MagoAssistant\Mago\Service\Time\StoreTime;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 class PeriodParserTest extends TestCase
@@ -171,27 +174,39 @@ class PeriodParserTest extends TestCase
         self::assertSame('2028-02-29 23:59:59', $to);
     }
 
+    /**
+     * The model corrects its call from this sentence, so it may not offer what parse() refuses (#440)
+     */
     #[Test]
-    public function itRejectsAnUnrecognizedPeriodInsteadOfSilentlyFallingBackToThirtyDays(): void
+    public function everyPeriodTheErrorSuggestsIsAccepted(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
+        $suggested = ToolError::InvalidPeriod->result()['error'];
+        $forms = [
+            'today', 'yesterday', '7days', '30days', 'this_month', 'last_month', 'this_year', 'last_year', 'all',
+            'YYYY', 'YYYY-MM', 'YYYY-MM-DD', 'YYYY-MM-DD:YYYY-MM-DD',
+        ];
 
-        $this->periodParser->parse('next_month');
+        foreach ($forms as $form) {
+            self::assertMatchesRegularExpression('/[ (]' . $form . '[,)]/', $suggested);
+            $period = strtr($form, ['YYYY' => '2026', 'MM' => '05', 'DD' => '10']);
+            self::assertCount(2, $this->periodParser->parse($period), $form);
+        }
     }
 
     #[Test]
-    public function itRejectsAMalformedExplicitRange(): void
+    #[TestWith(['next_month'])]
+    #[TestWith(['90days'])]
+    #[TestWith(['january'])]
+    #[TestWith(['2026-13-40:2026-13-41'])]
+    #[TestWith(['2026-02-30'])]
+    public function itRejectsAnUnknownPeriodWithAReasonTheModelCanActOn(string $period): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-
-        $this->periodParser->parse('2026-13-40:2026-13-41');
-    }
-
-    #[Test]
-    public function itRejectsAnArbitraryUnsupportedWord(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-
-        $this->periodParser->parse('january');
+        try {
+            $this->periodParser->parse($period);
+            self::fail('It silently fell back to another period');
+        } catch (ToolErrorException $exception) {
+            self::assertSame(ToolError::InvalidPeriod, $exception->toolError);
+            self::assertStringNotContainsString('"' . $period . '"', $exception->getMessage());
+        }
     }
 }

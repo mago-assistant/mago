@@ -30,7 +30,8 @@ test.describe('Store scope', () => {
     /*
      * The mocked provider asks config_reader for store view 9999. The read-only tool runs without
      * confirmation and its result goes straight back to the provider, which only answers
-     * "does not exist" when that result carries the "Unknown store view id 9999" error.
+     * "does not exist" when that result carries Mago's sentence for an invalid scope and not the
+     * diagnostic that quotes the submitted id (#440).
      */
     await expect(chatPanel.toolTags(page)).toHaveText([/config_reader/]);
     await expect(chatPanel.lastAssistantMessage(page)).toContainText('Store view 9999 does not exist');

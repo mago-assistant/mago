@@ -148,7 +148,7 @@ final class ServiceDispatcherTest extends TestCase
         $result = $this->dispatcher($transaction, $service, [], [$guard])->dispatch($this->call());
 
         self::assertSame(['mug'], $guard->seenArguments);
-        self::assertSame(['error' => 'Refused'], $result);
+        self::assertSame(['error' => 'Refused', 'error_code' => 'access_denied'], $result);
         self::assertFalse($service->isCalled);
     }
 

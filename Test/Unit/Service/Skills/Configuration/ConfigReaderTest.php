@@ -10,8 +10,6 @@ use Magento\Config\Model\Config\TypePool;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\AuthorizationInterface;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Skills\Configuration\ConfigPathAccess;
 use MagoAssistant\Mago\Service\Skills\Configuration\ConfigReader;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
@@ -21,6 +19,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigStructure;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeDesignConfigMetadata;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeObjectManagerConfig;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -278,7 +277,7 @@ class ConfigReaderTest extends TestCase
         );
 
         $result = $reader->execute(['path' => $path]);
-        $filtered = (new PrivacyFilter($vault, new PiiHeuristic()))->filter($reader->getFieldClassification(), $result);
+        $filtered = PrivacyFixture::filter($vault)->filter($reader->getFieldClassification(), $result);
 
         self::assertArrayNotHasKey('value', $result);
         self::assertSame('sales@shop.test', $result[ConfigReader::MASKED_VALUE]);

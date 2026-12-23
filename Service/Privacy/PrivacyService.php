@@ -50,12 +50,12 @@ class PrivacyService
      *
      * @param array<string,array{0:string,1?:string}> $classes
      * @param array<string,mixed> $result
-     * @param array<array-key,string> $argumentTokens Values rehydrated for this call, including short ones
+     * @param string $source The tool and action the result is from, for the log entry of a failure
      * @return array<string,mixed>
      */
-    public function filterToolResult(array $classes, array $result, array $argumentTokens = []): array
+    public function filterToolResult(array $classes, array $result, string $source = ''): array
     {
-        return $this->filter->filter($classes, $result, $argumentTokens);
+        return $this->filter->filter($classes, $result, $source);
     }
 
     /**
@@ -68,9 +68,49 @@ class PrivacyService
      */
     public function scrubMessages(array $messages): array
     {
+        $messages = $this->filterStoredFailures($messages);
         foreach ($messages as $index => $message) {
             if (is_string($message['content'] ?? null) && $message['content'] !== '') {
                 $messages[$index]['content'] = $this->heuristic->tokeniseFreeText($message['content'], $this->vault);
+            }
+        }
+
+        return $messages;
+    }
+
+    /**
+     * The history may predate the failure format. Confirmed writes have a result row, and
+     * the panel also saves a copy of the error on the assistant's call for its status line.
+     * The repository returns JSON call lists, the provider paths pass decoded lists.
+     *
+     * @param array<int,array<string,mixed>> $messages
+     * @return array<int,array<string,mixed>>
+     */
+    public function filterStoredFailures(array $messages): array
+    {
+        foreach ($messages as $index => $message) {
+            if (($message['role'] ?? '') === 'tool') {
+                $content = $message['content'] ?? '';
+                $messages[$index]['content'] = $this->filter->storedResult(is_string($content) ? $content : '');
+            }
+            $stored = $message['tool_calls'] ?? null;
+            if ($stored === null) {
+                continue;
+            }
+            $calls = is_string($stored) ? json_decode($stored, true) : $stored;
+            if (!is_array($calls)) {
+                $messages[$index]['tool_calls'] = null;
+                continue;
+            }
+            $filtered = $calls;
+            foreach ($calls as $key => $call) {
+                if (isset($call['status_error'])) {
+                    $error = $call['status_error'];
+                    $filtered[$key]['status_error'] = $this->filter->storedStatus(is_string($error) ? $error : '');
+                }
+            }
+            if ($filtered !== $calls) {
+                $messages[$index]['tool_calls'] = is_string($stored) ? json_encode($filtered) : $filtered;
             }
         }
 
@@ -114,16 +154,15 @@ class PrivacyService
      * address or its lookup finds nothing. Applied on every execution path (read, stream, confirm).
      *
      * @param array<array-key,mixed> $input
-     * @param array<array-key,string> $argumentTokens Collect the tokens to restore in error text
      * @return array<array-key,mixed>
      */
-    public function rehydrateArguments(array $input, array &$argumentTokens = []): array
+    public function rehydrateArguments(array $input): array
     {
         foreach ($input as $key => $value) {
             if (is_array($value)) {
-                $input[$key] = $this->rehydrateArguments($value, $argumentTokens);
+                $input[$key] = $this->rehydrateArguments($value);
             } elseif (is_string($value)) {
-                $input[$key] = $this->vault->rehydrate($this->canonicalTokens($value), $argumentTokens);
+                $input[$key] = $this->vault->rehydrate($this->canonicalTokens($value));
             }
         }
 

@@ -21,9 +21,7 @@ use MagoAssistant\Mago\Service\Manifest\LoadGuard;
 use MagoAssistant\Mago\Service\Manifest\ManifestChecker;
 use MagoAssistant\Mago\Service\Manifest\ManifestTool;
 use MagoAssistant\Mago\Service\Manifest\Placeholders;
-use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Skills\SwitchOnCheck;
 use MagoAssistant\Mago\Service\Tool\Verify\AclResourceIndex;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -34,6 +32,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Test\Unit\Fakes\ManifestToolBuilder;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -54,7 +53,7 @@ final class FixtureManifestPassesVerifyTest extends TestCase
         $moduleManager = $this->createStub(ModuleManager::class);
         $moduleManager->method('isEnabled')->willReturn(true);
         $verifier = new ToolVerifier(
-            new PrivacyFilter(new ConversationVault(), new PiiHeuristic()),
+            PrivacyFixture::filter(),
             $acl,
             new ToolAccess(new FakeAuthorization(), new FakePermissionChecker()),
             new ManifestChecker($routes, $acl, $moduleManager, new Placeholders())

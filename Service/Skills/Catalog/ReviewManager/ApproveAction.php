@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Catalog\ReviewManager;
 
 use Magento\Review\Model\Review;
 use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class ApproveAction implements CautionedActionInterface
@@ -88,7 +89,7 @@ class ApproveAction implements CautionedActionInterface
 
         $review = $this->loadReview($reviewId);
         if ($review === null) {
-            return ['error' => 'Review not found: ' . $reviewId];
+            return ToolError::NotFound->result();
         }
 
         $review->setStatusId(Review::STATUS_APPROVED);

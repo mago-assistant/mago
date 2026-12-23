@@ -11,6 +11,7 @@ use Magento\Framework\App\Cache\TypeListInterface;
 use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
 use MagoAssistant\Mago\Api\Tool\UpfrontGuidanceToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class CacheManager implements ActionScopedToolInterface, UpfrontGuidanceToolInterface, ValidatingToolInterface
@@ -164,6 +165,7 @@ class CacheManager implements ActionScopedToolInterface, UpfrontGuidanceToolInte
         }
 
         return [
+            'error_code' => ToolError::InvalidId->value,
             'error' => sprintf('Unknown cache type "%s". It is not one of this store\'s cache types.', $this->truncateId($cacheType)),
             'valid_cache_types' => $this->idTitlePairs($types),
         ];

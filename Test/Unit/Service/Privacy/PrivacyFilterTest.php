@@ -6,10 +6,14 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Privacy;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
+use MagoAssistant\Mago\Api\Tool\ToolErrorException;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
+use MagoAssistant\Mago\Service\Skills\System\CronStatus\HealthCheckAction;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -91,7 +95,7 @@ class PrivacyFilterTest extends TestCase
 
     private function filter(?ConversationVault $vault = null): PrivacyFilter
     {
-        return new PrivacyFilter($vault ?? new ConversationVault(), new PiiHeuristic());
+        return PrivacyFixture::filter($vault);
     }
 
     #[Test]
@@ -187,11 +191,107 @@ class PrivacyFilterTest extends TestCase
     }
 
     #[Test]
-    public function itKeepsTheErrorEnvelopeSoAFailedLookupCanStillBeExplained(): void
+    public function itReplacesALegacyErrorIncludingAnyPublicFieldsBesideIt(): void
     {
-        $result = $this->filter()->filter(self::LOOKUP_ORDER_CLASSES, ['error' => 'Order not found: 000000549']);
+        $result = $this->filter()->filter(self::WILDCARD_PUBLIC, [
+            'error' => 'Order not found: 000000549',
+            'message' => 'Diagnostic marker',
+            'error_code' => 'unrecognized',
+            'reference' => '12345678',
+        ]);
 
-        self::assertSame(['error' => 'Order not found: 000000549'], $result);
+        self::assertSame(['error'], array_keys($result));
+        self::assertMatchesRegularExpression('/^The tool failed\..*Reference: [0-9a-f]{8}$/', $result['error']);
+        self::assertStringNotContainsString('000000549', $result['error']);
+    }
+
+    #[Test]
+    public function aPartlyCompletedWriteKeepsWhatItDidUnderTheFieldRules(): void
+    {
+        $log = new FakeLogger();
+        $classes = [
+            'deleted' => [PiiClass::PUBLIC],
+            'customer_id' => [PiiClass::TOKENISE, 'customer'],
+            'reviewer' => [PiiClass::STRIP],
+        ];
+
+        $result = PrivacyFixture::filter(log: $log)->filter($classes, [
+            'error' => 'DIAGNOSTIC_MARKER',
+            'error_code' => ToolError::PartlyCompleted->value,
+            'deleted' => ['8 MP', '12 MP'],
+            'customer_id' => 660,
+            'reviewer' => 'Jan',
+            'undeclared' => 'DIAGNOSTIC_MARKER',
+        ], 'layered_navigation delete_options');
+
+        self::assertSame(['error', 'error_code', 'deleted', 'customer_id'], array_keys($result));
+        self::assertSame(['8 MP', '12 MP'], $result['deleted']);
+        self::assertSame('mago://customer_1', $result['customer_id']);
+        self::assertSame(
+            1,
+            preg_match('/^This action stopped partway\..* Reference: ([0-9a-f]{8})$/', $result['error'], $matches)
+        );
+        self::assertCount(1, $log->getMessages());
+        self::assertStringContainsString('Tool Error layered_navigation delete_options', $log->getMessages()[0]);
+        self::assertStringContainsString('[' . $matches[1] . '] DIAGNOSTIC_MARKER', $log->getMessages()[0]);
+    }
+
+    #[Test]
+    public function aPartlyCompletedWriteIsReplayedAsStoredWithoutAnotherLogEntry(): void
+    {
+        $log = new FakeLogger();
+        $filter = PrivacyFixture::filter(log: $log);
+        $stored = (string)json_encode($filter->filter(self::WILDCARD_PUBLIC, [
+            'error' => 'DIAGNOSTIC_MARKER',
+            'error_code' => ToolError::PartlyCompleted->value,
+            'deleted' => ['8 MP'],
+            'rows' => [['sku' => 'ABC']],
+        ]));
+
+        self::assertSame($stored, $filter->storedResult($stored));
+        $error = json_decode($stored, true)['error'];
+        self::assertSame($error, $filter->storedStatus($error));
+        self::assertCount(1, $log->getMessages());
+
+        $damaged = json_decode($filter->storedResult((string)json_encode([
+            'error' => 'DIAGNOSTIC_MARKER',
+            'error_code' => ToolError::PartlyCompleted->value,
+            'rows' => [['error' => 'DIAGNOSTIC_MARKER']],
+        ])), true);
+        self::assertSame(ToolError::PartlyCompleted->result()['error'], $damaged['error']);
+        self::assertStringNotContainsString('DIAGNOSTIC_MARKER', (string)json_encode($damaged));
+    }
+
+    #[Test]
+    public function theVerifierReportsAnUndeclaredFieldOfAPartlyCompletedWrite(): void
+    {
+        $result = ['error' => 'x', 'error_code' => ToolError::PartlyCompleted->value, 'deleted' => ['8 MP'], 'left' => 2];
+        $classes = ['deleted' => [PiiClass::PUBLIC]];
+
+        self::assertSame(['left'], $this->filter()->findUndeclaredPaths($classes, $result));
+        self::assertSame([], $this->filter()->findUndeclaredPaths($classes, ['error' => 'x', 'left' => 2]));
+    }
+
+    /**
+     * A conversation from before the failure format is filtered again on every request
+     */
+    #[Test]
+    public function aLegacyFailureKeepsItsReferenceAcrossRequests(): void
+    {
+        $log = new FakeLogger();
+        $stored = (string)json_encode(['error' => 'DIAGNOSTIC_MARKER', 'detail' => 'DIAGNOSTIC_MARKER']);
+        $first = PrivacyFixture::filter(log: $log);
+        $result = $first->storedResult($stored);
+
+        self::assertSame(json_decode($result, true)['error'], $first->storedStatus('DIAGNOSTIC_MARKER'));
+        self::assertCount(1, $log->getMessages(), 'the result and its status line are one failure');
+        self::assertSame($result, PrivacyFixture::filter()->storedResult($stored));
+        self::assertNotSame($result, PrivacyFixture::filter()->storedResult('{"error":"Another failure"}'));
+        self::assertStringNotContainsString(
+            substr(hash('sha256', 'DIAGNOSTIC_MARKER'), 0, 8),
+            $result,
+            'an unkeyed hash would confirm a guess at the text'
+        );
     }
 
     #[Test]
@@ -199,7 +299,44 @@ class PrivacyFilterTest extends TestCase
     {
         $result = $this->filter()->filter([], ['error' => 'Tool blew up']);
 
-        self::assertSame(['error' => 'Tool blew up'], $result);
+        self::assertStringContainsString('Reference: ', $result['error']);
+        self::assertStringNotContainsString('Tool blew up', $result['error']);
+    }
+
+    #[Test]
+    public function anExceptionThatNamesAReasonKeepsItWithoutALogEntry(): void
+    {
+        $log = new FakeLogger();
+
+        $result = PrivacyFixture::filter(log: $log)->filter([], [
+            'error' => new ToolErrorException(ToolError::InvalidPeriod),
+        ]);
+
+        self::assertSame(ToolError::InvalidPeriod->result(), $result);
+        self::assertSame([], $log->getMessages());
+    }
+
+    #[Test]
+    public function theCronHealthReportStillIncludesItsNumericErrorCountOnReplay(): void
+    {
+        $action = (new \ReflectionClass(HealthCheckAction::class))->newInstanceWithoutConstructor();
+        $result = ['last_24h' => ['success' => 80, 'error' => 3]];
+        $filter = $this->filter();
+
+        self::assertSame($result, $filter->filter($action->getFieldClassification(), $result));
+        self::assertSame(json_encode($result), $filter->storedResult((string)json_encode($result)));
+    }
+
+    #[Test]
+    public function neitherANestedErrorNorANonScalarErrorCanBypassTheFilter(): void
+    {
+        $result = $this->filter()->filter(self::WILDCARD_PUBLIC, [
+            'items' => [['sku' => 'ABC'], ['error' => ['message' => 'DIAGNOSTIC_MARKER']]],
+        ]);
+
+        self::assertSame(['sku' => 'ABC'], $result['items'][0]);
+        self::assertStringContainsString('Reference: ', $result['items'][1]['error']);
+        self::assertStringNotContainsString('DIAGNOSTIC_MARKER', (string)json_encode($result));
     }
 
     #[Test]

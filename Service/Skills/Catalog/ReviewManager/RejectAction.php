@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Catalog\ReviewManager;
 
 use Magento\Review\Model\Review;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class RejectAction implements ActionInterface
@@ -80,7 +81,7 @@ class RejectAction implements ActionInterface
         $reviewResource->load($review, $reviewId);
 
         if (!$review->getId()) {
-            return ['error' => 'Review not found: ' . $reviewId];
+            return ToolError::NotFound->result();
         }
 
         $review->setStatusId(self::STATUS_NOT_APPROVED);

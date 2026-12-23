@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Api\InProcess;
 
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Webapi\Exception as WebapiException;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Api\InProcess\Guard\DesignChangeRefusedException;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 
@@ -28,33 +29,53 @@ class ErrorMapper
     }
 
     /**
-     * @return array{error: string}
+     * @return array{error: string, error_code?: string}
      */
     public function toError(\Throwable $throwable): array
     {
-        $message = $throwable instanceof LocalizedException ? $this->knownMessage($throwable) : null;
+        $known = $throwable instanceof LocalizedException ? $this->knownFailure($throwable) : null;
 
-        return ['error' => $message ?? $this->errorReporter->reportRouteFailure($throwable)];
+        return $known ?? ['error' => $this->errorReporter->reportRouteFailure($throwable)];
     }
 
-    private function knownMessage(LocalizedException $exception): ?string
+    /**
+     * The code lets a tool hand the result on as it is and still tell the merchant what to do (#440)
+     *
+     * @return array{error: string, error_code?: string}|null
+     */
+    private function knownFailure(LocalizedException $exception): ?array
     {
         // Mago's own checks identify a missing permission or module before calling the service.
         if ($exception instanceof AccessDeniedException) {
-            return self::PERMISSION_DENIED . '. ' . $exception->getLogMessage();
+            return $this->denied(self::PERMISSION_DENIED . '. ' . $exception->getLogMessage());
         }
-        if ($exception instanceof DesignChangeRefusedException || $exception instanceof AsyncQueueUnavailableException) {
-            return $exception->getLogMessage();
+        if ($exception instanceof DesignChangeRefusedException) {
+            return $this->denied($exception->getLogMessage());
+        }
+        if ($exception instanceof AsyncQueueUnavailableException) {
+            return ['error' => $exception->getLogMessage()];
         }
 
         return match ($this->exceptionMasker->mask($exception)->getHttpCode()) {
-            WebapiException::HTTP_UNAUTHORIZED, WebapiException::HTTP_FORBIDDEN => self::PERMISSION_DENIED,
-            WebapiException::HTTP_NOT_FOUND => self::NOT_FOUND,
+            WebapiException::HTTP_UNAUTHORIZED,
+            WebapiException::HTTP_FORBIDDEN => $this->denied(self::PERMISSION_DENIED),
+            WebapiException::HTTP_NOT_FOUND => [
+                'error' => self::NOT_FOUND,
+                'error_code' => ToolError::NotFound->value,
+            ],
             // AddConfigurableVariantsAction recognises a link that already exists by its English text.
             WebapiException::HTTP_BAD_REQUEST => $exception->getRawMessage() === self::ALREADY_ATTACHED
-                ? self::ALREADY_ATTACHED
+                ? ['error' => self::ALREADY_ATTACHED]
                 : null,
             default => null,
         };
+    }
+
+    /**
+     * @return array{error: string, error_code: string}
+     */
+    private function denied(string $message): array
+    {
+        return ['error' => $message, 'error_code' => ToolError::AccessDenied->value];
     }
 }
