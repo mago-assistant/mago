@@ -30,6 +30,8 @@ use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use MagoAssistant\Mago\Service\Http\EventStreamHeaders;
 use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
+use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 
 class Stream extends Action implements HttpPostActionInterface
 {
@@ -60,7 +62,9 @@ class Stream extends Action implements HttpPostActionInterface
         private readonly ConversationPolicyInterface $conversationPolicy,
         private readonly ProposalSuperseder $proposalSuperseder,
         private readonly PromptRequestContext $promptRequestContext,
-        private readonly ImageAttachmentValidator $imageAttachmentValidator
+        private readonly ImageAttachmentValidator $imageAttachmentValidator,
+        private readonly ShownFormHistory $shownFormHistory,
+        private readonly HistoryFormatter $historyFormatter
     ) {
         parent::__construct($context);
     }
@@ -177,77 +181,10 @@ class Stream extends Action implements HttpPostActionInterface
                 $this->pageLocationRecorder->record($messageId, $pageContext->toLocation());
             }
 
-            $messages = $this->navigationNoteInjector->annotate($this->conversationRepository->getMessages($conversationId));
-            $formattedMessages = [];
-
-            // Collect all tool response IDs to validate tool_call chains
-            $toolResponseIds = [];
-            foreach ($messages as $msg) {
-                if (($msg['role'] ?? '') === 'tool' && !empty($msg['tool_call_id'])) {
-                    $toolResponseIds[$msg['tool_call_id']] = true;
-                }
-            }
-
-            foreach ($messages as $msg) {
-                $role = $msg['role'] ?? 'user';
-                $content = $msg['content'] ?? '';
-
-                if (!empty($msg['tool_calls'])) {
-                    $tc = $msg['tool_calls'];
-                    if (is_string($tc)) {
-                        try {
-                            $tc = json_decode($tc, true, 512, JSON_THROW_ON_ERROR);
-                        } catch (\Throwable $e) {
-                            $tc = [];
-                        }
-                    }
-                    // Only include tool_calls if all responses exist (prevents API errors)
-                    $allResolved = true;
-                    foreach ($tc as $call) {
-                        if (!isset($toolResponseIds[$call['id'] ?? ''])) {
-                            $allResolved = false;
-                            break;
-                        }
-                    }
-                    if ($allResolved && !empty($tc)) {
-                        $entry = ['role' => $role, 'content' => $content, 'tool_calls' => $tc];
-                    } else {
-                        // Tool calls without responses (rejected/abandoned confirmation) —
-                        // skip this message entirely if it has no text content
-                        if (empty(trim($content))) {
-                            continue;
-                        }
-                        $entry = ['role' => $role, 'content' => $content];
-                    }
-                } elseif ($role === 'tool') {
-                    // Only include tool responses if they have matching tool_calls already included
-                    $toolCallId = $msg['tool_call_id'] ?? '';
-                    if ($toolCallId && !isset($toolResponseIds[$toolCallId])) {
-                        continue;
-                    }
-                    $entry = ['role' => $role, 'content' => $content];
-                    if ($toolCallId) {
-                        $entry['tool_call_id'] = $toolCallId;
-                    }
-                } else {
-                    $entry = ['role' => $role, 'content' => $content];
-                    if (!empty($msg['tool_call_id'])) {
-                        $entry['tool_call_id'] = $msg['tool_call_id'];
-                    }
-                    if (
-                        $role === 'user'
-                        && !empty($msg['attachments'])
-                        && $this->configRepository->isImageUploadsEnabled()
-                    ) {
-                        $decodedAttachments = $this->imageAttachmentValidator->decodeStored($msg['attachments']);
-                        if ($decodedAttachments !== []) {
-                            $entry['attachments'] = $decodedAttachments;
-                        }
-                    }
-                }
-
-                $formattedMessages[] = $entry;
-            }
+            $messages = $this->navigationNoteInjector->annotate(
+                $this->shownFormHistory->restore($this->conversationRepository->getMessages($conversationId))
+            );
+            $formattedMessages = $this->historyFormatter->format($messages, true);
 
             $this->sendSse('conversation', [
                 'conversation_id' => $conversationId,
