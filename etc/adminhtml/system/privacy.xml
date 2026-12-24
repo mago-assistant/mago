@@ -8,5 +8,10 @@
             <validate>validate-digits</validate>
             <comment><![CDATA[Conversations, their messages, their PII token vault and their answer feedback older than this many days are deleted by a daily cron. 0 keeps them forever. Deleting a conversation also removes its messages and vault entries.]]></comment>
         </field>
+        <field id="readable_company_names" translate="label comment" type="select" sortOrder="30" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Readable Company Names</label>
+            <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+            <comment><![CDATA[Company names on orders and customer addresses reach the AI provider as plain text, so the assistant can reason about them ("which company placed this order?"). Useful for B2B stores, where a company name is business data. A company name is still text a customer typed, and for a sole trader it can be a person's name. With No, the AI provider gets a placeholder and the panel shows you the real name. Addresses stay masked either way.]]></comment>
+        </field>
     </group>
 </include>

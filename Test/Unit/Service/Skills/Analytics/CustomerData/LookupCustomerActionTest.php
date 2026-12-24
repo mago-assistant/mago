@@ -6,6 +6,9 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Analytics\CustomerData;
 
+use Magento\Framework\App\ResourceConnection;
+use Magento\Framework\DB\Adapter\AdapterInterface;
+use Magento\Framework\DB\Select;
 use Magento\Framework\Stdlib\DateTime\TimezoneInterface;
 use MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\LookupCustomerAction;
 use MagoAssistant\Mago\Service\Time\StoreTime;
@@ -26,7 +29,7 @@ class LookupCustomerActionTest extends TestCase
         'email' => 's@example.test',
     ];
 
-    private FakeInternalApiClient $apiClient;
+    private ?FakeInternalApiClient $apiClient = null;
 
     #[Test]
     public function itMatchesEveryWordOfAFullNameAgainstAnyNameField(): void
@@ -45,6 +48,47 @@ class LookupCustomerActionTest extends TestCase
         self::assertArrayNotHasKey('searchCriteria[filter_groups][3][filters][0][field]', $payload);
         self::assertSame(52, $result['results'][0]['entity_id']);
         self::assertSame('Sanne J. de Vries', $result['results'][0]['name']);
+    }
+
+    /**
+     * In B2B the admin names the company. It is on the customer's addresses, which the customer search cannot
+     * filter on, so a word also matches the ids of the customers with that word in the company of an address.
+     */
+    #[Test]
+    public function aWordAlsoMatchesTheCompanyOfAnyOfTheCustomersAddresses(): void
+    {
+        $this->lookup('Groothandel Vries', companyMatches: ['%Groothandel%' => ['52', '60']]);
+
+        $payload = $this->onlyCall();
+        $company = 'searchCriteria[filter_groups][0][filters][3]';
+        self::assertSame('entity_id', $payload[$company . '[field]']);
+        self::assertSame('52,60', $payload[$company . '[value]']);
+        self::assertSame('in', $payload[$company . '[conditionType]']);
+        self::assertArrayNotHasKey('searchCriteria[filter_groups][1][filters][3][field]', $payload);
+    }
+
+    #[Test]
+    public function itReturnsTheCompanyOfTheDefaultBillingAddress(): void
+    {
+        $customer = self::CUSTOMER + ['addresses' => [
+            ['company' => 'Shipping Depot', 'city' => 'Utrecht'],
+            ['company' => 'Vries Groothandel B.V.', 'city' => 'Zwolle', 'default_billing' => true],
+        ]];
+
+        $result = $this->lookup('Vries', [$customer]);
+
+        self::assertSame('Vries Groothandel B.V.', $result['results'][0]['company']);
+        self::assertSame('Zwolle', $result['results'][0]['city']);
+    }
+
+    #[Test]
+    public function aMissDoesNotPointToAGuestOrderBeforeTheOrdersWereChecked(): void
+    {
+        $note = $this->lookup('Nergenshandel', [])['note'];
+
+        self::assertStringContainsString('offer to search the orders for it', $note);
+        self::assertStringContainsString('Do not guess why there is no account', $note);
+        self::assertStringNotContainsString('guest', $this->action()->getDescription());
     }
 
     #[Test]
@@ -165,19 +209,51 @@ class LookupCustomerActionTest extends TestCase
      * @param list<array<string, mixed>> $items
      * @return array<string, mixed>
      */
-    private function lookup(string|int $search, array $items = [self::CUSTOMER]): array
+    private function lookup(string|int $search, array $items = [self::CUSTOMER], array $companyMatches = []): array
     {
         $this->apiClient = (new FakeInternalApiClient())
             ->withResponseForEvery(FakeInternalApiClient::GET, ['items' => $items, 'total_count' => count($items)]);
+
+        return $this->action($companyMatches)->execute(['search' => $search], self::ADMIN_USER_ID);
+    }
+
+    /**
+     * @param array<string, list<string>> $companyMatches LIKE pattern => ids of the customers whose address matches
+     */
+    private function action(array $companyMatches = []): LookupCustomerAction
+    {
         $adminUrl = $this->createStub(SecureAdminUrl::class);
         $adminUrl->method('getUrl')->willReturn('http://example.test/admin/customer/52');
 
-        return (new LookupCustomerAction(
-            $this->apiClient,
+        $pattern = '';
+        $select = $this->createStub(Select::class);
+        $select->method('distinct')->willReturnSelf();
+        $select->method('from')->willReturnSelf();
+        $select->method('limit')->willReturnSelf();
+        $select->method('where')->willReturnCallback(
+            function (string $condition, string $value) use (&$pattern, $select): Select {
+                $pattern = $value;
+
+                return $select;
+            }
+        );
+        $connection = $this->createStub(AdapterInterface::class);
+        $connection->method('select')->willReturn($select);
+        $connection->method('fetchCol')->willReturnCallback(
+            static function () use (&$pattern, $companyMatches): array {
+                return $companyMatches[$pattern] ?? [];
+            }
+        );
+        $resourceConnection = $this->createStub(ResourceConnection::class);
+        $resourceConnection->method('getConnection')->willReturn($connection);
+        $resourceConnection->method('getTableName')->willReturnArgument(0);
+
+        return new LookupCustomerAction(
+            $this->apiClient ?? new FakeInternalApiClient(),
             $adminUrl,
-            new StoreTime($this->createStub(TimezoneInterface::class))
-        ))
-            ->execute(['search' => $search], self::ADMIN_USER_ID);
+            new StoreTime($this->createStub(TimezoneInterface::class)),
+            $resourceConnection
+        );
     }
 
     /**
