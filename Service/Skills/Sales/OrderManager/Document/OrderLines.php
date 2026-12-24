@@ -45,13 +45,13 @@ class OrderLines
                 ->limit(self::LIMIT)
         );
 
-        $lines = array_map(static fn (array $row): array => [
+        $lines = array_values(array_map(static fn (array $row): array => [
             'sku' => (string)$row['sku'],
             'name' => (string)$row['name'],
             'qty_ordered' => (float)$row['qty_ordered'],
             'price' => round((float)$row['price'], 2),
             'row_total' => round((float)$row['row_total'], 2),
-        ], $rows);
+        ], $rows));
 
         $notShown = count($lines) < self::LIMIT
             ? 0
