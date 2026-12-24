@@ -19,6 +19,7 @@ interface RepositoryInterface
     public const XML_PATH_DEBUG = 'mago/debug/debug';
     public const XML_PATH_PAYLOAD_RETENTION_DAYS = 'mago/debug/payload_retention_days';
     public const XML_PATH_HISTORY_RETENTION_DAYS = 'mago/privacy/history_retention_days';
+    public const XML_PATH_READABLE_COMPANY_NAMES = 'mago/privacy/readable_company_names';
     public const XML_PATH_AI_SERVICE = 'mago/api/ai_service';
     public const XML_PATH_MAX_TOKENS = 'mago/api/max_tokens';
     public const XML_PATH_STREAMING = 'mago/api/streaming';
@@ -193,6 +194,11 @@ interface RepositoryInterface
      * @return bool
      */
     public function isAddonFeedEnabled(): bool;
+
+    /**
+     * Whether company names reach the AI provider as plain text instead of as a token
+     */
+    public function isCompanyNamesReadable(): bool;
 
     /**
      * @return bool

@@ -9,11 +9,13 @@ namespace MagoAssistant\Mago\Service\Skills\Sales\OrderManager;
 use Magento\Framework\AuthorizationInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\AbstractDocument;
+use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\OrderAddresses;
 
 class GetDocumentAction implements ActionInterface
 {
     public function __construct(
         private readonly AuthorizationInterface $authorization,
+        private readonly OrderAddresses $orderAddresses,
         private readonly array $documentTypes = []
     ) {
     }
@@ -26,7 +28,8 @@ class GetDocumentAction implements ActionInterface
     public function getDescription(): string
     {
         return 'Get one order, invoice, shipment or credit memo by its own number. For the invoices, '
-            . 'shipments or credit memos of an order, use list_documents with order_number';
+            . 'shipments or credit memos of an order, use list_documents with order_number. An order comes with '
+            . 'the company and address it was billed and shipped to';
     }
 
     public function getParameterSchema(): array
@@ -56,7 +59,7 @@ class GetDocumentAction implements ActionInterface
 
     public function getFieldClassification(): array
     {
-        return AbstractDocument::FIELD_CLASSIFICATION;
+        return AbstractDocument::FIELD_CLASSIFICATION + OrderAddresses::FIELD_CLASSIFICATION;
     }
 
     public function getInstructions(): string
@@ -86,6 +89,10 @@ class GetDocumentAction implements ActionInterface
             return ['error' => 'No ' . str_replace('_', ' ', $typeName) . ' has number ' . $documentNumber];
         }
 
-        return $documents[0];
+        if ($typeName !== 'order') {
+            return $documents[0];
+        }
+
+        return $documents[0] + $this->orderAddresses->ofOrder((int)$documents[0]['order_id']);
     }
 }

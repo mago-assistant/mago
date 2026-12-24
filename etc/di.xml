@@ -4,6 +4,13 @@
     <!-- Config Repository -->
     <preference for="MagoAssistant\Mago\Api\Config\RepositoryInterface" type="MagoAssistant\Mago\Model\Config\Repository"/>
 
+    <!-- Optional in the constructor so tests can leave it out; Magento leaves an optional argument at its default -->
+    <type name="MagoAssistant\Mago\Service\Privacy\PrivacyFilter">
+        <arguments>
+            <argument name="configRepository" xsi:type="object">MagoAssistant\Mago\Api\Config\RepositoryInterface</argument>
+        </arguments>
+    </type>
+
     <!--
         Internal API: tools call web API routes in-process, as the admin user they act for. The guards
         and follow-ups stand in for the webapi_rest-only plugins a real REST request would have run.

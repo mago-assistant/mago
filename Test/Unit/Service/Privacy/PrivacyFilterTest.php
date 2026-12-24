@@ -10,6 +10,7 @@ use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -92,6 +93,31 @@ class PrivacyFilterTest extends TestCase
     private function filter(?ConversationVault $vault = null): PrivacyFilter
     {
         return new PrivacyFilter($vault ?? new ConversationVault(), new PiiHeuristic());
+    }
+
+    /**
+     * A B2B store can make company names readable; everything else that is tokenised stays a token.
+     */
+    #[Test]
+    public function aCompanyNameIsOnlyReadableWhenTheMerchantChoseThat(): void
+    {
+        $classes = [
+            'company' => [PiiClass::TOKENISE, PrivacyFilter::COMPANY_TOKEN_TYPE],
+            'city' => [PiiClass::TOKENISE, 'city'],
+        ];
+        $row = ['company' => 'Vries Groothandel B.V.', 'city' => 'Zwolle'];
+        $readable = new PrivacyFilter(
+            new ConversationVault(),
+            new PiiHeuristic(),
+            (new FakeConfigRepository())->withCompanyNamesReadable(true)
+        );
+        $masked = new PrivacyFilter(new ConversationVault(), new PiiHeuristic(), new FakeConfigRepository());
+
+        self::assertSame(
+            ['company' => 'Vries Groothandel B.V.', 'city' => 'mago://city_1'],
+            $readable->filter($classes, $row)
+        );
+        self::assertSame(['company' => 'mago://company_1', 'city' => 'mago://city_1'], $masked->filter($classes, $row));
     }
 
     #[Test]

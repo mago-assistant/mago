@@ -29,6 +29,7 @@
             </tools>
             <privacy>
                 <history_retention_days>90</history_retention_days>
+                <readable_company_names>0</readable_company_names>
             </privacy>
             <debug>
                 <debug>0</debug>

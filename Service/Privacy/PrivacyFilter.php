@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Privacy;
 
+use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepositoryInterface;
+
 /**
  * The single choke point (issue #97): a tool result is filtered here before it becomes the tool
  * message sent to the LLM (ChatService::executeTool()'s return). The classification comes from the
@@ -34,9 +36,15 @@ class PrivacyFilter
      */
     private const ALWAYS_ALLOW = ['error'];
 
+    /**
+     * Token type of a company name, which a B2B merchant can make readable in the configuration
+     */
+    public const COMPANY_TOKEN_TYPE = 'company';
+
     public function __construct(
         private readonly ConversationVault $vault,
-        private readonly PiiHeuristic $heuristic
+        private readonly PiiHeuristic $heuristic,
+        private readonly ?ConfigRepositoryInterface $configRepository = null
     ) {
     }
 
@@ -149,6 +157,10 @@ class PrivacyFilter
                 $rule = [PiiClass::TOKENISE, self::NEVER_PUBLIC[$keyStr]];
             }
 
+            if ($class === PiiClass::TOKENISE && $this->isReadable($rule[1] ?? '')) {
+                $class = PiiClass::PUBLIC;
+            }
+
             if ($class === PiiClass::PUBLIC) {
                 $out[$key] = $this->keep($value);
             } elseif ($class === PiiClass::TOKENISE) {
@@ -162,6 +174,11 @@ class PrivacyFilter
         }
 
         return $out;
+    }
+
+    private function isReadable(string $tokenType): bool
+    {
+        return $tokenType === self::COMPANY_TOKEN_TYPE && $this->configRepository?->isCompanyNamesReadable();
     }
 
     /**

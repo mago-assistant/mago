@@ -12,6 +12,7 @@ use MagoAssistant\Mago\Api\Config\RepositoryInterface;
 class FakeConfigRepository implements RepositoryInterface
 {
     private bool $addonFeedEnabled = true;
+    private bool $companyNamesReadable = false;
     private int $maxToolIterations = 0;
     private int $customerNotificationInterval = 0;
     private bool $answerWidgets = false;
@@ -213,6 +214,18 @@ class FakeConfigRepository implements RepositoryInterface
     public function getLanguage(): string
     {
         return '';
+    }
+
+    public function isCompanyNamesReadable(): bool
+    {
+        return $this->companyNamesReadable;
+    }
+
+    public function withCompanyNamesReadable(bool $readable): self
+    {
+        $this->companyNamesReadable = $readable;
+
+        return $this;
     }
 
     public function isAddonFeedEnabled(): bool

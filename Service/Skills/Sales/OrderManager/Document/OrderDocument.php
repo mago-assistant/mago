@@ -89,11 +89,12 @@ class OrderDocument extends AbstractDocument
             $nameFields[] = 'billing_address.firstname';
         }
 
-        $nameCondition = ['like' => '%' . $lastName . '%'];
-        $orders->addFieldToFilter(
-            $nameFields,
-            array_fill(0, count($nameFields), $nameCondition)
-        );
+        $conditions = array_fill(0, count($nameFields), ['like' => '%' . $lastName . '%']);
+        // In B2B the admin names the company, which is on the billing address, not on the order.
+        $nameFields[] = 'billing_address.company';
+        $conditions[] = ['like' => '%' . $customer . '%'];
+
+        $orders->addFieldToFilter($nameFields, $conditions);
     }
 
     private function filterProduct(OrderCollection $orders, array $filters): void
