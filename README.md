@@ -107,6 +107,9 @@ See [docs/skills-examples.md](docs/skills-examples.md) for more example prompts 
   same as typing them in, and the administrator's own Save click is what persists anything
 - **Multi-provider** — Anthropic, OpenAI, Azure, Google Gemini, DeepSeek, Hugging Face, OpenRouter, Ollama and LM Studio, through [MageOS_AiBase](https://github.com/mage-os-lab/module-ai-base)
 - **Documentation grounding** — answers admin how-to questions from Magento/Adobe Commerce docs, fetched into your database (optional)
+- **My Memory (opt-in, per admin)** — an admin who switched memory on can ask Mago to remember their low-stock
+  threshold; Mago asks "Save for me" or "Just this time" first. Saved values are managed under
+  Stores > Mago Assistant > My Memory and stay when chats are cleaned up
 
 ## Requirements and compatibility
 

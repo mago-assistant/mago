@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Ai;
 
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminMemory;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Logger\DebugLogger;
 use MagoAssistant\Mago\Logger\ErrorLogger;
@@ -159,7 +160,8 @@ final class ConfirmationImpactStorageTest extends TestCase
             new PrivacyService(new PrivacyFilter($this->vault, new PiiHeuristic()), $this->vault, new PiiHeuristic()),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $permissions)),
             new ErrorLogger(new FakeLogger(), $json),
-            new CompositePromptContributor()
+            new CompositePromptContributor(),
+            new FakeAdminMemory()
         );
     }
 }

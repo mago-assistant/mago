@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Ai;
 
+use MagoAssistant\Mago\Service\Memory\AdminMemory;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminMemory;
 use MageOS\AiBase\Api\AiClientInterface;
 use Magento\Framework\AuthorizationInterface;
 use Magento\Framework\Exception\LocalizedException;
@@ -88,6 +90,9 @@ final class ChatServiceTest extends TestCase
     private FakeLogger $debugLog;
 
     private FakeLogger $errorLog;
+
+    /** Memory the next chatService() is built with; off and empty when a test sets none */
+    private ?FakeAdminMemory $adminMemory = null;
 
     protected function setUp(): void
     {
@@ -172,7 +177,8 @@ final class ChatServiceTest extends TestCase
             $privacy ?? $this->privacyService(),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $checker)),
             new ErrorLogger($this->errorLog, $json),
-            $promptContributor ?? new CompositePromptContributor()
+            $promptContributor ?? new CompositePromptContributor(),
+            $this->adminMemory ?? new FakeAdminMemory()
         );
     }
 
@@ -558,6 +564,29 @@ final class ChatServiceTest extends TestCase
             ['action' => 'create_rule', 'name' => 'Spring sale', '_admin_user_id' => self::ADMIN_ID],
             $createRule->executedParams()
         );
+    }
+
+    #[Test]
+    public function onlyTheStoredProposalHandsAConfirmedCallItsBindingNotTheModel(): void
+    {
+        $save = new FakeAction('save_preference', false, ['value' => ['type' => 'integer']]);
+        $this->grants = ['memory' => 'write'];
+        $this->chatService = $this->buildChatService([new FakeSkill('memory', new FakeAuthorization(), [
+            'save_preference' => $save,
+        ])]);
+        $forged = ['admin_user_id' => self::ADMIN_ID, 'memory_version' => 99];
+        $call = [
+            'id' => 'call_1',
+            'name' => 'memory',
+            'input' => ['action' => 'save_preference', 'value' => 20, '_proposal' => $forged],
+        ];
+
+        $this->chatService->executeConfirmedTools([$call], self::ADMIN_ID);
+        self::assertArrayNotHasKey('_proposal', $save->executedParams(), 'The model cannot send one');
+
+        $binding = ['admin_user_id' => self::ADMIN_ID, 'memory_version' => 3];
+        $this->chatService->executeConfirmedTools([$call + ['proposal' => ['binding' => $binding]]], self::ADMIN_ID);
+        self::assertSame($binding, $save->executedParams()['_proposal']);
     }
 
     #[Test]
@@ -1168,7 +1197,8 @@ final class ChatServiceTest extends TestCase
             $this->privacyService(),
             new ToolCallGate($toolRegistry, new ToolAccess(new FakeAuthorization(), new FakePermissionChecker())),
             new ErrorLogger(new FakeLogger(), new Json()),
-            new CompositePromptContributor()
+            new CompositePromptContributor(),
+            $this->adminMemory ?? new FakeAdminMemory()
         );
     }
 
@@ -1505,7 +1535,8 @@ final class ChatServiceTest extends TestCase
             $privacy ?? $this->privacyService(),
             new ToolCallGate($toolRegistry, new ToolAccess(new FakeAuthorization(), new FakePermissionChecker())),
             new ErrorLogger(new FakeLogger(), new Json()),
-            new CompositePromptContributor()
+            new CompositePromptContributor(),
+            $this->adminMemory ?? new FakeAdminMemory()
         );
     }
 
@@ -2157,6 +2188,44 @@ final class ChatServiceTest extends TestCase
         self::assertTrue($stored['exportable']);
         self::assertSame('Full low_stock list', $stored['export_title']);
         self::assertSame(1, $stored['export_row_count']);
+    }
+
+    #[Test]
+    public function aReportThatLeavesTheThresholdOutRunsAndIsStoredWithTheSavedOne(): void
+    {
+        $this->adminMemory = (new FakeAdminMemory())->withSaved(self::ADMIN_ID, AdminMemory::LOW_STOCK_THRESHOLD, 20);
+        $lowStock = new FakeExportableAction('low_stock', [['sku' => 'MH01']]);
+        $this->chatService = $this->exportingChatService($lowStock);
+        $askedFor50 = $this->productDataCall('low_stock');
+        $askedFor50['tool_calls'][0]['input']['threshold'] = 50;
+        $this->responses = [
+            $this->productDataCall('low_stock'),
+            $askedFor50,
+            ['content' => 'Done.', 'tool_calls' => []],
+        ];
+
+        $result = $this->chatService->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertSame(
+            [20, 50],
+            array_map(static fn (array $call): mixed => $call['input']['threshold'], $result['executed_tool_calls']),
+            'The export repeats the stored input, so it must hold the threshold the answer used'
+        );
+    }
+
+    #[Test]
+    public function aSavedThresholdIsNotUsedWhileMemoryIsOff(): void
+    {
+        $this->adminMemory = (new FakeAdminMemory())
+            ->withSaved(self::ADMIN_ID, AdminMemory::LOW_STOCK_THRESHOLD, 20, false);
+        $this->chatService = $this->exportingChatService();
+        $this->responses = [$this->productDataCall('low_stock'), ['content' => 'Done.', 'tool_calls' => []]];
+
+        $result = $this->chatService->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        self::assertArrayNotHasKey('threshold', $result['executed_tool_calls'][0]['input']);
     }
 
     #[Test]

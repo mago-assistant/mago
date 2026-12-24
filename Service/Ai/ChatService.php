@@ -25,6 +25,8 @@ use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
+use MagoAssistant\Mago\Api\Tool\ProposalToolInterface;
+use MagoAssistant\Mago\Service\Memory\AdminMemory;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Tool\ToolCallGate;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
@@ -73,7 +75,8 @@ class ChatService implements ChatServiceInterface
         private readonly PrivacyService $privacyService,
         private readonly ToolCallGate $toolCallGate,
         private readonly ErrorLogger $errorLogger,
-        private readonly PromptContributorInterface $promptContributor
+        private readonly PromptContributorInterface $promptContributor,
+        private readonly AdminMemory $adminMemory
     ) {
     }
 
@@ -197,6 +200,7 @@ class ChatService implements ChatServiceInterface
             ];
 
             foreach ($response['tool_calls'] as $toolCall) {
+                $toolCall = $this->withRememberedDefaults($toolCall, $adminUserId);
                 $result = $this->executeTool($toolCall, $adminUserId);
                 $messages[] = [
                     'role' => 'tool',
@@ -351,6 +355,7 @@ class ChatService implements ChatServiceInterface
             ];
 
             foreach ($response['tool_calls'] as $toolCall) {
+                $toolCall = $this->withRememberedDefaults($toolCall, $adminUserId);
                 // A denied call never runs, so do not announce it as running
                 $reportStatus = !$this->isToolCallDenied($toolCall, $adminUserId);
                 $runningMessage = $this->getToolStatusMessage(
@@ -487,6 +492,10 @@ class ChatService implements ChatServiceInterface
                 'description' => $t->getDescription(),
                 'input' => $shownInput,
             ] + $this->describeCalls($t, $shownInput) + $this->describeRisk($t, $shownInput, $adminUserId);
+            $proposal = $this->describeProposal($t, $shownInput, $adminUserId);
+            if ($proposal !== null) {
+                $details['proposal'] = $proposal;
+            }
             if ($t instanceof OptInToolInterface) {
                 // A write Mago did not define says on its card which module did
                 $details['origin'] = $t->getDeclaringModule();
@@ -832,6 +841,28 @@ class ChatService implements ChatServiceInterface
      * @param int|null $adminUserId
      * @return array{caution?: bool, impacts?: string[]}
      */
+    /**
+     * The question and button labels of a write that words its own card, null for the generic card
+     *
+     * @param array<string, mixed> $input
+     * @return array{question: string, confirm: string, decline: string, binding?: array<string, int|string>}|null
+     */
+    private function describeProposal(ToolInterface $tool, array $input, ?int $adminUserId): ?array
+    {
+        if (!$tool instanceof ProposalToolInterface) {
+            return null;
+        }
+
+        try {
+            return $tool->getProposal($input, (int)$adminUserId);
+        } catch (\Throwable $e) {
+            // The generic card still asks; a broken wording must not block the ask
+            $this->errorReporter->log('Tool Proposal ' . $tool->getName(), $e);
+
+            return null;
+        }
+    }
+
     private function describeCaution(ToolInterface $tool, array $input, ?int $adminUserId): array
     {
         if (!$tool instanceof HighImpactToolInterface) {
@@ -1052,6 +1083,28 @@ class ChatService implements ChatServiceInterface
         return $content === '' ? $markdown : rtrim($content) . "\n\n" . $markdown;
     }
 
+    /**
+     * The call with the admin's saved report defaults in the inputs it left out. Filled in before the call runs
+     * and is stored, so the answer, the stored call and an export of it later all use the same value, also when
+     * the admin changes the preference afterwards.
+     *
+     * @param array<string, mixed> $toolCall
+     * @return array<string, mixed>
+     */
+    private function withRememberedDefaults(array $toolCall, ?int $adminUserId): array
+    {
+        if (!is_array($toolCall['input'] ?? null)) {
+            return $toolCall;
+        }
+        $toolCall['input'] = $this->adminMemory->fillDefaults(
+            (string)$toolCall['name'],
+            $toolCall['input'],
+            $adminUserId
+        );
+
+        return $toolCall;
+    }
+
     private function executeTool(array $toolCall, ?int $adminUserId = null): array
     {
         $tool = $this->toolRegistry->getTool($toolCall['name'], $adminUserId);
@@ -1110,6 +1163,11 @@ class ChatService implements ChatServiceInterface
             }
             if ($adminUserId !== null) {
                 $input['_admin_user_id'] = $adminUserId;
+            }
+            // What the card was shown with, from the stored proposal row: only a confirmed call carries it, and
+            // it is set after the cut above, so the model's own arguments cannot supply one
+            if (is_array($toolCall['proposal']['binding'] ?? null)) {
+                $input['_proposal'] = $toolCall['proposal']['binding'];
             }
             return $this->presentToolResult($tool, $input, $tool->execute($input), $classes, $argumentTokens);
         } catch (\Throwable $e) {
