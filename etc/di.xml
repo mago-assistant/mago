@@ -41,7 +41,9 @@
     <preference for="MagoAssistant\Mago\Api\Ai\PromptContributorInterface" type="MagoAssistant\Mago\Model\Ai\CompositePromptContributor"/>
     <type name="MagoAssistant\Mago\Model\Ai\CompositePromptContributor">
         <arguments>
-            <argument name="contributors" xsi:type="array"/>
+            <argument name="contributors" xsi:type="array">
+                <item name="memory" xsi:type="object">MagoAssistant\Mago\Service\Memory\MemoryPromptContribution</item>
+            </argument>
         </arguments>
     </type>
 
@@ -150,6 +152,7 @@
                 <item name="stock_level" xsi:type="object">MagoAssistant\Mago\Service\Skills\Inventory\StockLevel</item>
                 <item name="stock_level_msi" xsi:type="object">MagoAssistant\Mago\Service\Skills\Inventory\StockLevelMsi</item>
                 <item name="dead_stock" xsi:type="object">MagoAssistant\Mago\Service\Skills\Inventory\DeadStock</item>
+                <item name="memory" xsi:type="object">MagoAssistant\Mago\Service\Skills\Memory\AdminMemorySkill</item>
             </argument>
         </arguments>
     </type>
@@ -458,6 +461,15 @@
                 <item name="top_products" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\SalesData\TopProductsAction</item>
                 <item name="top_refunded" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\SalesData\TopRefundedAction</item>
                 <item name="order_count" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\SalesData\OrderCountAction</item>
+            </argument>
+        </arguments>
+    </type>
+
+    <!-- Skill Actions: Memory -->
+    <type name="MagoAssistant\Mago\Service\Skills\Memory\AdminMemorySkill">
+        <arguments>
+            <argument name="actions" xsi:type="array">
+                <item name="save_preference" xsi:type="object">MagoAssistant\Mago\Service\Skills\Memory\SavePreferenceAction</item>
             </argument>
         </arguments>
     </type>

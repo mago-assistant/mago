@@ -148,5 +148,28 @@
             "MAGO_FLAG_RATING": true,
             "MAGO_FLAG_STATUS": true
         }
+    },
+    "mago_memory": {
+        "column": {
+            "admin_user_id": true,
+            "is_enabled": true,
+            "updated_at": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "MAGO_MEMORY_ADMIN_USER_ID_ADMIN_USER_USER_ID": true
+        }
+    },
+    "mago_memory_preference": {
+        "column": {
+            "admin_user_id": true,
+            "preference_key": true,
+            "value": true,
+            "updated_at": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "MAGO_MEMORY_PREFERENCE_ADMIN_USER_ID_ADMIN_USER_USER_ID": true
+        }
     }
 }

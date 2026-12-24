@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Ai;
 
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminMemory;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Logger\DebugLogger;
 use MagoAssistant\Mago\Logger\ErrorLogger;
@@ -239,7 +240,8 @@ final class ChatServiceToolConfirmationTest extends TestCase
             new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $this->permissions)),
             new ErrorLogger(new FakeLogger(), new Json()),
-            new CompositePromptContributor()
+            new CompositePromptContributor(),
+            new FakeAdminMemory()
         );
     }
 

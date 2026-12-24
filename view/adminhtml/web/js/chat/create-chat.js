@@ -2115,12 +2115,16 @@ define([
                 onCancel: function() { decide(false); }
             });
         } else {
-            // S01: a reversible write asks with its parameters and a plain Allow.
+            // S01: a reversible write asks with its parameters and a plain Allow. A write that words its
+            // own question (a preference to remember) asks that, with its own button labels.
+            var proposal = first && first.proposal ? first.proposal : null;
             card = UI.skillAsk({
                 title: title,
                 tool: first ? first.name : null,
-                text: formWriteMessage || text,
-                params: formWriteMessage || !first ? [] : cardParams(first),
+                text: proposal ? proposal.question : formWriteMessage || text,
+                params: proposal || formWriteMessage || !first ? [] : cardParams(first),
+                allowLabel: proposal ? proposal.confirm : null,
+                laterLabel: proposal ? proposal.decline : null,
                 classes: hooks,
                 onAllow: function() { decide(true); },
                 onLater: function() { decide(false); }
