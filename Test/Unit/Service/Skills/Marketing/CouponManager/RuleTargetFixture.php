@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Marketing\CouponManager;
 
+use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\CartRuleCatalogReader;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\CreateRuleAction;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionBuilder;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionDescriber;
@@ -89,9 +90,28 @@ final class RuleTargetFixture
             ]]);
     }
 
+    /**
+     * The catalog with the cart rule form's reads answered by the same fake responses as REST
+     */
+    public static function catalog(FakeInternalApiClient $apiClient): RuleTargetCatalog
+    {
+        $reader = new class ($apiClient) extends CartRuleCatalogReader {
+            public function __construct(private readonly FakeInternalApiClient $fake)
+            {
+            }
+
+            public function get(string $endpoint, array $params): array
+            {
+                return $this->fake->get($endpoint, $params, 1);
+            }
+        };
+
+        return new RuleTargetCatalog($apiClient, $reader);
+    }
+
     public static function createAction(FakeInternalApiClient $apiClient): CreateRuleAction
     {
-        $catalog = new RuleTargetCatalog($apiClient);
+        $catalog = RuleTargetFixture::catalog($apiClient);
 
         return new CreateRuleAction(
             $apiClient,
@@ -106,7 +126,7 @@ final class RuleTargetFixture
 
     public static function updateAction(FakeInternalApiClient $apiClient): UpdateRuleAction
     {
-        $catalog = new RuleTargetCatalog($apiClient);
+        $catalog = RuleTargetFixture::catalog($apiClient);
 
         return new UpdateRuleAction(
             $apiClient,

@@ -9,8 +9,9 @@ namespace MagoAssistant\Mago\Service\Skills\Marketing\CouponManager;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 
 /**
- * What a cart rule condition can point at, read over REST as the admin: categories with their
- * path, product attributes with their promo-rule flag and options, and shipping countries.
+ * What a cart rule condition can point at: categories with their path and product attributes with their
+ * promo-rule flag and options, read as the cart price rule form reads them (see CartRuleCatalogReader), and
+ * shipping countries over REST as the admin.
  *
  * Results are kept for the rest of the request, because the caution card and the save that follows
  * it ask for the same names.
@@ -36,7 +37,8 @@ class RuleTargetCatalog
     private array $categoriesByName = [];
 
     public function __construct(
-        private readonly InternalApiClientInterface $apiClient
+        private readonly InternalApiClientInterface $apiClient,
+        private readonly CartRuleCatalogReader $catalogReader
     ) {
     }
 
@@ -72,10 +74,10 @@ class RuleTargetCatalog
      */
     public function findCategories(string $query, int $adminUserId): array
     {
-        $result = $this->apiClient->get('categories/list', $this->apiClient->buildSearchCriteria(
+        $result = $this->catalogReader->get('categories/list', $this->apiClient->buildSearchCriteria(
             [['field' => 'name', 'value' => '%' . $query . '%', 'condition_type' => 'like']],
             self::MAX_RESULTS
-        ), $adminUserId);
+        ));
         $ids = array_map(
             static fn (array $category): int => (int)($category['id'] ?? 0),
             $this->items($result, 'categories')
@@ -101,10 +103,10 @@ class RuleTargetCatalog
         if (isset($this->categoriesByName[$name])) {
             return $this->categoriesByName[$name];
         }
-        $result = $this->apiClient->get('categories/list', $this->apiClient->buildSearchCriteria(
+        $result = $this->catalogReader->get('categories/list', $this->apiClient->buildSearchCriteria(
             [['field' => 'name', 'value' => $name, 'condition_type' => 'eq']],
             self::MAX_RESULTS
-        ), $adminUserId);
+        ));
         $named = array_filter(
             $this->items($result, 'categories'),
             static fn (array $category): bool => (string)($category['name'] ?? '') === $name
@@ -121,7 +123,7 @@ class RuleTargetCatalog
      */
     public function attribute(string $code, int $adminUserId): array
     {
-        $this->attributes[$code] ??= $this->readAttribute($code, $adminUserId);
+        $this->attributes[$code] ??= $this->readAttribute($code);
 
         return $this->attributes[$code];
     }
@@ -131,7 +133,7 @@ class RuleTargetCatalog
      */
     public function findPromoAttributes(string $query, int $adminUserId): array
     {
-        $result = $this->apiClient->get('products/attributes', $this->apiClient->buildSearchCriteria(
+        $result = $this->catalogReader->get('products/attributes', $this->apiClient->buildSearchCriteria(
             [
                 ['field' => 'is_used_for_promo_rules', 'value' => self::PROMO_RULES_FLAG, 'condition_type' => 'eq'],
                 [
@@ -140,7 +142,7 @@ class RuleTargetCatalog
                 ],
             ],
             self::MAX_RESULTS
-        ), $adminUserId);
+        ));
 
         return array_values(array_map(
             static fn (array $attribute): array => [
@@ -201,7 +203,7 @@ class RuleTargetCatalog
         $ids = array_values(array_unique(array_filter(array_map('intval', $categoryIds))));
         $unread = array_values(array_diff($ids, array_keys($this->categories)));
         if ($unread !== []) {
-            $this->readCategories($unread, $adminUserId);
+            $this->readCategories($unread);
         }
 
         return array_filter(array_intersect_key($this->categories, array_flip($ids)));
@@ -214,12 +216,12 @@ class RuleTargetCatalog
      * @param list<int> $ids
      * @throws RuleTargetLookupException
      */
-    private function readCategories(array $ids, int $adminUserId): void
+    private function readCategories(array $ids): void
     {
-        $result = $this->apiClient->get('categories/list', $this->apiClient->buildSearchCriteria(
+        $result = $this->catalogReader->get('categories/list', $this->apiClient->buildSearchCriteria(
             [['field' => 'entity_id', 'value' => implode(',', $ids), 'condition_type' => 'in']],
             count($ids)
-        ), $adminUserId);
+        ));
         $categories = $this->items($result, 'categories');
         $read = array_combine(
             array_map(static fn (array $category): int => (int)($category['id'] ?? 0), $categories),
@@ -232,8 +234,7 @@ class RuleTargetCatalog
     }
 
     /**
-     * The items of a REST list result; a REST error, such as a missing ACL resource, is thrown with
-     * its own message rather than read as an empty list
+     * The items of a list result; an error is thrown with its own message rather than read as an empty list
      *
      * @param array<string, mixed> $result
      * @return array<int, array<string, mixed>>
@@ -252,9 +253,9 @@ class RuleTargetCatalog
      * @return array{code: string, label: string, input: string, is_promo: bool, options: array<string, string>}
      * @throws RuleTargetLookupException
      */
-    private function readAttribute(string $code, int $adminUserId): array
+    private function readAttribute(string $code): array
     {
-        $result = $this->apiClient->get('products/attributes/' . rawurlencode($code), [], $adminUserId);
+        $result = $this->catalogReader->get('products/attributes/' . rawurlencode($code), []);
         if (isset($result['error']) || !isset($result['attribute_code'])) {
             throw new RuleTargetLookupException(__(
                 'Could not read product attribute %1: %2',
