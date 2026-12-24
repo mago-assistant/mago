@@ -216,6 +216,32 @@ class Repository extends System\BaseRepository implements ConfigRepositoryInterf
         return $this->isSetFlag(self::XML_PATH_ADDONS_ENABLED, null, ScopeConfigInterface::SCOPE_TYPE_DEFAULT);
     }
 
+    public function getOrderChannels(): array
+    {
+        $channels = [];
+        foreach ($this->getStoreValueArray(self::XML_PATH_ORDER_CHANNELS) as $channel) {
+            if (is_array($channel) && ($channel['name'] ?? '') !== '') {
+                $channels[] = [
+                    'name' => (string)$channel['name'],
+                    'source' => (string)($channel['source'] ?? ''),
+                    'field' => (string)($channel['field'] ?? ''),
+                    'value' => (string)($channel['value'] ?? ''),
+                ];
+            }
+        }
+
+        return $channels;
+    }
+
+    public function isOrderCommentsReadable(): bool
+    {
+        return $this->isSetFlag(
+            self::XML_PATH_READABLE_ORDER_COMMENTS,
+            null,
+            ScopeConfigInterface::SCOPE_TYPE_DEFAULT
+        );
+    }
+
     public function isDocsEnabled(): bool
     {
         return $this->isSetFlag(self::XML_PATH_DOCS_ENABLED, null, ScopeConfigInterface::SCOPE_TYPE_DEFAULT);

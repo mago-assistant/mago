@@ -168,6 +168,36 @@ address and the user agent `MagoAssistant-Mago`. There is no query string, no st
 no account behind it, which is why the feed is a static file rather than an endpoint that answers
 per installation. With the setting off, nothing is fetched and the panel asks for nothing.
 
+### Order channels
+
+Orders that come in through an OCI punch-out, EDI or a marketplace are ordinary orders to Magento, so
+the assistant cannot know which ones they are. Describe them once under `Stores > Configuration >
+Mago Assistant > General > Tools > Order Channels` and ask "which customers ordered via OCI this
+month?". A channel has a name and is recognised by one of:
+
+| Recognised by | Value |
+|---|---|
+| Customer group | The name of the group |
+| Store view | The code of the store view |
+| Payment method | The code of the method |
+| Order field | The value of a column of the `sales_order` table, named under "Order field" |
+
+A channel that names a group, store view or column the store does not have cannot be saved. The
+channel names are sent to the AI provider.
+
+### Order comments
+
+Asked about one order, the assistant also reads its status history: the 20 newest entries, with
+their date and status. Comments are free text, in which staff, payment modules and integrations can
+write names, addresses and customer remarks, so by default they reach the AI provider as a
+placeholder only. To let the assistant answer "was this order sent to the ERP?" from the comment the
+integration left, set `Stores > Configuration > Mago Assistant > General > Privacy & Data Retention >
+Readable Order Comments` to Yes. Comments that show on the storefront, or that Hyva Checkout marks as
+written by the customer, stay masked. Magento does not record who wrote the other comments, so with
+the setting on, a checkout module that stores customer remarks without either mark makes them
+readable to the AI provider. A [manifest tool](docs/manifest-tools.md) that reads only the field the
+integration writes needs no setting.
+
 ### How tools reach Magento
 
 Tools run Magento's web API routes inside the PHP process that handles the chat, as the admin who is

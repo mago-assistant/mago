@@ -6,12 +6,16 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Sales\OrderManager;
 
+use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Select;
 use Magento\Framework\Stdlib\DateTime\TimezoneInterface;
+use Magento\Payment\Helper\Data as PaymentHelper;
 use MagoAssistant\Mago\Service\Skills\PeriodParser;
+use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\OrderChannels;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\ListDocumentsAction;
 use MagoAssistant\Mago\Service\Time\StoreTime;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAclAuthorization;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -42,14 +46,44 @@ class ListDocumentsActionTest extends TestCase
 
     /**
      * @param string[] $allowedResources
+     * @param list<array{name: string, source: string, field: string, value: string}> $channels
      */
-    private function action(array $allowedResources = self::ACL_RESOURCES): ListDocumentsAction
-    {
+    private function action(
+        array $allowedResources = self::ACL_RESOURCES,
+        array $channels = []
+    ): ListDocumentsAction {
         return new ListDocumentsAction(
             new PeriodParser(new StoreTime($this->createStub(TimezoneInterface::class))),
             new FakeAclAuthorization($allowedResources),
+            new OrderChannels(
+                (new FakeConfigRepository())->withOrderChannels($channels),
+                $this->createStub(ResourceConnection::class),
+                $this->createStub(PaymentHelper::class)
+            ),
             $this->documentTypes
         );
+    }
+
+    #[Test]
+    public function aChannelIsOnlyOfferedWhenTheStoreDefinedOne(): void
+    {
+        $oci = ['name' => 'OCI', 'source' => OrderChannels::BY_PAYMENT_METHOD, 'field' => '', 'value' => 'oci'];
+
+        self::assertArrayNotHasKey('channel', $this->action()->getParameterSchema());
+        self::assertStringContainsString('not defined any order channels', $this->action()->getInstructions());
+
+        $action = $this->action(channels: [$oci]);
+        self::assertSame(['OCI'], $action->getParameterSchema()['channel']['enum']);
+        self::assertSame('', $action->getInstructions());
+    }
+
+    #[Test]
+    public function theChannelOfAnInvoiceIsThatOfItsOrder(): void
+    {
+        $this->action()->execute(['document_type' => 'invoice', 'channel' => 'OCI'], self::ADMIN_USER_ID);
+
+        self::assertSame('', $this->documentTypes['invoice']->recordedFilters()[0]['channel']);
+        self::assertSame('OCI', $this->documentTypes['order']->recordedFilters()[0]['channel']);
     }
 
     #[Test]

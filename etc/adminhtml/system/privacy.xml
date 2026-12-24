@@ -8,5 +8,10 @@
             <validate>validate-digits</validate>
             <comment><![CDATA[Conversations, their messages, their PII token vault and their answer feedback older than this many days are deleted by a daily cron. 0 keeps them forever. Deleting a conversation also removes its messages and vault entries.]]></comment>
         </field>
+        <field id="readable_order_comments" translate="label comment" type="select" sortOrder="20" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Readable Order Comments</label>
+            <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+            <comment><![CDATA[Order comments that do not show on the storefront, such as the note an ERP integration leaves, reach the AI provider as plain text, so "was this order sent to the ERP?" can be answered from them. They are free text: staff and integrations can put names, addresses and customer remarks in them. With No, the AI provider gets a placeholder instead. Comments that show on the storefront, or that Hyvä Checkout marks as written by the customer, are always masked.]]></comment>
+        </field>
     </group>
 </include>

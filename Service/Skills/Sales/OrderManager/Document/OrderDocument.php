@@ -33,7 +33,8 @@ class OrderDocument extends AbstractDocument
         private readonly PaymentCollectionFactory $paymentCollectionFactory,
         private readonly SecureAdminUrl $secureAdminUrl,
         private readonly VatNumber $vatNumber,
-        private readonly StoreTime $storeTime
+        private readonly StoreTime $storeTime,
+        private readonly OrderChannels $orderChannels
     ) {
     }
 
@@ -51,6 +52,9 @@ class OrderDocument extends AbstractDocument
         $this->filterCustomer($orders, $filters);
         $this->filterProduct($orders, $filters);
         $this->filterPayment($orders, $filters);
+        if (($filters['channel'] ?? '') !== '') {
+            $this->orderChannels->filter($orders, (string)$filters['channel']);
+        }
 
         return $orders;
     }

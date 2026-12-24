@@ -17,5 +17,11 @@
             <validate>validate-digits</validate>
             <comment><![CDATA[Mago e-mails the customer of an order at most once in this many minutes, so a repeated or bulk request cannot flood the customer's inbox. 0 removes the limit (default: 60).]]></comment>
         </field>
+        <field id="order_channels" translate="label comment" sortOrder="40" showInDefault="1" showInWebsite="0" showInStore="0">
+            <label>Order Channels</label>
+            <frontend_model>MagoAssistant\Mago\Block\Adminhtml\System\Config\OrderChannels</frontend_model>
+            <backend_model>MagoAssistant\Mago\Model\Config\Backend\OrderChannels</backend_model>
+            <comment><![CDATA[Channels orders come in through, such as an OCI punch-out, so you can ask for "orders via OCI". Say per channel what its orders have in common. Fill in <strong>Order field</strong> only when a channel is recognised by one: the name of a column of the <code>sales_order</code> table. The channel names are sent to the AI provider.]]></comment>
+        </field>
     </group>
 </include>

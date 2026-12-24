@@ -39,6 +39,8 @@ interface RepositoryInterface
     public const DISPLAY_MODE_CHAT_BAR = 'chat_bar';
     public const XML_PATH_VOICE_INPUT = 'mago/voice/enabled';
     public const XML_PATH_ADDONS_ENABLED = 'mago/addons/enabled';
+    public const XML_PATH_ORDER_CHANNELS = 'mago/tools/order_channels';
+    public const XML_PATH_READABLE_ORDER_COMMENTS = 'mago/privacy/readable_order_comments';
     public const XML_PATH_DOCS_ENABLED = 'mago/docs/enabled';
     public const XML_PATH_DOCS_SOURCE_REPO = 'mago/docs/source_repo';
     public const XML_PATH_DOCS_REF = 'mago/docs/ref';
@@ -193,6 +195,18 @@ interface RepositoryInterface
      * @return bool
      */
     public function isAddonFeedEnabled(): bool;
+
+    /**
+     * The order channels the merchant defined: a name, and what recognises an order of that channel
+     *
+     * @return list<array{name: string, source: string, field: string, value: string}>
+     */
+    public function getOrderChannels(): array;
+
+    /**
+     * Whether order comments that do not show on the storefront reach the AI provider as plain text
+     */
+    public function isOrderCommentsReadable(): bool;
 
     /**
      * @return bool

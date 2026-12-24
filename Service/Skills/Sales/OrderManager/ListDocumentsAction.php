@@ -11,6 +11,7 @@ use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\AbstractDocument;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\DocumentTypeInterface;
+use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\OrderChannels;
 use MagoAssistant\Mago\Service\Skills\PeriodParser;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
 
@@ -26,6 +27,7 @@ class ListDocumentsAction implements ActionInterface
         'carrier' => ['shipment', 'carrier'],
         'tracking_number' => ['shipment', 'tracking_number'],
         'payment_method' => ['order', 'payment_method'],
+        'channel' => ['order', 'channel'],
     ];
 
     private const TOTAL_FILTERS = ['min_total', 'max_total'];
@@ -44,6 +46,7 @@ class ListDocumentsAction implements ActionInterface
     public function __construct(
         private readonly PeriodParser $periodParser,
         private readonly AuthorizationInterface $authorization,
+        private readonly OrderChannels $orderChannels,
         private readonly array $documentTypes = []
     ) {
     }
@@ -60,7 +63,16 @@ class ListDocumentsAction implements ActionInterface
 
     public function getParameterSchema(): array
     {
-        return [
+        $channels = $this->orderChannels->names();
+
+        return ($channels === [] ? [] : [
+            'channel' => [
+                'type' => 'string',
+                'enum' => $channels,
+                'description' => 'Channel an order came in through, as this store defined it. Use it whenever the '
+                    . 'user names one of these, also when it sounds like a payment method',
+            ],
+        ]) + [
             'document_type' => [
                 'type' => 'string',
                 'enum' => array_keys($this->documentTypes),
@@ -175,7 +187,14 @@ class ListDocumentsAction implements ActionInterface
 
     public function getInstructions(): string
     {
-        return '';
+        if ($this->orderChannels->names() !== []) {
+            return '';
+        }
+
+        return 'This store has not defined any order channels. Asked for orders that came in through a channel, such '
+            . 'as an OCI punch-out, EDI or a marketplace, do not search for it as a payment method: say that an '
+            . 'administrator can define it under Stores > Configuration > Mago Assistant > General > Tools > '
+            . 'Order Channels.';
     }
 
     public function execute(array $params, int $adminUserId): array
@@ -356,6 +375,7 @@ class ListDocumentsAction implements ActionInterface
             'carrier' => $params['carrier'] ?? '',
             'tracking_number' => $params['tracking_number'] ?? '',
             'payment_method' => $params['payment_method'] ?? '',
+            'channel' => $params['channel'] ?? '',
             'min_total' => $params['min_total'] ?? '',
             'max_total' => $params['max_total'] ?? '',
         ];
