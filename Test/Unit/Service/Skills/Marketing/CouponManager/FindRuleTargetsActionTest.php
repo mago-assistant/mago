@@ -8,7 +8,6 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Marketing\CouponManager;
 
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\FindRuleTargetsAction;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionDescriber;
-use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleTargetCatalog;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -112,7 +111,7 @@ final class FindRuleTargetsActionTest extends TestCase
     #[Test]
     public function categoriesAreReadOncePerRequest(): void
     {
-        $catalog = new RuleTargetCatalog($this->apiClient);
+        $catalog = RuleTargetFixture::catalog($this->apiClient);
 
         $catalog->categoryPaths([16, 25], self::ADMIN_USER_ID);
         $catalog->categoryPaths([16], self::ADMIN_USER_ID);
@@ -134,7 +133,7 @@ final class FindRuleTargetsActionTest extends TestCase
     #[Test]
     public function aCategoryThatNoLongerExistsIsSaidOnTheCard(): void
     {
-        $describer = new RuleConditionDescriber(new RuleTargetCatalog($this->apiClient));
+        $describer = new RuleConditionDescriber(RuleTargetFixture::catalog($this->apiClient));
 
         $line = $describer->describeActions(
             ['rules' => [['attribute' => 'category_ids', 'operator' => 'in', 'value' => [404]]]],
@@ -150,7 +149,7 @@ final class FindRuleTargetsActionTest extends TestCase
      */
     private function find(array $params): array
     {
-        return (new FindRuleTargetsAction(new RuleTargetCatalog($this->apiClient)))
+        return (new FindRuleTargetsAction(RuleTargetFixture::catalog($this->apiClient)))
             ->execute($params, self::ADMIN_USER_ID);
     }
 }

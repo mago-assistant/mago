@@ -11,7 +11,6 @@ use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionBuild
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionDescriber;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionReader;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleState;
-use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleTargetCatalog;
 use MagoAssistant\Mago\Service\Time\StoreTime;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
@@ -95,7 +94,7 @@ final class GetRuleConditionsTest extends TestCase
             new SecureAdminUrl(new FakeBackendUrl()),
             new RuleState($this->createStub(StoreTime::class)),
             new RuleConditionReader(),
-            new RuleConditionDescriber(new RuleTargetCatalog($this->apiClient))
+            new RuleConditionDescriber(RuleTargetFixture::catalog($this->apiClient))
         );
 
         return $action->execute(['rule_id' => 9], self::ADMIN_USER_ID)['rule'];

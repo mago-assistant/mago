@@ -61,7 +61,8 @@ Cart price rules and coupon code management.
 - `update_rule` — change conditions, actions, discount settings, name, description or dates of a rule
 - `find_rule_targets` — look up category, promo attribute and option ids by name
 - `deactivate_rule` — disable a price rule
-- **Magento ACL:** `Magento_SalesRule::quote`
+- **Magento ACL:** `Magento_SalesRule::quote`. Categories and promo attributes for conditions are read
+  the way the cart price rule form reads them, so they need no catalog resources either
 - **Use cases:** "Create a 20% off coupon for the summer sale", "Show active discount rules", "Generate 100 unique coupon codes for campaign X", "10% off when the subtotal is over €100", "Change rule 12 so it no longer applies to the Open Box category"
 - **Not supported:** a "cheapest item" discount (Magento has none; buy X get Y is offered instead),
   payment or shipping method, postcode, region and weight conditions, product subselections, groups
