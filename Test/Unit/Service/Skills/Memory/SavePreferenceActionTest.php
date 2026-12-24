@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Memory;
 use MagoAssistant\Mago\Service\Memory\AdminMemory;
 use MagoAssistant\Mago\Service\Skills\Memory\SavePreferenceAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminMemory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -59,17 +60,90 @@ final class SavePreferenceActionTest extends TestCase
     }
 
     #[Test]
-    public function savingChecksAgainAndStoresTheValueForTheSignedInAdmin(): void
+    public function savingTheApprovedCardStoresTheValueForTheSignedInAdmin(): void
     {
         $memory = (new FakeAdminMemory())->withSaved(self::ADMIN, AdminMemory::LOW_STOCK_THRESHOLD, 20);
         $action = new SavePreferenceAction($memory);
 
-        $result = $action->execute(self::REQUEST, self::ADMIN);
+        $result = $action->execute($this->approved($action, self::REQUEST), self::ADMIN);
 
         self::assertSame([true, 50, 20], [$result['saved'], $result['value'], $result['previous_value']]);
         self::assertSame(50, $memory->recall(self::ADMIN, AdminMemory::LOW_STOCK_THRESHOLD));
-        $memory->setEnabled(self::ADMIN, false);
-        self::assertArrayHasKey('error', $action->execute(['value' => 60] + self::REQUEST, self::ADMIN));
-        self::assertSame([AdminMemory::LOW_STOCK_THRESHOLD => 50], $memory->saved(self::ADMIN));
+    }
+
+    #[Test]
+    public function withoutTheBindingOfTheCardTheAdminApprovedNothingIsSaved(): void
+    {
+        $memory = (new FakeAdminMemory())->withSaved(self::ADMIN, AdminMemory::LOW_STOCK_THRESHOLD, 20);
+        $action = new SavePreferenceAction($memory);
+        $approved = $this->approved($action, self::REQUEST);
+
+        $attempts = [
+            'no card' => self::REQUEST,
+            'another admin accepts it' => $approved,
+            'another value than the card showed' => ['value' => 70] + $approved,
+        ];
+        $results = [
+            'no card' => $action->execute($attempts['no card'], self::ADMIN),
+            'another admin accepts it' => $action->execute($attempts['another admin accepts it'], self::ADMIN + 1),
+            'another value than the card showed' => $action->execute(
+                $attempts['another value than the card showed'],
+                self::ADMIN
+            ),
+        ];
+
+        foreach ($results as $attempt => $result) {
+            self::assertArrayHasKey('error', $result, $attempt);
+        }
+        self::assertSame([AdminMemory::LOW_STOCK_THRESHOLD => 20], $memory->saved(self::ADMIN));
+        self::assertSame([], $memory->saved(self::ADMIN + 1));
+    }
+
+    /**
+     * @return iterable<string, array{callable(FakeAdminMemory): void}>
+     */
+    public static function changesAfterTheCardWasShown(): iterable
+    {
+        yield 'edited in My Memory' => [static fn (FakeAdminMemory $memory) => $memory->save(
+            self::ADMIN,
+            AdminMemory::LOW_STOCK_THRESHOLD,
+            30
+        )];
+        yield 'forgotten in another tab' => [static fn (FakeAdminMemory $memory) => $memory->forget(
+            self::ADMIN,
+            AdminMemory::LOW_STOCK_THRESHOLD
+        )];
+        yield 'all cleared' => [static fn (FakeAdminMemory $memory) => $memory->clear(self::ADMIN)];
+        yield 'switched off and on again' => [static function (FakeAdminMemory $memory): void {
+            $memory->setEnabled(self::ADMIN, false);
+            $memory->setEnabled(self::ADMIN, true);
+        }];
+    }
+
+    #[Test]
+    #[DataProvider('changesAfterTheCardWasShown')]
+    public function aCardShownBeforeTheMemoryChangedCannotSave(callable $change): void
+    {
+        $memory = (new FakeAdminMemory())->withSaved(self::ADMIN, AdminMemory::LOW_STOCK_THRESHOLD, 20);
+        $action = new SavePreferenceAction($memory);
+        $approved = $this->approved($action, self::REQUEST);
+        $change($memory);
+        $before = $memory->saved(self::ADMIN);
+
+        $result = $action->execute($approved, self::ADMIN);
+
+        self::assertStringContainsString('Ask again to see a new card', $result['error']);
+        self::assertSame($before, $memory->saved(self::ADMIN), 'Not overwritten, and not recreated');
+    }
+
+    /**
+     * The parameters as a confirmed card runs them: with the binding the card was shown with
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    private function approved(SavePreferenceAction $action, array $params): array
+    {
+        return $params + ['_proposal' => $action->getProposal($params, self::ADMIN)['binding']];
     }
 }

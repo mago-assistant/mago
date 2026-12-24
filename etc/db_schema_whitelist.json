@@ -153,6 +153,7 @@
         "column": {
             "admin_user_id": true,
             "is_enabled": true,
+            "version": true,
             "updated_at": true
         },
         "constraint": {

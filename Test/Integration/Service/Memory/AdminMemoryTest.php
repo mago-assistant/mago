@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Test\Integration\Service\Memory;
 
 use Magento\Framework\App\ResourceConnection;
 use MagoAssistant\Mago\Service\Memory\AdminMemory;
+use MagoAssistant\Mago\Service\Memory\StaleMemoryException;
 use MagoAssistant\Mago\Test\Integration\MagentoObjectManager;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -68,6 +69,25 @@ final class AdminMemoryTest extends TestCase
 
         self::assertFalse($this->memory->isEnabled($owner));
         self::assertSame([], $this->memory->saved($owner));
+    }
+
+    #[Test]
+    public function aChangeMadeWithAnOlderVersionIsRefusedAndChangesNothing(): void
+    {
+        $owner = $this->admin('versioned');
+        $this->memory->setEnabled($owner, true);
+        $shown = $this->memory->version($owner);
+        $this->memory->save($owner, AdminMemory::LOW_STOCK_THRESHOLD, 20, $shown);
+        $this->memory->forget($owner, AdminMemory::LOW_STOCK_THRESHOLD);
+
+        try {
+            $this->memory->save($owner, AdminMemory::LOW_STOCK_THRESHOLD, 30, $shown + 1);
+            self::fail('A card shown before the forget saved anyway');
+        } catch (StaleMemoryException) {
+            self::assertSame([], $this->memory->saved($owner));
+        }
+        self::assertSame($shown + 2, $this->memory->version($owner));
+        self::assertTrue($this->memory->isEnabled($owner), 'Saving and forgetting leave memory on');
     }
 
     private function admin(string $name): int

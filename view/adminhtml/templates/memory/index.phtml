@@ -9,6 +9,7 @@
 $isEnabled = $block->isEnabled();
 $saveUrl = $block->getSaveUrl();
 $formKey = $block->getFormKey();
+$version = $block->getVersion();
 ?>
 <section class="admin__fieldset-wrapper" aria-labelledby="mago-memory-title">
     <h2 id="mago-memory-title" class="admin__fieldset-wrapper-title">
@@ -24,6 +25,7 @@ $formKey = $block->getFormKey();
 
     <form method="post" action="<?= $escaper->escapeUrl($saveUrl) ?>">
         <input type="hidden" name="form_key" value="<?= $escaper->escapeHtmlAttr($formKey) ?>">
+        <input type="hidden" name="version" value="<?= (int)$version ?>">
         <input type="hidden" name="do" value="<?= $isEnabled ? 'disable' : 'enable' ?>">
         <p>
             <strong>
@@ -64,6 +66,7 @@ $formKey = $block->getFormKey();
                     <td>
                         <form method="post" action="<?= $escaper->escapeUrl($saveUrl) ?>">
                             <input type="hidden" name="form_key" value="<?= $escaper->escapeHtmlAttr($formKey) ?>">
+                            <input type="hidden" name="version" value="<?= (int)$version ?>">
                             <input
                                 type="hidden"
                                 name="preference"
@@ -97,6 +100,7 @@ $formKey = $block->getFormKey();
     <?php if ($block->hasSavedValues()): ?>
         <form method="post" action="<?= $escaper->escapeUrl($saveUrl) ?>">
             <input type="hidden" name="form_key" value="<?= $escaper->escapeHtmlAttr($formKey) ?>">
+            <input type="hidden" name="version" value="<?= (int)$version ?>">
             <button type="submit" name="do" value="clear" class="action-tertiary">
                 <span><?= $escaper->escapeHtml(__('Forget all saved values')) ?></span>
             </button>

@@ -56,6 +56,14 @@ class Memory extends Template
         return $this->adminMemory->saved($this->adminUserId()) !== [];
     }
 
+    /**
+     * Sent back with every form, so a page left open in another tab cannot undo a change made since
+     */
+    public function getVersion(): int
+    {
+        return $this->adminMemory->version($this->adminUserId());
+    }
+
     public function getSaveUrl(): string
     {
         return $this->getUrl('mago/memory/save');

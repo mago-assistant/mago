@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Memory;
 
+use Magento\Framework\AuthorizationInterface;
 use MagoAssistant\Mago\Api\Ai\PromptContributorInterface;
 
 /**
@@ -16,7 +17,8 @@ use MagoAssistant\Mago\Api\Ai\PromptContributorInterface;
 class MemoryPromptContribution implements PromptContributorInterface
 {
     public function __construct(
-        private readonly AdminMemory $adminMemory
+        private readonly AdminMemory $adminMemory,
+        private readonly AuthorizationInterface $authorization
     ) {
     }
 
@@ -29,6 +31,10 @@ class MemoryPromptContribution implements PromptContributorInterface
         $lines = [];
         foreach ($this->adminMemory->saved($adminUserId) as $key => $value) {
             $definition = AdminMemory::DEFINITIONS[$key];
+            // Checked on every use: a role that lost the report keeps the value but is not told about it
+            if (!$this->authorization->isAllowed($definition['acl'])) {
+                continue;
+            }
             $lines[] = sprintf(
                 '- %s: %d %s, the %s of %s %s',
                 $definition['label'],

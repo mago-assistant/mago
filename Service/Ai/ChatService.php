@@ -845,7 +845,7 @@ class ChatService implements ChatServiceInterface
      * The question and button labels of a write that words its own card, null for the generic card
      *
      * @param array<string, mixed> $input
-     * @return array{question: string, confirm: string, decline: string}|null
+     * @return array{question: string, confirm: string, decline: string, binding?: array<string, int|string>}|null
      */
     private function describeProposal(ToolInterface $tool, array $input, ?int $adminUserId): ?array
     {
@@ -1163,6 +1163,11 @@ class ChatService implements ChatServiceInterface
             }
             if ($adminUserId !== null) {
                 $input['_admin_user_id'] = $adminUserId;
+            }
+            // What the card was shown with, from the stored proposal row: only a confirmed call carries it, and
+            // it is set after the cut above, so the model's own arguments cannot supply one
+            if (is_array($toolCall['proposal']['binding'] ?? null)) {
+                $input['_proposal'] = $toolCall['proposal']['binding'];
             }
             return $this->presentToolResult($tool, $input, $tool->execute($input), $classes, $argumentTokens);
         } catch (\Throwable $e) {

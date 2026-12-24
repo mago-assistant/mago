@@ -10,12 +10,17 @@ use MagoAssistant\Mago\Api\Skill\AdminAwareValidatingActionInterface;
 use MagoAssistant\Mago\Api\Skill\ProposalActionInterface;
 use MagoAssistant\Mago\Service\Memory\AdminMemory;
 use MagoAssistant\Mago\Service\Memory\InvalidPreferenceException;
+use MagoAssistant\Mago\Service\Memory\StaleMemoryException;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 /**
  * Asks the admin with "Save for me" or "Just this time" before a report default is saved. The card is the
- * confirmation every write gets, bound to the stored proposal; this action only words it, refuses what memory
+ * confirmation every write gets, bound to the stored proposal; this action words it, refuses what memory
  * cannot hold before a card is shown, and validates again when the admin saves.
+ *
+ * Saving needs the binding the card was shown with (ChatService hands it over as _proposal, after the model's
+ * arguments are cut to the schema, so a model cannot supply one): the owner, the preference, the value and the
+ * memory version. A call without it, or for another admin, or after the memory changed, saves nothing.
  */
 class SavePreferenceAction implements ProposalActionInterface, AdminAwareValidatingActionInterface
 {
@@ -111,6 +116,12 @@ class SavePreferenceAction implements ProposalActionInterface, AdminAwareValidat
             ),
             'confirm' => (string)__('Save for me'),
             'decline' => (string)__('Just this time'),
+            'binding' => [
+                'admin_user_id' => $adminUserId,
+                'preference' => $key,
+                'value' => (int)($params['value'] ?? 0),
+                'memory_version' => $this->adminMemory->version($adminUserId),
+            ],
         ];
     }
 
@@ -122,8 +133,22 @@ class SavePreferenceAction implements ProposalActionInterface, AdminAwareValidat
         }
 
         $key = (string)$params['preference'];
+        $binding = is_array($params['_proposal'] ?? null) ? $params['_proposal'] : [];
+        if (($binding['admin_user_id'] ?? null) !== $adminUserId
+            || ($binding['preference'] ?? null) !== $key
+            || ($binding['value'] ?? null) !== (int)$params['value']
+            || !is_int($binding['memory_version'] ?? null)
+        ) {
+            return ['error' => 'A preference is only saved from the card the administrator approved. Nothing was '
+                . 'saved.'];
+        }
+
         $previous = $this->current($adminUserId, $key);
-        $value = $this->adminMemory->save($adminUserId, $key, $params['value']);
+        try {
+            $value = $this->adminMemory->save($adminUserId, $key, $params['value'], $binding['memory_version']);
+        } catch (StaleMemoryException $exception) {
+            return ['error' => $exception->getMessage() . ' Ask again to see a new card with the current value.'];
+        }
 
         return [
             'saved' => true,

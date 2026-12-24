@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Memory;
 
 use Magento\Framework\App\ResourceConnection;
+use Magento\Framework\DB\Sql\Expression;
 
 /**
  * What one admin asked Mago to remember: report defaults, saved only after the admin approved them, used only
@@ -14,6 +15,10 @@ use Magento\Framework\App\ResourceConnection;
  * starts a call or grants access, so the report's own permission check still decides on every use.
  *
  * The records survive chat cleanup: they belong to the admin, not to a conversation.
+ *
+ * Every change raises the admin's memory version: an edit, a forget, a clear, switching off or on. A save card
+ * carries the version it was shown with, so a card left open in another tab, or in a reopened conversation,
+ * cannot overwrite or recreate a value that changed since.
  */
 class AdminMemory
 {
@@ -62,13 +67,31 @@ class AdminMemory
     /**
      * Switching memory off keeps the saved values, so switching it back on restores them; Forget and Clear
      * remove them.
+     *
+     * @throws StaleMemoryException
      */
-    public function setEnabled(int $adminUserId, bool $enabled): void
+    public function setEnabled(int $adminUserId, bool $enabled, ?int $expectedVersion = null): void
     {
-        $this->resourceConnection->getConnection()->insertOnDuplicate(
-            $this->resourceConnection->getTableName(self::MEMORY_TABLE),
-            ['admin_user_id' => $adminUserId, 'is_enabled' => (int)$enabled],
-            ['is_enabled']
+        $this->change($adminUserId, $expectedVersion, function () use ($adminUserId, $enabled): void {
+            $this->resourceConnection->getConnection()->insertOnDuplicate(
+                $this->resourceConnection->getTableName(self::MEMORY_TABLE),
+                ['admin_user_id' => $adminUserId, 'is_enabled' => (int)$enabled, 'version' => 0],
+                ['is_enabled']
+            );
+        });
+    }
+
+    /**
+     * Raised on every change to the admin's memory; 0 before the first
+     */
+    public function version(int $adminUserId): int
+    {
+        $connection = $this->resourceConnection->getConnection();
+
+        return (int)$connection->fetchOne(
+            $connection->select()
+                ->from($this->resourceConnection->getTableName(self::MEMORY_TABLE), 'version')
+                ->where('admin_user_id = ?', $adminUserId)
         );
     }
 
@@ -104,32 +127,85 @@ class AdminMemory
     /**
      * @throws InvalidPreferenceException when the key is unknown or the value is not a whole number in range
      */
-    public function save(int $adminUserId, string $key, mixed $value): int
+    /**
+     * @param int|null $expectedVersion The version the card or page was shown with; null skips the check
+     * @throws InvalidPreferenceException when the key or value is refused
+     * @throws StaleMemoryException when the memory changed since $expectedVersion
+     */
+    public function save(int $adminUserId, string $key, mixed $value, ?int $expectedVersion = null): int
     {
         $value = $this->validate($key, $value);
-        $this->resourceConnection->getConnection()->insertOnDuplicate(
-            $this->resourceConnection->getTableName(self::PREFERENCE_TABLE),
-            ['admin_user_id' => $adminUserId, 'preference_key' => $key, 'value' => $value],
-            ['value']
-        );
+        $this->change($adminUserId, $expectedVersion, function () use ($adminUserId, $key, $value): void {
+            $this->resourceConnection->getConnection()->insertOnDuplicate(
+                $this->resourceConnection->getTableName(self::PREFERENCE_TABLE),
+                ['admin_user_id' => $adminUserId, 'preference_key' => $key, 'value' => $value],
+                ['value']
+            );
+        });
 
         return $value;
     }
 
-    public function forget(int $adminUserId, string $key): void
+    /**
+     * @throws StaleMemoryException
+     */
+    public function forget(int $adminUserId, string $key, ?int $expectedVersion = null): void
     {
-        $this->resourceConnection->getConnection()->delete(
-            $this->resourceConnection->getTableName(self::PREFERENCE_TABLE),
-            ['admin_user_id = ?' => $adminUserId, 'preference_key = ?' => $key]
-        );
+        $this->change($adminUserId, $expectedVersion, function () use ($adminUserId, $key): void {
+            $this->resourceConnection->getConnection()->delete(
+                $this->resourceConnection->getTableName(self::PREFERENCE_TABLE),
+                ['admin_user_id = ?' => $adminUserId, 'preference_key = ?' => $key]
+            );
+        });
     }
 
-    public function clear(int $adminUserId): void
+    /**
+     * @throws StaleMemoryException
+     */
+    public function clear(int $adminUserId, ?int $expectedVersion = null): void
     {
-        $this->resourceConnection->getConnection()->delete(
-            $this->resourceConnection->getTableName(self::PREFERENCE_TABLE),
-            ['admin_user_id = ?' => $adminUserId]
-        );
+        $this->change($adminUserId, $expectedVersion, function () use ($adminUserId): void {
+            $this->resourceConnection->getConnection()->delete(
+                $this->resourceConnection->getTableName(self::PREFERENCE_TABLE),
+                ['admin_user_id = ?' => $adminUserId]
+            );
+        });
+    }
+
+    /**
+     * Runs the change and raises the version in one transaction, after locking the admin's memory row and
+     * checking it still has the version the request was made with
+     *
+     * @throws StaleMemoryException
+     */
+    private function change(int $adminUserId, ?int $expectedVersion, callable $change): void
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $table = $this->resourceConnection->getTableName(self::MEMORY_TABLE);
+        $connection->beginTransaction();
+        try {
+            $current = (int)$connection->fetchOne(
+                $connection->select()
+                    ->from($table, 'version')
+                    ->where('admin_user_id = ?', $adminUserId)
+                    ->forUpdate()
+            );
+            if ($expectedVersion !== null && $expectedVersion !== $current) {
+                throw new StaleMemoryException(__(
+                    'Your memory changed after this was shown, in My Memory or in another tab. Nothing was saved.'
+                ));
+            }
+            $change();
+            $connection->insertOnDuplicate(
+                $table,
+                ['admin_user_id' => $adminUserId, 'is_enabled' => 0, 'version' => 1],
+                ['version' => new Expression('version + 1')]
+            );
+            $connection->commit();
+        } catch (\Throwable $throwable) {
+            $connection->rollBack();
+            throw $throwable;
+        }
     }
 
     /**

@@ -16,10 +16,12 @@ namespace MagoAssistant\Mago\Api\Skill;
 interface ProposalActionInterface extends ActionInterface
 {
     /**
-     * Read the current state where it helps; never change anything here.
+     * Read the current state where it helps; never change anything here. A binding is stored with the proposal
+     * and handed to execute() as $params['_proposal'] when the admin confirms that card, never otherwise, so
+     * execute() can check it still saves what the card showed.
      *
      * @param array<string, mixed> $params Tool call parameters, as the action will receive them
-     * @return array{question: string, confirm: string, decline: string}
+     * @return array{question: string, confirm: string, decline: string, binding?: array<string, int|string>}
      */
     public function getProposal(array $params, int $adminUserId): array;
 }
