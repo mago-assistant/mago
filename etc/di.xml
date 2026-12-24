@@ -456,6 +456,7 @@
             <argument name="actions" xsi:type="array">
                 <item name="revenue_summary" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\SalesData\RevenueAction</item>
                 <item name="top_products" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\SalesData\TopProductsAction</item>
+                <item name="customer_products" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\SalesData\CustomerProductsAction</item>
                 <item name="top_refunded" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\SalesData\TopRefundedAction</item>
                 <item name="order_count" xsi:type="object">MagoAssistant\Mago\Service\Skills\Analytics\SalesData\OrderCountAction</item>
             </argument>

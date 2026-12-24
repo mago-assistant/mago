@@ -38,6 +38,7 @@ class SalesDocumentFixture
             'increment_id' => $number,
             'status' => $data['status'] ?? 'processing',
             'state' => $data['status'] ?? 'processing',
+            'customer_id' => $data['customer_id'] ?? null,
             'customer_email' => $data['email'] ?? 'anna.jansen@example.com',
             'customer_firstname' => $firstname,
             'customer_lastname' => $lastname,
@@ -46,12 +47,7 @@ class SalesDocumentFixture
             'created_at' => $this->createdAt,
         ]);
 
-        $this->insert('sales_order_item', [
-            'order_id' => $orderId,
-            'sku' => $data['sku'] ?? 'FJORD-300',
-            'name' => $data['product'] ?? 'Fjordrunner 300',
-            'created_at' => $this->createdAt,
-        ]);
+        $this->item($orderId, $data['sku'] ?? 'FJORD-300', $data['product'] ?? 'Fjordrunner 300');
 
         $this->insert('sales_order_payment', [
             'parent_id' => $orderId,
@@ -66,6 +62,26 @@ class SalesDocumentFixture
         ]);
 
         return $orderId;
+    }
+
+    public function item(
+        int $orderId,
+        string $sku,
+        string $name,
+        float $qty = 1.0,
+        float $price = 100.00,
+        ?int $parentItemId = null
+    ): int {
+        return $this->insert('sales_order_item', [
+            'order_id' => $orderId,
+            'parent_item_id' => $parentItemId,
+            'sku' => $sku,
+            'name' => $name,
+            'qty_ordered' => $qty,
+            'price' => $price,
+            'row_total' => $qty * $price,
+            'created_at' => $this->createdAt,
+        ]);
     }
 
     public function invoice(int $orderId, string $number, int $state = 2): int
