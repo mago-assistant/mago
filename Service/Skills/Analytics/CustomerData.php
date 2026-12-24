@@ -36,7 +36,9 @@ class CustomerData extends AbstractSkill
 
     protected function getBaseDescription(): string
     {
-        return 'Query customer data, read only: counts, recent signups, top spenders, customer lookup. '
+        return 'Query customer data, read only: counts, recent signups, top spenders, customer lookup, and '
+            . 'per-customer order totals added up over all their orders: one customer\'s revenue and average '
+            . 'order value per period, customers who stopped ordering, customers who spend less than before. '
             . 'The assistant cannot create, edit or delete customers or their addresses, since customer '
             . 'forms hold personal data and are kept out of the assistant. When asked to, say so in your '
             . 'first reply, before asking for any details, and point the administrator to the customer\'s own '
