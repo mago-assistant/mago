@@ -26,7 +26,8 @@ class SalesData extends AbstractSkill
 
     protected function getBaseDescription(): string
     {
-        return 'Sales reports over a period: revenue, order counts, top products and top refunded products. '
+        return 'Sales reports over a period: revenue, order counts, top products, top refunded products and the '
+            . 'products one customer bought. '
             . 'For specific orders, invoices, shipments or credit memos use order_manager.';
     }
 
