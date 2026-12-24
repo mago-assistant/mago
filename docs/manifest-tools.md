@@ -162,7 +162,8 @@ can have that name.
 ### Example: the sync status of an order
 
 "Order 000000549 is not in the ERP, did something go wrong?" Mago can answer that from the order's
-status history when the integration writes a comment there ("Sent to ERP as SO-1042"). An
+status history when the integration writes a comment there ("Sent to ERP as SO-1042") and the merchant
+made order comments readable under Privacy & Data Retention; they are masked by default. An
 integration that keeps the status itself (sent, failed, last attempt) offers it with one read-only
 route and this manifest. The route is the module's own; `Acme_Erp` stands for your module.
 

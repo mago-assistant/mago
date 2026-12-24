@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document;
 
 use Magento\Sales\Model\ResourceModel\Order\Status\History\CollectionFactory;
+use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepositoryInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Time\StoreTime;
 
@@ -17,10 +18,13 @@ class OrderHistory
 {
     /**
      * A comment a customer may have written gets a field of its own, so its text never reaches the model:
-     * that is where a prompt injection would come in.
+     * that is where a prompt injection would come in. The other comments are free text too, written by staff
+     * and integrations, so they stay masked as "comment" until the merchant makes them readable; then they come
+     * as "staff_comment".
      */
     public const FIELD_CLASSIFICATION = [
-        'comment' => [PiiClass::PUBLIC],
+        'comment' => [PiiClass::TOKENISE, 'customertext'],
+        'staff_comment' => [PiiClass::PUBLIC],
         'customer_comment' => [PiiClass::TOKENISE, 'customertext'],
     ];
 
@@ -28,8 +32,14 @@ class OrderHistory
 
     public function __construct(
         private readonly CollectionFactory $historyCollectionFactory,
-        private readonly StoreTime $storeTime
+        private readonly StoreTime $storeTime,
+        private readonly ConfigRepositoryInterface $configRepository
     ) {
+    }
+
+    public function isCommentReadable(): bool
+    {
+        return $this->configRepository->isOrderCommentsReadable();
     }
 
     /**
@@ -43,11 +53,12 @@ class OrderHistory
         $collection->setOrder('entity_id', 'DESC');
         $collection->setPageSize(self::LIMIT);
 
+        $staffField = $this->isCommentReadable() ? 'staff_comment' : 'comment';
         $history = [];
         foreach ($collection as $entry) {
             $row = $entry->getData();
             $comment = trim((string)($row['comment'] ?? ''));
-            $field = $this->mayBeWrittenByCustomer($row) ? 'customer_comment' : 'comment';
+            $field = $this->mayBeWrittenByCustomer($row) ? 'customer_comment' : $staffField;
 
             $history[] = [
                 'date' => $this->storeTime->toLocal((string)($row['created_at'] ?? '')),

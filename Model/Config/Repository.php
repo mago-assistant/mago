@@ -233,6 +233,15 @@ class Repository extends System\BaseRepository implements ConfigRepositoryInterf
         return $channels;
     }
 
+    public function isOrderCommentsReadable(): bool
+    {
+        return $this->isSetFlag(
+            self::XML_PATH_READABLE_ORDER_COMMENTS,
+            null,
+            ScopeConfigInterface::SCOPE_TYPE_DEFAULT
+        );
+    }
+
     public function isDocsEnabled(): bool
     {
         return $this->isSetFlag(self::XML_PATH_DOCS_ENABLED, null, ScopeConfigInterface::SCOPE_TYPE_DEFAULT);

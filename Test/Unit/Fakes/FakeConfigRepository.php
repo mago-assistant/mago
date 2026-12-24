@@ -15,6 +15,7 @@ class FakeConfigRepository implements RepositoryInterface
 
     /** @var list<array{name: string, source: string, field: string, value: string}> */
     private array $orderChannels = [];
+    private bool $orderCommentsReadable = false;
     private int $maxToolIterations = 0;
     private int $customerNotificationInterval = 0;
     private bool $answerWidgets = false;
@@ -229,6 +230,18 @@ class FakeConfigRepository implements RepositoryInterface
     public function withOrderChannels(array $orderChannels): self
     {
         $this->orderChannels = $orderChannels;
+
+        return $this;
+    }
+
+    public function isOrderCommentsReadable(): bool
+    {
+        return $this->orderCommentsReadable;
+    }
+
+    public function withOrderCommentsReadable(bool $readable): self
+    {
+        $this->orderCommentsReadable = $readable;
 
         return $this;
     }

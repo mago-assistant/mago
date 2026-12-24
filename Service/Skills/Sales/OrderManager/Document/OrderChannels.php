@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document;
 
 use Magento\Framework\App\ResourceConnection;
+use Magento\Payment\Helper\Data as PaymentHelper;
 use Magento\Sales\Model\ResourceModel\Order\Collection as OrderCollection;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepositoryInterface;
 
@@ -23,7 +24,8 @@ class OrderChannels
 
     public function __construct(
         private readonly ConfigRepositoryInterface $configRepository,
-        private readonly ResourceConnection $resourceConnection
+        private readonly ResourceConnection $resourceConnection,
+        private readonly PaymentHelper $paymentHelper
     ) {
     }
 
@@ -41,7 +43,7 @@ class OrderChannels
     public function filter(OrderCollection $orders, string $name): void
     {
         foreach ($this->configRepository->getOrderChannels() as $channel) {
-            if (strcasecmp($channel['name'], trim($name)) === 0) {
+            if (mb_strtolower($channel['name']) === mb_strtolower(trim($name))) {
                 [$column, $condition] = $this->condition($channel);
                 $orders->addFieldToFilter('main_table.' . $column, $condition);
 
@@ -75,7 +77,7 @@ class OrderChannels
                 'entity_id',
                 ['in' => $this->resourceConnection->getConnection()->select()
                     ->from($this->resourceConnection->getTableName('sales_order_payment'), 'parent_id')
-                    ->where('method = ?', $value)],
+                    ->where('method = ?', $this->paymentMethod($value))],
             ],
             self::BY_ORDER_FIELD => [$this->orderColumn($channel['field']), ['eq' => $value]],
             default => throw new \InvalidArgumentException('Unknown way to recognise a channel: ' . $channel['source']),
@@ -97,6 +99,29 @@ class OrderChannels
         }
 
         return (int)$id;
+    }
+
+    /**
+     * A method the store knows, or one that orders were paid with before its module was removed
+     */
+    private function paymentMethod(string $code): string
+    {
+        if (isset($this->paymentHelper->getPaymentMethods()[$code])) {
+            return $code;
+        }
+
+        $connection = $this->resourceConnection->getConnection();
+        $used = $connection->fetchOne(
+            $connection->select()
+                ->from($this->resourceConnection->getTableName('sales_order_payment'), 'entity_id')
+                ->where('method = ?', $code)
+                ->limit(1)
+        );
+        if ($used === false) {
+            throw new \InvalidArgumentException('This store has no payment method with code "' . $code . '"');
+        }
+
+        return $code;
     }
 
     private function orderColumn(string $field): string

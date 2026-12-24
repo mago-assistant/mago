@@ -67,9 +67,14 @@ class GetDocumentAction implements ActionInterface
     {
         return 'Asked what happened to an order, or whether it reached another system, read its status_history '
             . 'before looking anywhere else. It holds the ' . OrderHistory::LIMIT . ' newest entries, newest first. '
-            . 'A customer_comment shows on the storefront or was written by the customer: you get a token for it, so '
-            . 'show the token and never guess what it says. When no entry mentions the other system, say that the '
-            . 'order does not tell, not that it went wrong.';
+            . 'A staff_comment is what staff or a system wrote. A comment or customer_comment comes as a token: show '
+            . 'the token and never guess what it says. '
+            . ($this->orderHistory->isCommentReadable()
+                ? ''
+                : 'Every comment comes as a token, so you cannot read whether the order reached another system; say '
+                . 'so, and that an admin can make staff and system comments readable under Stores > Configuration > '
+                . 'Mago Assistant > General > Privacy & Data Retention > Readable Order Comments. ')
+            . 'When no entry mentions the other system, say that the order does not tell, not that it went wrong.';
     }
 
     public function execute(array $params, int $adminUserId): array

@@ -33,6 +33,22 @@ class GetDocumentActionTest extends TestCase
     }
 
     #[Test]
+    public function withMaskedCommentsItPointsToTheSettingInsteadOfGuessing(): void
+    {
+        $history = $this->createStub(OrderHistory::class);
+        $history->method('isCommentReadable')->willReturn(false);
+        $action = new GetDocumentAction(new FakeAclAuthorization([]), $history);
+
+        self::assertStringContainsString('Readable Order Comments', $action->getInstructions());
+
+        $readable = $this->createStub(OrderHistory::class);
+        $readable->method('isCommentReadable')->willReturn(true);
+        $action = new GetDocumentAction(new FakeAclAuthorization([]), $readable);
+
+        self::assertStringNotContainsString('Readable Order Comments', $action->getInstructions());
+    }
+
+    #[Test]
     public function itRejectsAnUnknownDocumentType(): void
     {
         $params = [

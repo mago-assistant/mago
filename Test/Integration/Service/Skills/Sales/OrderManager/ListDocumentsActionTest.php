@@ -111,6 +111,11 @@ class ListDocumentsActionTest extends TestCase
                 '',
                 'This store has no customer group called "no-such-thing"',
             ],
+            'payment method' => [
+                OrderChannels::BY_PAYMENT_METHOD,
+                '',
+                'This store has no payment method with code "no-such-thing"',
+            ],
             'field' => [OrderChannels::BY_ORDER_FIELD, 'x; DROP', 'An order has no field called "x; DROP"'],
         ];
     }

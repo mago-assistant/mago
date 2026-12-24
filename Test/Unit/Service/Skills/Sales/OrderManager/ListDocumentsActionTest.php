@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Sales\OrderManager;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Select;
 use Magento\Framework\Stdlib\DateTime\TimezoneInterface;
+use Magento\Payment\Helper\Data as PaymentHelper;
 use MagoAssistant\Mago\Service\Skills\PeriodParser;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\OrderChannels;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\ListDocumentsAction;
@@ -56,7 +57,8 @@ class ListDocumentsActionTest extends TestCase
             new FakeAclAuthorization($allowedResources),
             new OrderChannels(
                 (new FakeConfigRepository())->withOrderChannels($channels),
-                $this->createStub(ResourceConnection::class)
+                $this->createStub(ResourceConnection::class),
+                $this->createStub(PaymentHelper::class)
             ),
             $this->documentTypes
         );

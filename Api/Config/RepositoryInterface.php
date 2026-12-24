@@ -40,6 +40,7 @@ interface RepositoryInterface
     public const XML_PATH_VOICE_INPUT = 'mago/voice/enabled';
     public const XML_PATH_ADDONS_ENABLED = 'mago/addons/enabled';
     public const XML_PATH_ORDER_CHANNELS = 'mago/tools/order_channels';
+    public const XML_PATH_READABLE_ORDER_COMMENTS = 'mago/privacy/readable_order_comments';
     public const XML_PATH_DOCS_ENABLED = 'mago/docs/enabled';
     public const XML_PATH_DOCS_SOURCE_REPO = 'mago/docs/source_repo';
     public const XML_PATH_DOCS_REF = 'mago/docs/ref';
@@ -201,6 +202,11 @@ interface RepositoryInterface
      * @return list<array{name: string, source: string, field: string, value: string}>
      */
     public function getOrderChannels(): array;
+
+    /**
+     * Whether order comments that do not show on the storefront reach the AI provider as plain text
+     */
+    public function isOrderCommentsReadable(): bool;
 
     /**
      * @return bool

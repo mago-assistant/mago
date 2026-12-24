@@ -187,11 +187,16 @@ channel names are sent to the AI provider.
 
 ### Order comments
 
-Asked about one order, the assistant also reads its status history: the 20 newest entries, so "was
-this order sent to the ERP?" is answered from the comment the integration left there. Comments that
-show on the storefront, or that Hyva Checkout marks as written by the customer, reach the AI provider
-as a placeholder only. Magento does not record who wrote the other comments, so a checkout module
-that stores customer remarks without either mark makes them readable to the AI provider.
+Asked about one order, the assistant also reads its status history: the 20 newest entries, with
+their date and status. Comments are free text, in which staff, payment modules and integrations can
+write names, addresses and customer remarks, so by default they reach the AI provider as a
+placeholder only. To let the assistant answer "was this order sent to the ERP?" from the comment the
+integration left, set `Stores > Configuration > Mago Assistant > General > Privacy & Data Retention >
+Readable Order Comments` to Yes. Comments that show on the storefront, or that Hyva Checkout marks as
+written by the customer, stay masked. Magento does not record who wrote the other comments, so with
+the setting on, a checkout module that stores customer remarks without either mark makes them
+readable to the AI provider. A [manifest tool](docs/manifest-tools.md) that reads only the field the
+integration writes needs no setting.
 
 ### How tools reach Magento
 

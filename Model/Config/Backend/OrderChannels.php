@@ -43,13 +43,17 @@ class OrderChannels extends ArraySerialized
     }
 
     /**
-     * Refuse a channel that cannot match: a typo in a group name would otherwise read as "no orders".
+     * Refuse a new or changed channel that cannot match: a typo in a group name would otherwise read as
+     * "no orders". A saved channel is not checked again, so renaming a group does not block saving the rest
+     * of the section.
      *
      * @throws ValidatorException
      */
     public function beforeSave(): self
     {
         $rows = $this->getData('value');
+        $saved = json_decode((string)$this->getOldValue(), true);
+        $saved = is_array($saved) ? array_values($saved) : [];
         $channels = [];
         foreach (is_array($rows) ? $rows : [] as $id => $row) {
             if (!is_array($row)) {
@@ -63,7 +67,7 @@ class OrderChannels extends ArraySerialized
                 'value' => trim((string)($row['value'] ?? '')),
             ];
 
-            $this->validate($channel, array_column($channels, 'name'));
+            $this->validate($channel, array_column($channels, 'name'), in_array($channel, $saved, true));
             $channels[$id] = $channel;
         }
 
@@ -78,7 +82,7 @@ class OrderChannels extends ArraySerialized
      * @param string[] $otherNames
      * @throws ValidatorException
      */
-    private function validate(array $channel, array $otherNames): void
+    private function validate(array $channel, array $otherNames, bool $isSaved): void
     {
         if ($channel['name'] === '' || $channel['value'] === '') {
             throw new ValidatorException(__('Every order channel needs a name and a value.'));
@@ -86,6 +90,10 @@ class OrderChannels extends ArraySerialized
 
         if (in_array(mb_strtolower($channel['name']), array_map(mb_strtolower(...), $otherNames), true)) {
             throw new ValidatorException(__('There are two order channels called "%1".', $channel['name']));
+        }
+
+        if ($isSaved) {
+            return;
         }
 
         try {
