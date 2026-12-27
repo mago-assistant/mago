@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Flag;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepositoryInterface;
+use MagoAssistant\Mago\Service\Ai\ChatService;
 
 /**
  * Copies a flagged turn out of the conversation at the moment it is flagged.
@@ -22,6 +23,9 @@ class SnapshotBuilder
 {
     /** Messages before the flagged one that are copied along, so the turn has its question */
     private const CONTEXT_MESSAGES = 6;
+
+    /** Rows read per query while looking for the context messages */
+    private const CONTEXT_PAGE = 20;
 
     private const ROLE_USER = 'user';
     private const ROLE_ASSISTANT = 'assistant';
@@ -125,27 +129,89 @@ class SnapshotBuilder
 
     /**
      * The messages leading up to the answer, oldest first, so the flag carries the question too.
+     * The lookups a turn stored ahead of its answer, with their results, come along but do not
+     * count toward the limit: a turn with a few lookups would push its own question out.
      *
      * @return list<array<string, mixed>>
      */
     private function context(int $conversationId, int $messageId): array
     {
-        $connection = $this->resourceConnection->getConnection();
-        $rows = $connection->fetchAll(
-            $connection->select()
-                ->from($this->resourceConnection->getTableName('mago_message'))
-                ->where('conversation_id = ?', $conversationId)
-                ->where('entity_id < ?', $messageId)
-                ->order('entity_id DESC')
-                ->limit(self::CONTEXT_MESSAGES)
-        );
-
-        $messages = [];
-        foreach (array_reverse($rows) as $row) {
-            $messages[] = $this->message($row);
+        $kept = [];
+        $counted = 0;
+        // Newest first, a lookup's results come before the row of its calls, which says they are lookups
+        $results = [];
+        foreach ($this->rowsBefore($conversationId, $messageId) as $row) {
+            if ($row['role'] === 'tool') {
+                $results[] = $row;
+                continue;
+            }
+            $readIds = $this->storedReadIds($row);
+            foreach ($results as $result) {
+                $kept[] = $result;
+                if (!isset($readIds[(string)$result['tool_call_id']]) && ++$counted >= self::CONTEXT_MESSAGES) {
+                    break 2;
+                }
+            }
+            $results = [];
+            $kept[] = $row;
+            if ($readIds === [] && ++$counted >= self::CONTEXT_MESSAGES) {
+                break;
+            }
+        }
+        foreach ($counted < self::CONTEXT_MESSAGES ? $results : [] as $result) {
+            $kept[] = $result;
+            if (++$counted >= self::CONTEXT_MESSAGES) {
+                break;
+            }
         }
 
-        return $messages;
+        return array_map($this->message(...), array_reverse($kept));
+    }
+
+    /**
+     * The conversation's rows before the given one, newest first, a page at a time
+     *
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function rowsBefore(int $conversationId, int $messageId): \Generator
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $before = $messageId;
+        do {
+            $rows = $connection->fetchAll(
+                $connection->select()
+                    ->from($this->resourceConnection->getTableName('mago_message'))
+                    ->where('conversation_id = ?', $conversationId)
+                    ->where('entity_id < ?', $before)
+                    ->order('entity_id DESC')
+                    ->limit(self::CONTEXT_PAGE)
+            );
+            foreach ($rows as $row) {
+                $before = (int)$row['entity_id'];
+                yield $row;
+            }
+        } while (count($rows) === self::CONTEXT_PAGE);
+    }
+
+    /**
+     * The ids of the calls on a row that stores a turn's lookups (ChatService::STORED_READ), as keys;
+     * empty for any other row
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, true>
+     */
+    private function storedReadIds(array $row): array
+    {
+        $calls = $row['role'] === self::ROLE_ASSISTANT ? $this->decode((string)($row['tool_calls'] ?? '')) : null;
+        $ids = [];
+        foreach (is_array($calls) ? $calls : [] as $call) {
+            if (!is_array($call) || ($call[ChatService::STORED_READ] ?? false) !== true) {
+                return [];
+            }
+            $ids[(string)($call['id'] ?? '')] = true;
+        }
+
+        return $ids;
     }
 
     /**
@@ -167,7 +233,7 @@ class SnapshotBuilder
 
     /**
      * The message the flagged turn began with: the latest user message, or assistant message awaiting
-     * confirmation, before the answer. Usage rows only carry a conversation and a timestamp, so this
+     * confirmation, before the answer; not the row with the lookups the turn stored ahead of it. Usage rows only carry a conversation and a timestamp, so this
      * is the lower bound that keeps an earlier turn's provider calls out of the flag.
      *
      * @return array{created_at: string, role: string}|null
@@ -181,6 +247,8 @@ class SnapshotBuilder
                 ->where('conversation_id = ?', $conversationId)
                 ->where('entity_id < ?', $messageId)
                 ->where('role IN (?)', [self::ROLE_USER, self::ROLE_ASSISTANT])
+                // The row with the turn's lookups is stored with its answer, after its provider calls
+                ->where('tool_calls IS NULL OR tool_calls NOT LIKE ?', '%"' . ChatService::STORED_READ . '":true%')
                 ->order('entity_id DESC')
                 ->limit(1)
         );
