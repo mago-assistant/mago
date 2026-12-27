@@ -64,6 +64,43 @@ final class ReplayHistoryTest extends TestCase
     }
 
     /**
+     * Fifteen questions with a lookup each, then a write: the write keeps the lookups that still went
+     * back when it came, and does not bring back the ones that were already left out.
+     */
+    #[Test]
+    public function aWriteDoesNotBringBackReadsThatWereAlreadyLeftOut(): void
+    {
+        $messages = [];
+        for ($turn = 1; $turn <= 15; $turn++) {
+            $messages[] = ['role' => 'user', 'content' => 'Question ' . $turn];
+            $messages[] = $this->storedRead('read_' . $turn);
+            $messages[] = ['role' => 'tool', 'tool_call_id' => 'read_' . $turn, 'content' => '{}'];
+            $messages[] = ['role' => 'assistant', 'content' => 'Answer ' . $turn];
+        }
+        $before = (new ReplayHistory())->answeredCallIds(array_merge($messages, [['role' => 'user', 'content' => 'Disable it']]));
+        $messages[] = ['role' => 'user', 'content' => 'Disable it'];
+        $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => json_encode([['id' => 'write_1', 'name' => 'x']])];
+        $messages[] = ['role' => 'tool', 'tool_call_id' => 'write_1', 'content' => '{}'];
+
+        $after = (new ReplayHistory())->answeredCallIds($messages);
+
+        self::assertSame(['read_14' => true, 'read_15' => true], $before);
+        self::assertSame(['read_14' => true, 'read_15' => true, 'write_1' => true], $after);
+    }
+
+    #[Test]
+    public function aResultForCallZeroCountsAsAnswered(): void
+    {
+        $messages = [
+            ['role' => 'user', 'content' => 'Disable 24-MB03'],
+            ['role' => 'assistant', 'content' => '', 'tool_calls' => json_encode([['id' => '0', 'name' => 'x']])],
+            ['role' => 'tool', 'tool_call_id' => '0', 'content' => '{"rejected_by_admin":true}'],
+        ];
+
+        self::assertArrayHasKey('0', (new ReplayHistory())->answeredCallIds($messages));
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function storedRead(string $id): array

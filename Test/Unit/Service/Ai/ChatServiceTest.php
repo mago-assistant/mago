@@ -2035,9 +2035,9 @@ final class ChatServiceTest extends TestCase
         self::assertTrue($result['pending_confirmation']);
         self::assertSame(['call_2'], array_column($result['tool_calls'], 'id'));
         $reads = $result['stored_reads'] ?? [];
-        self::assertSame(['call_1'], array_column($reads['tool_calls'] ?? [], 'id'));
+        self::assertSame(['list_pages'], array_column(array_column($reads['tool_calls'] ?? [], 'input'), 'action'));
         self::assertTrue($reads['tool_calls'][0][ChatService::STORED_READ] ?? false);
-        self::assertSame(['call_1'], array_keys($reads['results'] ?? []));
+        self::assertSame(array_column($reads['tool_calls'], 'id'), array_map('strval', array_keys($reads['results'] ?? [])));
     }
 
     #[Test]
@@ -2048,8 +2048,7 @@ final class ChatServiceTest extends TestCase
         $result = $this->chatService->processMessageStreaming([$this->userMessage()], static function (): void {
         }, null, self::ADMIN_ID);
 
-        self::assertSame(['call_1'], array_column($result['stored_reads']['tool_calls'] ?? [], 'id'));
-        self::assertSame(['call_1'], array_keys($result['stored_reads']['results'] ?? []));
+        $this->assertOneStoredReadWithItsResult($result);
     }
 
     #[Test]
@@ -2059,8 +2058,53 @@ final class ChatServiceTest extends TestCase
 
         $result = $this->chatService->processMessage([$this->userMessage()], null, self::ADMIN_ID);
 
-        self::assertSame(['call_1'], array_column($result['stored_reads']['tool_calls'] ?? [], 'id'));
-        self::assertSame(['call_1'], array_keys($result['stored_reads']['results'] ?? []));
+        $this->assertOneStoredReadWithItsResult($result);
+    }
+
+    /**
+     * Ollama numbers its calls "0", "1" in every response. Keyed by that id, the second lookup's
+     * result overwrote the first, and the first call went back to the AI without one.
+     */
+    #[Test]
+    public function readsWithTheSameProviderIdAreEachStoredWithTheirOwnResult(): void
+    {
+        $first = $this->toolCallResponse('list_pages');
+        $first['tool_calls'][0]['id'] = '0';
+        $second = $this->toolCallResponse('list_blocks');
+        $second['tool_calls'][0]['id'] = '0';
+        $this->responses = [$first, $second, ['content' => 'Two pages and a block.', 'tool_calls' => []]];
+
+        $result = $this->chatService->processMessageStreaming([$this->userMessage()], static function (): void {
+        }, null, self::ADMIN_ID);
+
+        $reads = $result['stored_reads'] ?? [];
+        $ids = array_column($reads['tool_calls'] ?? [], 'id');
+        self::assertCount(2, array_unique($ids));
+        self::assertNotContains('0', $ids);
+        self::assertSame($ids, array_map('strval', array_keys($reads['results'] ?? [])));
+        self::assertMatchesRegularExpression('/^[a-zA-Z0-9]{9}$/', $ids[0]);
+    }
+
+    /**
+     * The panel builds a lookup's CSV link from its streamed status, and the export looks the call
+     * up in the stored row: both have to name the call by the same id.
+     */
+    #[Test]
+    public function theStreamedStatusNamesALookupByItsStoredId(): void
+    {
+        $this->responses = [$this->toolCallResponse('list_pages'), ['content' => 'There are two pages.', 'tool_calls' => []]];
+        $statusIds = [];
+        $onChunk = static function (string $type, array $data) use (&$statusIds): void {
+            if ($type === 'tool_status') {
+                $statusIds[] = $data['tool_call_id'] ?? null;
+            }
+        };
+
+        $result = $this->chatService->processMessageStreaming([$this->userMessage()], $onChunk, null, self::ADMIN_ID);
+
+        $storedId = $result['stored_reads']['tool_calls'][0]['id'] ?? null;
+        self::assertNotSame('call_1', $storedId);
+        self::assertSame([$storedId, $storedId], $statusIds);
     }
 
     #[Test]
@@ -2089,7 +2133,8 @@ final class ChatServiceTest extends TestCase
         }, null, self::ADMIN_ID);
 
         self::assertSame('There are two pages: Home and About.', $result['content']);
-        self::assertSame(['call_1'], array_column($result['executed_tool_calls'], 'id'));
+        self::assertSame(array_column($result['stored_reads']['tool_calls'], 'id'), array_column($result['executed_tool_calls'], 'id'));
+        self::assertCount(1, $result['executed_tool_calls']);
         self::assertCount(3, $this->requests);
     }
 
@@ -2106,7 +2151,9 @@ final class ChatServiceTest extends TestCase
             }
         }, null, self::ADMIN_ID);
 
-        self::assertSame(['call_1', 'call_1'], array_column($events, 'tool_call_id'));
+        $storedId = $result['executed_tool_calls'][0]['id'];
+        self::assertSame([$storedId, $storedId], array_column($events, 'tool_call_id'));
+        self::assertSame($storedId, $result['stored_reads']['tool_calls'][0]['id']);
         self::assertArrayNotHasKey('exportable', $events[0]);
         self::assertTrue($events[1]['exportable']);
         self::assertSame('Full low_stock list', $events[1]['export_title']);
@@ -2286,6 +2333,17 @@ final class ChatServiceTest extends TestCase
 
         self::assertCount(2, $this->requests);
         self::assertSame('The config file is empty.', $result['content']);
+    }
+
+    /**
+     * @param array<string, mixed> $result
+     */
+    private function assertOneStoredReadWithItsResult(array $result): void
+    {
+        $reads = $result['stored_reads'] ?? [];
+        self::assertCount(1, $reads['tool_calls'] ?? []);
+        self::assertSame('list_pages', $reads['tool_calls'][0]['input']['action'] ?? null);
+        self::assertSame([(string)$reads['tool_calls'][0]['id']], array_map('strval', array_keys($reads['results'] ?? [])));
     }
 
     private function toolCallResponse(string $action, array $input = []): array

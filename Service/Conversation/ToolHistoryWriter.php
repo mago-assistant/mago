@@ -51,12 +51,21 @@ class ToolHistoryWriter
     }
 
     /**
-     * A result per call of the rejected proposal, stored right after it
+     * A result per call of the rejected proposal, stored right after it. A card further up, with
+     * messages after it, gets none: its result would land at the end of the conversation, away from
+     * its call, and providers refuse that order on every later turn. Without a result the replay
+     * leaves the call out, as before (like ProposalSuperseder does).
      *
      * @param array<string, mixed> $proposal The rejected proposal row
      */
     public function storeRejection(int $conversationId, array $proposal): void
     {
+        $messages = $this->conversationRepository->getMessages($conversationId);
+        $newest = $messages === [] ? null : $messages[array_key_last($messages)];
+        if ((int)($newest['entity_id'] ?? 0) !== (int)($proposal['entity_id'] ?? -1)) {
+            return;
+        }
+
         $toolCalls = $proposal['tool_calls'] ?? [];
         if (is_string($toolCalls)) {
             $toolCalls = json_decode($toolCalls, true);
@@ -64,7 +73,7 @@ class ToolHistoryWriter
         $ids = array_filter(array_map(
             static fn (mixed $toolCall): string => is_array($toolCall) ? (string)($toolCall['id'] ?? '') : '',
             is_array($toolCalls) ? $toolCalls : []
-        ));
+        ), static fn (string $id): bool => $id !== '');
         foreach ($ids as $toolCallId) {
             $this->conversationRepository->addMessage(
                 $conversationId,

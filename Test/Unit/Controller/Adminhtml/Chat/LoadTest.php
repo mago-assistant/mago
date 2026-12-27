@@ -15,6 +15,7 @@ use Magento\Framework\Serialize\Serializer\Json;
 use Magento\User\Model\User;
 use MagoAssistant\Mago\Controller\Adminhtml\Chat\Load;
 use MagoAssistant\Mago\Logger\ErrorLogger;
+use MagoAssistant\Mago\Service\Ai\ChatService;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Flag\FlagRepository;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
@@ -126,6 +127,32 @@ final class LoadTest extends TestCase
         ]]);
 
         self::assertSame([$order => '000000549', $email => 'jan@example.com'], $this->response['tokens']);
+    }
+
+    /**
+     * The panel never shows a stored lookup's result, so neither the result nor the values of the
+     * tokens only in it go to the browser. A write's result still does.
+     */
+    #[Test]
+    public function itLeavesTheResultsOfStoredLookupsOut(): void
+    {
+        $vault = new ConversationVault();
+        $email = $vault->tokenise('jan@example.com', 'email');
+
+        $this->loadMessages($vault, [
+            ['role' => 'assistant', 'content' => '', 'tool_calls' => (new Json())->serialize([
+                ['id' => 'aB3dE5gH7', 'name' => 'customer_data', 'input' => [], ChatService::STORED_READ => true],
+            ])],
+            ['role' => 'tool', 'content' => '{"email":"' . $email . '"}', 'tool_call_id' => 'aB3dE5gH7'],
+            ['role' => 'assistant', 'content' => '', 'tool_calls' => (new Json())->serialize([
+                ['id' => 'call_2', 'name' => 'customer_data', 'input' => []],
+            ])],
+            ['role' => 'tool', 'content' => '{"saved":true}', 'tool_call_id' => 'call_2'],
+        ]);
+
+        self::assertSame(['assistant', 'assistant', 'tool'], array_column($this->response['messages'], 'role'));
+        self::assertSame('call_2', $this->response['messages'][2]['tool_call_id']);
+        self::assertSame([], $this->response['tokens']);
     }
 
     /**

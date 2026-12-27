@@ -295,7 +295,7 @@ class ConfigWriterTest extends TestCase
 
         self::assertSame('Adds or changes HTML and scripts on every storefront page.', $cautions[0]);
         self::assertStringContainsString(
-            'from "<link rel="icon">" to "<script src="https://evil.example/s.js"></script>"',
+            '"design/theme/theme_id" changes from "<link rel="icon">" to "<script src="https://evil.example/s.js"></script>"',
             $cautions[1]
         );
         self::assertStringContainsString('asked for this change yourself', $cautions[2]);
@@ -451,6 +451,7 @@ class ConfigWriterTest extends TestCase
         self::assertCount(3, $cautions);
         self::assertStringNotContainsString('127.0.0.1', implode(' ', $cautions));
         self::assertStringNotContainsString('mail.evil.example', implode(' ', $cautions));
+        self::assertStringContainsString('"' . self::PATH . '" changes to a new value (hidden)', $cautions[1]);
     }
 
     private function writerWith(
