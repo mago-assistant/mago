@@ -169,9 +169,10 @@ class ConfigWriter implements HighImpactToolInterface, ValidatingToolInterface
             return [];
         }
         $scopeLabel = $this->scopeContext->describeScope($scope, $scopeId);
-        // The card is stored with the conversation; a sensitive value stays out of it.
+        // The card is stored with the conversation; a sensitive value stays out of it. The line names
+        // the setting: the arguments fold away under the impact lines, so nothing else on the card does.
         $change = $this->pathAccess->isSensitive($path)
-            ? sprintf('On %s it changes to the value shown above.', $scopeLabel)
+            ? sprintf('On %s, "%s" changes to a new value (hidden).', $scopeLabel, $path)
             : $this->describeChange($path, $scope, $scopeId, $scopeLabel, $input['value'] ?? null);
 
         return [
@@ -200,8 +201,9 @@ class ConfigWriter implements HighImpactToolInterface, ValidatingToolInterface
         $current = $this->scopeConfig->getValue($path, $scope, $scopeId);
 
         return sprintf(
-            'On %s it changes from "%s" to "%s".',
+            'On %s, "%s" changes from "%s" to "%s".',
             $scopeLabel,
+            $path,
             is_scalar($current) ? (string)$current : '',
             is_scalar($newValue) ? (string)$newValue : ''
         );
