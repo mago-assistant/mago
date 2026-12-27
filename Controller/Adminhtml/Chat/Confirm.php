@@ -181,12 +181,13 @@ class Confirm extends Action implements HttpPostActionInterface
                         $entry = ['role' => $role, 'content' => $content];
                     }
                 } elseif ($role === 'tool') {
-                    $toolCallId = $msg['tool_call_id'] ?? '';
-                    if ($toolCallId && !isset($toolResponseIds[$toolCallId])) {
+                    // Compared with '': Ollama numbers its calls "0", "1", and "0" is an id
+                    $toolCallId = (string)($msg['tool_call_id'] ?? '');
+                    if ($toolCallId !== '' && !isset($toolResponseIds[$toolCallId])) {
                         continue;
                     }
                     $entry = ['role' => $role, 'content' => $content];
-                    if ($toolCallId) {
+                    if ($toolCallId !== '') {
                         $entry['tool_call_id'] = $toolCallId;
                     }
                 } else {
