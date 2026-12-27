@@ -220,12 +220,13 @@ class Stream extends Action implements HttpPostActionInterface
                     }
                 } elseif ($role === 'tool') {
                     // Only include tool responses if they have matching tool_calls already included
-                    $toolCallId = $msg['tool_call_id'] ?? '';
-                    if ($toolCallId && !isset($toolResponseIds[$toolCallId])) {
+                    // Compared with '': Ollama numbers its calls "0", "1", and "0" is an id
+                    $toolCallId = (string)($msg['tool_call_id'] ?? '');
+                    if ($toolCallId !== '' && !isset($toolResponseIds[$toolCallId])) {
                         continue;
                     }
                     $entry = ['role' => $role, 'content' => $content];
-                    if ($toolCallId) {
+                    if ($toolCallId !== '') {
                         $entry['tool_call_id'] = $toolCallId;
                     }
                 } else {
