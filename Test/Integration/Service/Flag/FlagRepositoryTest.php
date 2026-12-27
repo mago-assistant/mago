@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Integration\Service\Flag;
 
 use Magento\Framework\App\ResourceConnection;
+use MagoAssistant\Mago\Service\Ai\ChatService;
 use MagoAssistant\Mago\Service\Flag\FlagRepository;
 use MagoAssistant\Mago\Test\Integration\MagentoObjectManager;
 use PHPUnit\Framework\Attributes\Test;
@@ -424,6 +425,49 @@ final class FlagRepositoryTest extends TestCase
     }
 
     /**
+     * A turn's lookups are stored as an assistant row in the same second as the answer. Taken for
+     * the start of the turn, it left every provider call of the turn out of the flag.
+     */
+    #[Test]
+    public function itKeepsTheUsageOfATurnThatStoredItsLookups(): void
+    {
+        $this->addMessage('user', 'Which pages are there?', '2026-09-30 10:00:00');
+        $this->addUsage('cms_data', 900, 20, '2026-09-30 10:00:02', '{"call":"tool"}');
+        $this->addUsage(null, 1100, 40, '2026-09-30 10:00:04', '{"call":"answer"}');
+        $this->addStoredRead('aB3dE5gH7', '2026-09-30 10:00:04');
+        $answerId = $this->addMessage('assistant', 'Two pages.', '2026-09-30 10:00:04');
+
+        $flagId = $this->flags->flag($answerId, self::ADMIN_USER_ID);
+
+        $calls = $this->flags->snapshot((array)$this->flags->getById((int)$flagId))['usage']['calls'];
+        self::assertCount(2, $calls);
+    }
+
+    /**
+     * The stored lookups come along with the context, but do not push the question out of it.
+     */
+    #[Test]
+    public function itKeepsTheQuestionInTheContextNextToTheStoredLookups(): void
+    {
+        $this->addMessage('user', 'An earlier question');
+        $this->addMessage('assistant', 'An earlier answer');
+        $this->addMessage('user', 'Which pages and blocks are there?');
+        foreach (['aB3dE5gH1', 'aB3dE5gH2', 'aB3dE5gH3'] as $id) {
+            $this->addStoredRead($id);
+        }
+        $answerId = $this->addMessage('assistant', 'Two pages and a block.');
+
+        $flagId = $this->flags->flag($answerId, self::ADMIN_USER_ID);
+
+        $context = $this->flags->snapshot((array)$this->flags->getById((int)$flagId))['context'];
+        self::assertSame(
+            ['An earlier question', 'An earlier answer', 'Which pages and blocks are there?'],
+            array_values(array_filter(array_column($context, 'content'), static fn (string $c): bool => !str_starts_with($c, '{') && $c !== ''))
+        );
+        self::assertCount(9, $context);
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function flagRowsOfConversation(): array
@@ -461,6 +505,26 @@ final class FlagRepositoryTest extends TestCase
         ], static fn (mixed $value): bool => $value !== null));
 
         return (int)$connection->lastInsertId($table);
+    }
+
+    private function addStoredRead(string $id, ?string $createdAt = null): void
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $table = $this->resourceConnection->getTableName('mago_message');
+        $connection->insert($table, array_filter([
+            'conversation_id' => $this->conversationId,
+            'role' => 'assistant',
+            'content' => '',
+            'tool_calls' => json_encode([['id' => $id, 'name' => 'cms_data', ChatService::STORED_READ => true]]),
+            'created_at' => $createdAt,
+        ], static fn (mixed $value): bool => $value !== null));
+        $connection->insert($table, array_filter([
+            'conversation_id' => $this->conversationId,
+            'role' => 'tool',
+            'content' => '{"pages":2}',
+            'tool_call_id' => $id,
+            'created_at' => $createdAt,
+        ], static fn (mixed $value): bool => $value !== null));
     }
 
     private function addUsage(

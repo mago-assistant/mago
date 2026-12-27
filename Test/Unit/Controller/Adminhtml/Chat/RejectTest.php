@@ -76,6 +76,40 @@ final class RejectTest extends TestCase
         self::assertTrue(json_decode((string)$results[0]['content'], true)['rejected_by_admin'] ?? false);
     }
 
+    /**
+     * A result stored at the end of the conversation, away from a card further up, is refused by the
+     * providers on every later turn, so that card is cancelled without one.
+     */
+    #[Test]
+    public function aCardFurtherUpIsCancelledWithoutAResultAtTheEnd(): void
+    {
+        $this->repository->addMessage($this->conversationId, 'user', 'Something else first');
+
+        $this->controller()->execute();
+
+        self::assertSame([['success' => true]], $this->responses);
+        self::assertSame([], $this->repository->messagesWithRole($this->conversationId, 'tool'));
+    }
+
+    #[Test]
+    public function aCallNumberedZeroKeepsItsResultToo(): void
+    {
+        $this->messageId = $this->repository->addMessage(
+            $this->conversationId,
+            'assistant',
+            'Creating the invoice.',
+            [['id' => '0', 'name' => 'order_manager', 'input' => ['action' => 'create_invoice']]],
+            true
+        );
+
+        $this->controller()->execute();
+
+        self::assertSame(['0'], array_map('strval', array_column(
+            $this->repository->messagesWithRole($this->conversationId, 'tool'),
+            'tool_call_id'
+        )));
+    }
+
     #[Test]
     public function itAnswersAlreadyHandledWhenTheProposalWasRejectedBefore(): void
     {
