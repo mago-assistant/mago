@@ -15,7 +15,7 @@ use MagoAssistant\Mago\Service\Ai\ChatService;
  * are dropped like before, so a long conversation does not send every lookup again on each turn.
  * Reads that led up to a write age with that write, not from when they ran: a preview followed by a
  * question or two still goes back with the write that used it, or the AI calls its own findings
- * unverified.
+ * unverified. Only a read that still goes back when the write comes ages with it.
  */
 class ReplayHistory
 {
@@ -30,7 +30,8 @@ class ReplayHistory
     {
         $answered = [];
         foreach ($messages as $message) {
-            if (($message['role'] ?? '') === 'tool' && !empty($message['tool_call_id'])) {
+            // Not empty(): a provider like Ollama numbers its calls "0", "1", and "0" is an id
+            if (($message['role'] ?? '') === 'tool' && (string)($message['tool_call_id'] ?? '') !== '') {
                 $answered[(string)$message['tool_call_id']] = true;
             }
         }
@@ -57,19 +58,32 @@ class ReplayHistory
     }
 
     /**
-     * Where a read starts to age: at the first write after it, or where it ran when none followed
+     * Where a read starts to age: at the first write after it while the read still goes back, or
+     * where it ran. A write that came later finds the read already dropped, so it does not bring it
+     * back: one write after fifteen questions would otherwise resend every lookup since the last one.
      *
      * @param list<array<string, mixed>> $messages
      */
     private function ageFrom(array $messages, int $readIndex): int
     {
         foreach (array_slice($messages, $readIndex + 1, null, true) as $index => $message) {
+            if ($this->userMessagesBetween($messages, $readIndex, $index) > self::READ_TURNS_KEPT) {
+                break;
+            }
             if ($this->hasWrite($message)) {
                 return $index;
             }
         }
 
         return $readIndex;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $messages
+     */
+    private function userMessagesBetween(array $messages, int $from, int $to): int
+    {
+        return $this->userMessagesAfter(array_slice($messages, 0, $to), $from);
     }
 
     /**
