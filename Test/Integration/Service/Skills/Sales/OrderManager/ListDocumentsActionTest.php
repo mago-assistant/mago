@@ -113,6 +113,16 @@ class ListDocumentsActionTest extends TestCase
     }
 
     #[Test]
+    public function itFindsOrdersByTheCompanyOnTheBillingAddress(): void
+    {
+        $this->fixture->order('IT-1001', ['billing_company' => 'Vries Groothandel B.V.']);
+        $this->fixture->order('IT-1002', ['billing_company' => 'Bakkerij Jansen']);
+
+        $result = $this->listDocuments(['document_type' => 'order', 'customer' => 'Vries Groothandel']);
+        self::assertSame(['IT-1001'], $this->numbers($result));
+    }
+
+    #[Test]
     public function itFindsOrdersByProductSkuOrName(): void
     {
         $this->fixture->order('IT-1001', ['sku' => 'FJORD-300', 'product' => 'Fjordrunner 300']);

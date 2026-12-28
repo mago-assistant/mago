@@ -25,6 +25,11 @@ closed instead of leaking. `PiiClass::ANY` (`'*'`) classifies keys that cannot b
 (dynamic config paths, status codes used as keys); declaring it is an explicit assertion about all
 of them.
 
+A company name is tokenised with type `company` (`PrivacyFilter::COMPANY_TOKEN_TYPE`). The merchant
+can make that one type readable under Privacy & Data Retention > Readable Company Names, for B2B
+stores where a company name is business data; the filter then lets every `company` value through as
+public. Declare a company name with that type, so it follows the setting.
+
 ### Cookbook: the four canonical shapes
 
 ```php

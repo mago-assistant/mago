@@ -77,7 +77,8 @@ class ListDocumentsAction implements ActionInterface
             ],
             'customer' => [
                 'type' => 'string',
-                'description' => 'Customer name or email address (partial match, e.g. "Vries" or "@gmail.com")',
+                'description' => 'Customer name, company or email address (partial match, e.g. "Vries", '
+                    . '"Groothandel" or "@gmail.com")',
             ],
             'product' => [
                 'type' => 'string',

@@ -6,9 +6,11 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Analytics\CustomerData;
 
+use Magento\Framework\App\ResourceConnection;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
+use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 use MagoAssistant\Mago\Service\Time\StoreTime;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
@@ -17,15 +19,30 @@ class LookupCustomerAction implements ActionInterface
 {
     private const NAME_FIELDS = ['firstname', 'middlename', 'lastname'];
     private const MAX_NAME_WORDS = 5;
+
+    /**
+     * ponytail: a word most companies share ("B.V.", "en") would match thousands of accounts, so the company
+     * match is capped; the name fields still match in full.
+     */
+    private const MAX_COMPANY_MATCHES = 500;
     private const DEFAULT_LIMIT = 10;
     private const MAX_LIMIT = 10;
     private const NEWEST_FIRST = [['field' => 'created_at', 'direction' => 'DESC']];
     private const SEARCH_REQUIRED = ['error' => 'search parameter is required for lookup_customer'];
 
+    /**
+     * Without it the model read an empty result as "probably a guest order", also for a company name that only
+     * matches no account
+     */
+    private const NO_MATCH_NOTE = 'No customer account matches this name, company or email. Say only that, and '
+        . 'offer to search the orders for it (order_manager list_documents with customer). Do not guess why there '
+        . 'is no account.';
+
     public function __construct(
         private readonly InternalApiClientInterface $apiClient,
         private readonly SecureAdminUrl $secureAdminUrl,
-        private readonly StoreTime $storeTime
+        private readonly StoreTime $storeTime,
+        private readonly ResourceConnection $resourceConnection
     ) {
     }
 
@@ -36,9 +53,9 @@ class LookupCustomerAction implements ActionInterface
 
     public function getDescription(): string
     {
-        return 'Search the customer accounts for a name or email. Registered accounts only: '
-            . 'someone who ordered as a guest has no account and will not be found here, so a '
-            . 'question about a named person\'s orders goes to order_manager list_documents with customer instead. '
+        return 'Search the customer accounts for a name, company or email; a company matches on any of the '
+            . 'customer\'s addresses. Accounts only: a question about a named person\'s or company\'s orders goes '
+            . 'to order_manager list_documents with customer instead. '
             . 'lookup_customer never returns a VAT or KVK number. Asked to check a customer\'s VAT or KVK '
             . 'number, do not search the customer for it: say right away that you cannot read them from the '
             . 'customer record for privacy reasons and ask the administrator for the number.';
@@ -49,8 +66,8 @@ class LookupCustomerAction implements ActionInterface
         return [
             'search' => [
                 'type' => 'string',
-                'description' => 'Customer name, email address or customer id to search for; for an id, pass the '
-                    . 'customer id token as it came back, or the number when the administrator typed one. Required by lookup_customer '
+                'description' => 'Customer name, company, email address or customer id to search for; for an id, '
+                    . 'pass the customer id token as it came back, or the number when the administrator typed one. Required by lookup_customer '
                     . 'and used by no other action, so do not pick lookup_customer when the question '
                     . 'names nobody to search for.',
             ],
@@ -81,6 +98,7 @@ class LookupCustomerAction implements ActionInterface
             'admin_url' => [PiiClass::TOKENISE, 'url'],
             'entity_id' => [PiiClass::TOKENISE, 'customer'],
             'name' => [PiiClass::TOKENISE, 'name'],
+            'company' => [PiiClass::TOKENISE, PrivacyFilter::COMPANY_TOKEN_TYPE],
             'email' => [PiiClass::TOKENISE, 'email'],
             'telephone' => [PiiClass::TOKENISE, 'phone'],
             'country' => [PiiClass::PUBLIC],
@@ -89,6 +107,7 @@ class LookupCustomerAction implements ActionInterface
             // The miss message quotes what the admin searched for, which is a name or an address.
             // An empty results list already says "nothing found".
             'message' => [PiiClass::STRIP],
+            'note' => [PiiClass::PUBLIC],
         ];
     }
 
@@ -123,13 +142,17 @@ class LookupCustomerAction implements ActionInterface
         $items = $result['items'] ?? [];
 
         if (empty($items)) {
-            return ['results' => [], 'message' => 'No customers found matching "' . $search . '"'];
+            return [
+                'results' => [],
+                'message' => 'No customers found matching "' . $search . '"',
+                'note' => self::NO_MATCH_NOTE,
+            ];
         }
 
         $customers = [];
         foreach ($items as $customer) {
             $customerId = (int)($customer['id'] ?? 0);
-            $address = $customer['addresses'][0] ?? [];
+            $address = $this->defaultBillingAddress($customer['addresses'] ?? []);
 
             $customers[] = [
                 'entity_id' => $customerId,
@@ -138,6 +161,7 @@ class LookupCustomerAction implements ActionInterface
                     $customer['middlename'] ?? '',
                     $customer['lastname'] ?? '',
                 ], static fn (mixed $part): bool => is_string($part) && trim($part) !== '')),
+                'company' => $address['company'] ?? null,
                 'email' => $customer['email'] ?? '',
                 'country' => $address['country_id'] ?? null,
                 'city' => $address['city'] ?? null,
@@ -148,6 +172,24 @@ class LookupCustomerAction implements ActionInterface
         }
 
         return ['results' => $customers];
+    }
+
+    /**
+     * The default billing address, which is where a B2B customer keeps their company; the first address when
+     * none is marked.
+     *
+     * @param array<int, array<string, mixed>> $addresses
+     * @return array<string, mixed>
+     */
+    private function defaultBillingAddress(array $addresses): array
+    {
+        foreach ($addresses as $address) {
+            if (!empty($address['default_billing'])) {
+                return $address;
+            }
+        }
+
+        return $addresses[0] ?? [];
     }
 
     /**
@@ -202,8 +244,10 @@ class LookupCustomerAction implements ActionInterface
     }
 
     /**
-     * Every word has to match the first, middle or last name: one filter group per word (groups
-     * are ANDed) holding one filter per name field (filters in a group are ORed). Matching the
+     * Every word has to match the first, middle or last name, or the company of one of the customer's addresses:
+     * one filter group per word (groups are ANDed) holding one filter per field (filters in a group are ORed).
+     * The company is on the address, which the customer search cannot filter on, so it joins the group as the
+     * ids of the customers it matches. Matching the
      * whole string against one field at a time never found "Jan Jansen" or "Sanne de Vries"
      * (issue #257), and this also finds a name typed last name first. Commas and the dot after an
      * initial separate words, so "Dekker, Haimanti" and "H. Dekker" match too.
@@ -215,18 +259,40 @@ class LookupCustomerAction implements ActionInterface
     private function nameSearch(string $search, int $limit): array
     {
         $groups = array_map(
-            fn (string $word): array => array_map(
-                fn (string $field): array => [
-                    'field' => $field,
-                    'value' => '%' . $this->likeLiteral($word) . '%',
-                    'condition_type' => 'like',
-                ],
-                self::NAME_FIELDS
+            fn (string $word): array => array_merge(
+                array_map(
+                    fn (string $field): array => [
+                        'field' => $field,
+                        'value' => '%' . $this->likeLiteral($word) . '%',
+                        'condition_type' => 'like',
+                    ],
+                    self::NAME_FIELDS
+                ),
+                $this->companyFilter($word)
             ),
             array_slice($this->nameWords($search), 0, self::MAX_NAME_WORDS)
         );
 
         return $this->apiClient->buildSearchCriteria($groups, $limit, 1, self::NEWEST_FIRST);
+    }
+
+    /**
+     * @return list<array<string, string>> No filter when no address has this word in its company
+     */
+    private function companyFilter(string $word): array
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $customerIds = $connection->fetchCol(
+            $connection->select()
+                ->distinct()
+                ->from($this->resourceConnection->getTableName('customer_address_entity'), 'parent_id')
+                ->where('company LIKE ?', '%' . $this->likeLiteral($word) . '%')
+                ->limit(self::MAX_COMPANY_MATCHES)
+        );
+
+        return $customerIds === []
+            ? []
+            : [['field' => 'entity_id', 'value' => implode(',', $customerIds), 'condition_type' => 'in']];
     }
 
     /**

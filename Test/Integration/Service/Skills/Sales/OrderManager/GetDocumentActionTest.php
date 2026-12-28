@@ -61,6 +61,27 @@ class GetDocumentActionTest extends TestCase
     }
 
     #[Test]
+    public function anOrderComesWithItsBillingCompanyAndAddress(): void
+    {
+        $this->fixture->order('IT-1001', [
+            'billing_company' => 'Vries Groothandel B.V.',
+            'billing_street' => "Industrieweg 12\nUnit 3",
+            'billing_postcode' => '8011 AA',
+            'billing_city' => 'Zwolle',
+            'billing_country' => 'NL',
+        ]);
+
+        $order = $this->getDocument('order', 'IT-1001');
+
+        self::assertSame('Vries Groothandel B.V.', $order['billing_company']);
+        self::assertSame('Industrieweg 12, Unit 3', $order['billing_street']);
+        self::assertSame('8011 AA', $order['billing_postcode']);
+        self::assertSame('Zwolle', $order['billing_city']);
+        self::assertSame('NL', $order['billing_country']);
+        self::assertArrayNotHasKey('shipping_company', $order, 'the fixture order has no shipping address');
+    }
+
+    #[Test]
     public function itReportsADocumentNumberThatDoesNotExist(): void
     {
         $result = $this->getDocument('credit_memo', 'IT-4999');

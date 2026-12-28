@@ -63,6 +63,11 @@ class SalesDocumentFixture
             'address_type' => 'billing',
             'firstname' => $data['billing_firstname'] ?? $firstname,
             'lastname' => $data['billing_lastname'] ?? $lastname,
+            'company' => $data['billing_company'] ?? null,
+            'street' => $data['billing_street'] ?? null,
+            'postcode' => $data['billing_postcode'] ?? null,
+            'city' => $data['billing_city'] ?? null,
+            'country_id' => $data['billing_country'] ?? null,
         ]);
 
         return $orderId;
