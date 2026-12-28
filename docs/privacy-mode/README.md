@@ -75,6 +75,7 @@ message would embed something the vault cannot conceal (for example a bare revie
 | Model-generated tool-call arguments | Rehydrated to real values before the tool runs, on every path (read, stream, confirm; the confirm round-trip re-binds the vault via the conversation id). Three write guards: an admin URL token never rehydrates into a write, resolvable or not (it embeds the admin secret key); customer-written text (`reviewtext`, `reviewtitle`, `nickname`) never rehydrates into a write either; and a token the vault cannot resolve is refused. Every other token (personal data such as name, email, city or phone, and ids such as order, customer or review) rehydrates into a confirmed write; the confirmation card shows the admin the rehydrated values and warns that the write carries values that were masked for privacy (#114). |
 | The model's reply | Stored tokenised. The admin panel receives it tokenised too, with the value of each token beside it (on every streamed `text` event as `tokens`, and as `tokens` in the history load): it renders the markdown, sanitizes it and only then puts each value in as a text node, so a value can never become markup, a link or an image. Only an admin URL token resolves to a link target: as a markdown link target, or written bare in the text, where it becomes a link when the URL is on this store. A token the model wrote with markdown escapes (`mago://url\_1`) resolves like the plain one, and an escaped token in a write argument is refused like the plain one (#160). A token the vault cannot resolve shows a neutral label instead (decision 5). |
 | The REST chat API (`Model/WebApi/ChatManagement.php`) | Returns the reply and history with the real values already in place (server-side rehydration). Those values include text customers wrote, such as reviews: a REST client must treat the content as untrusted and show it as plain text, or sanitize it as strictly as the admin panel does. |
+| Attachments (images and PDF) | Not filtered: an image or PDF the admin attaches goes to the provider as it is, because personal data in a screenshot or document cannot be found or tokenised reliably. An image is re-encoded, which strips its metadata; a PDF is only checked to be a PDF. The panel shows a non-blocking notice as soon as a file is attached, and only the last two messages with attachments are sent again on later turns. |
 | The wire itself | `EgressTripwire` (decision 6): in developer mode every outbound payload is scanned once more, independently of the paths above; a hit is logged (classes and position, never values). Under the test flag it throws, so a filter regression fails a test run loudly. Production skips the scan. |
 
 The typed-input hint in the chat panel warns non-blockingly when a message looks like it carries
@@ -117,7 +118,9 @@ vendor/bin/phpunit -c vendor/mago-assistant/magento2-mago/phpunit.xml.dist
 Names in free-form prose and admin-pasted PII have no signature and are only mitigated (best-effort
 scrub, non-blocking hint, honest docs), not closed. No directly identifying data leaves from the
 shop's structured records; free text the admin types is filtered best-effort. Avoid pasting customer
-PII, and the provider DPA is still required for any residual personal data.
+PII, and the provider DPA is still required for any residual personal data. The same goes for
+attachments: privacy mode does not look inside an image or PDF, so a file holding customer data
+reaches the provider in full.
 
 ## Related (separate tickets)
 

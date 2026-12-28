@@ -122,7 +122,7 @@ class Stream extends Action implements HttpPostActionInterface
             $conversationId = !empty($postData['conversation_id']) ? (int)$postData['conversation_id'] : null;
 
             if ($message === '' && $attachments === []) {
-                $this->sendSse('error', ['error' => 'Message or image attachment is required']);
+                $this->sendSse('error', ['error' => 'Message or attachment is required']);
                 $this->sendSse('done', []);
                 return $this->finishResponse();
             }
@@ -156,7 +156,7 @@ class Stream extends Action implements HttpPostActionInterface
             if ($isNewConversation) {
                 $titleSource = $message !== ''
                     ? $message
-                    : ('Image: ' . ($attachments[0]['name'] ?? 'attachment'));
+                    : ('Attachment: ' . ($attachments[0]['name'] ?? 'attachment'));
                 $this->conversationRepository->updateTitle($conversationId, $this->privacyService->safeTitle($titleSource));
             }
             // A new message moves past every open proposal: retired here, before it is stored, so

@@ -5,6 +5,10 @@ define([], function () {
     var MAX_BYTES = 5 * 1024 * 1024;
     var ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
     var VALID_DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+    // One PDF per message, such as a datasheet; the server checks it again
+    const PDF_TYPE = 'application/pdf';
+    const MAX_PDF_BYTES = 4 * 1024 * 1024;
+    const VALID_PDF_DATA_URL = /^data:application\/pdf;base64,[A-Za-z0-9+\/=]+$/;
 
     /**
      * Manages pending image attachments for the chat composer: file picker, drag-and-drop,
@@ -81,10 +85,18 @@ define([], function () {
                 chip.setAttribute('role', 'listitem');
                 chip.title = item.name;
 
-                var img = document.createElement('img');
+                // A PDF is never rendered in the admin: a badge stands in for the thumbnail
+                const isPdf = item.mime_type === PDF_TYPE;
+                const img = document.createElement(isPdf ? 'span' : 'img');
                 img.className = 'mago-attachment-thumb';
-                img.src = item.data_url;
-                img.alt = item.name;
+                if (isPdf) {
+                    img.classList.add('is-pdf');
+                    img.textContent = 'PDF';
+                    img.setAttribute('aria-hidden', 'true');
+                } else {
+                    img.src = item.data_url;
+                    img.alt = item.name;
+                }
 
                 var meta = document.createElement('div');
                 meta.className = 'mago-attachment-meta';
@@ -93,7 +105,8 @@ define([], function () {
                 nameEl.textContent = item.name;
                 var sizeEl = document.createElement('span');
                 sizeEl.className = 'mago-attachment-size';
-                sizeEl.textContent = formatSize(item.size_bytes) + ' \u00b7 ' + (item.mime_type || 'image').replace('image/', '').toUpperCase();
+                sizeEl.textContent = formatSize(item.size_bytes) + ' \u00b7 '
+                    + (item.mime_type || 'image').replace('image/', '').replace('application/', '').toUpperCase();
                 meta.appendChild(nameEl);
                 meta.appendChild(sizeEl);
 
@@ -139,12 +152,23 @@ define([], function () {
                 }
 
                 var mime = (file.type || '').toLowerCase();
-                if (ALLOWED_TYPES.indexOf(mime) === -1) {
-                    onError(t('Unsupported image type. Please use PNG, JPEG, WebP or GIF.'));
+                const isPdf = mime === PDF_TYPE;
+                if (!isPdf && ALLOWED_TYPES.indexOf(mime) === -1) {
+                    onError(t('Unsupported file type. Please use PNG, JPEG, WebP, GIF or PDF.'));
                     return;
                 }
 
-                if (file.size > MAX_BYTES) {
+                if (isPdf && items.some((item) => item.mime_type === PDF_TYPE)) {
+                    onError(t('You can attach one PDF per message.'));
+                    return;
+                }
+
+                if (isPdf && file.size > MAX_PDF_BYTES) {
+                    onError(t('PDF "%1" is too large (maximum 4 MB).', file.name || 'document.pdf'));
+                    return;
+                }
+
+                if (!isPdf && file.size > MAX_BYTES) {
                     onError(t('Image "%1" is too large (maximum 5 MB).', file.name || 'image'));
                     return;
                 }
@@ -154,7 +178,7 @@ define([], function () {
                 reader.onload = function (ev) {
                     if (destroyed || readGen !== generation) return;
                     var dataUrl = ev.target && typeof ev.target.result === 'string' ? ev.target.result : '';
-                    if (!dataUrl || !VALID_DATA_URL.test(dataUrl)) {
+                    if (!dataUrl || !(isPdf ? VALID_PDF_DATA_URL : VALID_DATA_URL).test(dataUrl)) {
                         onError(t('Could not read image "%1".', file.name || 'image'));
                         return;
                     }

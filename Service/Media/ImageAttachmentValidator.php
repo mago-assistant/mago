@@ -18,13 +18,20 @@ use Magento\Framework\Serialize\Serializer\Json;
  *    BEFORE decoding into memory.
  * 4. Full GD pixel re-encoding (plus downscaling to max 1600px longest edge), which strips
  *    EXIF/GPS metadata, comments, ICC quirks, and any appended polyglot/malware payloads.
+ *
+ * A PDF (one per message, such as a datasheet) cannot be re-encoded like that. It is checked on its
+ * magic bytes and size, only ever sent to the AI provider, and the panel shows its name and size,
+ * never the document itself.
  */
 class ImageAttachmentValidator
 {
     public const MAX_ATTACHMENTS = 4;
     public const MAX_BYTES_PER_IMAGE = 5 * 1024 * 1024; // 5 MB raw upload cap
     public const MAX_OUTPUT_BYTES_PER_IMAGE = 1536 * 1024; // 1.5 MB post-GD PNG fallback threshold
-    public const MAX_TOTAL_JSON_BYTES = 4 * 1024 * 1024; // 4 MB serialized attachments cap per message
+    public const MAX_TOTAL_JSON_BYTES = 6 * 1024 * 1024; // 6 MB serialized attachments cap per message
+    public const MAX_BYTES_PER_PDF = 4 * 1024 * 1024;
+    public const MAX_PDFS = 1;
+    public const PDF_MIME_TYPE = 'application/pdf';
     public const MAX_DIMENSION = 4096;
     public const MAX_PIXELS = 9_000_000;
     public const RESIZE_MAX_EDGE = 1600;
@@ -77,10 +84,15 @@ class ImageAttachmentValidator
             $validated[] = $this->validateSingle($item, $index + 1);
         }
 
+        $pdfs = array_filter($validated, static fn (array $item): bool => $item['mime_type'] === self::PDF_MIME_TYPE);
+        if (count($pdfs) > self::MAX_PDFS) {
+            throw new ImageAttachmentException(__('You can attach one PDF per message.'));
+        }
+
         $serialized = (string)$this->json->serialize($validated);
         if (strlen($serialized) > self::MAX_TOTAL_JSON_BYTES) {
             throw new ImageAttachmentException(
-                __('Total image attachment size exceeds the maximum allowed payload of 4 MB.')
+                __('Total attachment size exceeds the maximum allowed payload of 6 MB.')
             );
         }
 
@@ -128,6 +140,21 @@ class ImageAttachmentValidator
         }
 
         $body = substr($dataUrl, $markerPos + 8);
+        $bodyLen = strlen($body);
+
+        return $bodyLen > 0 && strspn($body, self::BASE64_CHARS) === $bodyLen;
+    }
+
+    /**
+     * Strict check for a stored/replayed PDF data URL
+     */
+    public static function isValidPdfDataUrl(string $dataUrl): bool
+    {
+        $prefix = 'data:' . self::PDF_MIME_TYPE . ';base64,';
+        if (!str_starts_with($dataUrl, $prefix)) {
+            return false;
+        }
+        $body = substr($dataUrl, strlen($prefix));
         $bodyLen = strlen($body);
 
         return $bodyLen > 0 && strspn($body, self::BASE64_CHARS) === $bodyLen;
@@ -224,10 +251,13 @@ class ImageAttachmentValidator
         }
 
         $detectedMime = $this->detectMimeType($binary);
+        if ($detectedMime === self::PDF_MIME_TYPE) {
+            return $this->validatedPdf($binary, (string)($item['name'] ?? ''), $position);
+        }
         if (!in_array($detectedMime, self::ALLOWED_MIME_TYPES, true)) {
             throw new ImageAttachmentException(
                 __(
-                    'Image attachment #%1 has unsupported type "%2". Allowed types: PNG, JPEG, WebP, GIF.',
+                    'Attachment #%1 has unsupported type "%2". Allowed types: PNG, JPEG, WebP, GIF, PDF.',
                     $position,
                     $detectedMime ?: 'unknown'
                 )
@@ -276,6 +306,32 @@ class ImageAttachmentValidator
             'mime_type' => $outputMime,
             'size_bytes' => strlen($cleanBinary),
             'data_url' => 'data:' . $outputMime . ';base64,' . base64_encode($cleanBinary),
+        ];
+    }
+
+    /**
+     * A PDF goes to the provider as it was uploaded: there is no safe way to rewrite it, so it is only
+     * checked to be a PDF of an acceptable size
+     *
+     * @return array{name: string, mime_type: string, size_bytes: int, data_url: string}
+     * @throws ImageAttachmentException
+     */
+    private function validatedPdf(string $binary, string $name, int $position): array
+    {
+        if (!str_starts_with($binary, '%PDF-')) {
+            throw new ImageAttachmentException(__('Attachment #%1 is not a valid PDF.', $position));
+        }
+        if (strlen($binary) > self::MAX_BYTES_PER_PDF) {
+            throw new ImageAttachmentException(
+                __('PDF attachment #%1 exceeds the maximum allowed size of 4 MB.', $position)
+            );
+        }
+
+        return [
+            'name' => $this->sanitizeName($name !== '' ? $name : ('document-' . $position . '.pdf'), 'document.pdf'),
+            'mime_type' => self::PDF_MIME_TYPE,
+            'size_bytes' => strlen($binary),
+            'data_url' => 'data:' . self::PDF_MIME_TYPE . ';base64,' . base64_encode($binary),
         ];
     }
 
@@ -409,13 +465,13 @@ class ImageAttachmentValidator
         return is_string($mime) ? strtolower(trim($mime)) : '';
     }
 
-    private function sanitizeName(string $name): string
+    private function sanitizeName(string $name, string $fallback = 'image'): string
     {
         $base = basename(str_replace('\\', '/', trim($name)));
         $clean = preg_replace('/[^\p{L}\p{N}._\- ]/u', '', $base) ?? '';
         $clean = ltrim(trim($clean), '.');
         if ($clean === '') {
-            return 'image';
+            return $fallback;
         }
 
         return mb_substr($clean, 0, 120);
@@ -432,7 +488,7 @@ class ImageAttachmentValidator
             if (
                 is_array($row)
                 && is_string($row['data_url'] ?? null)
-                && self::isValidRasterDataUrl($row['data_url'])
+                && (self::isValidRasterDataUrl($row['data_url']) || self::isValidPdfDataUrl($row['data_url']))
             ) {
                 $dataUrl = $row['data_url'];
                 $commaPos = strpos($dataUrl, ',');

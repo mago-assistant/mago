@@ -978,6 +978,7 @@ define([
     }
 
     var VALID_IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+    const VALID_PDF_DATA_URL = /^data:application\/pdf;base64,[A-Za-z0-9+\/=]+$/;
 
     // Anything that is not the model's answer (what the admin typed, the panel's own notices) is
     // shown exactly as written: a text node, never markdown or HTML.
@@ -985,7 +986,8 @@ define([
         const msgEl = addMsg(role, '');
         const contentEl = msgEl.querySelector('.mago-message-content');
         const validAttachments = (attachments || []).filter(function (att) {
-            return att && typeof att.data_url === 'string' && VALID_IMAGE_DATA_URL.test(att.data_url);
+            return att && typeof att.data_url === 'string'
+                && (VALID_IMAGE_DATA_URL.test(att.data_url) || VALID_PDF_DATA_URL.test(att.data_url));
         });
         if (validAttachments.length) {
             const details = document.createElement('details');
@@ -999,8 +1001,8 @@ define([
             }, 0);
             const firstMime = validAttachments[0].mime_type || 'image/png';
             const label = validAttachments.length === 1
-                ? t('1 image attached (%1, %2)', formatAttachmentSize(totalBytes), firstMime)
-                : t('%1 images attached (%2)', validAttachments.length, formatAttachmentSize(totalBytes));
+                ? t('1 file attached (%1, %2)', formatAttachmentSize(totalBytes), firstMime)
+                : t('%1 files attached (%2)', validAttachments.length, formatAttachmentSize(totalBytes));
 
             summary.innerHTML = '<svg class="mago-msg-attachments-chevron" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>'
                 + '<svg class="mago-msg-attachments-clip" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
@@ -1012,6 +1014,15 @@ define([
             const gallery = document.createElement('div');
             gallery.className = 'mago-msg-attachments';
             validAttachments.forEach(function (att) {
+                // A PDF is never rendered in the admin: only its name and size are shown
+                if (VALID_PDF_DATA_URL.test(att.data_url)) {
+                    const file = document.createElement('span');
+                    file.className = 'mago-msg-attachment-file';
+                    const size = formatAttachmentSize(approxAttachmentBytes(att));
+                    file.textContent = `${att.name || 'document.pdf'} (${size})`;
+                    gallery.appendChild(file);
+                    return;
+                }
                 const img = document.createElement('img');
                 img.className = 'mago-msg-attachment-img';
                 img.src = att.data_url;

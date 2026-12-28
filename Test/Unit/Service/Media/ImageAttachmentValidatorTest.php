@@ -199,6 +199,45 @@ final class ImageAttachmentValidatorTest extends TestCase
     }
 
     #[Test]
+    public function itAcceptsOnePdfAsItWasUploaded(): void
+    {
+        $pdf = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n";
+
+        $result = $this->validator->validate([
+            ['name' => '../Spec sheet <x>.pdf', 'data_url' => 'data:application/pdf;base64,' . base64_encode($pdf)],
+        ]);
+
+        self::assertSame('application/pdf', $result[0]['mime_type']);
+        self::assertSame('Spec sheet x.pdf', $result[0]['name']);
+        self::assertSame('data:application/pdf;base64,' . base64_encode($pdf), $result[0]['data_url']);
+        self::assertSame($result, $this->validator->decodeStored(json_encode($result, JSON_THROW_ON_ERROR)));
+    }
+
+    #[Test]
+    public function itRejectsASecondPdfInOneMessage(): void
+    {
+        $item = ['name' => 'a.pdf', 'data_url' => 'data:application/pdf;base64,' . base64_encode("%PDF-1.4\n%%EOF\n")];
+
+        $this->expectException(ImageAttachmentException::class);
+        $this->expectExceptionMessage('one PDF per message');
+
+        $this->validator->validate([$item, $item]);
+    }
+
+    #[Test]
+    public function itRejectsAPdfOverTheSizeCap(): void
+    {
+        $pdf = '%PDF-1.4' . "\n" . str_repeat('A', ImageAttachmentValidator::MAX_BYTES_PER_PDF);
+
+        $this->expectException(ImageAttachmentException::class);
+        $this->expectExceptionMessage('maximum allowed size of 4 MB');
+
+        $this->validator->validate([
+            ['name' => 'big.pdf', 'data_url' => 'data:application/pdf;base64,' . base64_encode($pdf)],
+        ]);
+    }
+
+    #[Test]
     public function itRejectsSvgDataUrlInDecodeStored(): void
     {
         $stored = json_encode([
