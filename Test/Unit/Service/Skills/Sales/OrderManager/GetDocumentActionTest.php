@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Sales\OrderManager;
 
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\DocumentTypeInterface;
+use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\OrderHistory;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\GetDocumentAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAclAuthorization;
 use PHPUnit\Framework\Attributes\Test;
@@ -26,8 +27,25 @@ class GetDocumentActionTest extends TestCase
 
         return new GetDocumentAction(
             new FakeAclAuthorization($allowedResources),
+            $this->createStub(OrderHistory::class),
             ['invoice' => $invoiceType]
         );
+    }
+
+    #[Test]
+    public function withMaskedCommentsItPointsToTheSettingInsteadOfGuessing(): void
+    {
+        $history = $this->createStub(OrderHistory::class);
+        $history->method('isCommentReadable')->willReturn(false);
+        $action = new GetDocumentAction(new FakeAclAuthorization([]), $history);
+
+        self::assertStringContainsString('Readable Order Comments', $action->getInstructions());
+
+        $readable = $this->createStub(OrderHistory::class);
+        $readable->method('isCommentReadable')->willReturn(true);
+        $action = new GetDocumentAction(new FakeAclAuthorization([]), $readable);
+
+        self::assertStringNotContainsString('Readable Order Comments', $action->getInstructions());
     }
 
     #[Test]
