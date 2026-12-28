@@ -1459,6 +1459,7 @@ class ChatService implements ChatServiceInterface
             'stock_level_msi' => 'Checking stock per source...',
             'dead_stock.obsolete' => 'Finding obsolete inventory...',
             'dead_stock.slow_moving' => 'Finding slow-moving inventory...',
+            'currency_rates.compare_with_ecb' => 'Comparing currency rates with the ECB...',
             'customer_data.lookup_customer' => 'Searching for customer...',
             'customer_data.recent_customers' => 'Fetching recent customers...',
             'cms_data.create_page' => 'Creating CMS page...',

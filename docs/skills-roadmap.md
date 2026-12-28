@@ -26,6 +26,7 @@ Overview of all Magento admin areas, current skill coverage, and planned additio
 | `product_data` | search, get_by_sku, count, low_stock, attribute_fill_rate, missing_images |
 | `category_data` | empty_categories, uncategorized_products |
 | `dead_stock` | obsolete, slow_moving, with CSV export |
+| `currency_rates` | compare_with_ecb |
 | `customer_data` | count, recent_signups, top_spenders, lookup_customer |
 | `config_reader` | Read config by path/scope |
 | `admin_navigator` | Search admin pages, direct links to entities |
