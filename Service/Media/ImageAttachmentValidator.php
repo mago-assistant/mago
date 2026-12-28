@@ -202,51 +202,51 @@ class ImageAttachmentValidator
     {
         $dataUrl = $item['data_url'] ?? '';
         if (!is_string($dataUrl) || $dataUrl === '') {
-            throw new ImageAttachmentException(__('Image attachment #%1 is empty.', $position));
+            throw new ImageAttachmentException(__('Attachment #%1 is empty.', $position));
         }
 
         $maxDataUrlLen = (int)ceil(self::MAX_BYTES_PER_IMAGE * 4 / 3) + 128;
         if (strlen($dataUrl) > $maxDataUrlLen) {
             throw new ImageAttachmentException(
-                __('Image attachment #%1 exceeds the maximum allowed size of 5 MB.', $position)
+                __('Attachment #%1 exceeds the maximum allowed size of 5 MB.', $position)
             );
         }
 
         $markerPos = strpos($dataUrl, ';base64,');
         if ($markerPos === false || !str_starts_with($dataUrl, 'data:')) {
             throw new ImageAttachmentException(
-                __('Image attachment #%1 must be a valid base64 data URL.', $position)
+                __('Attachment #%1 must be a valid base64 data URL.', $position)
             );
         }
 
         $declaredMime = substr($dataUrl, 5, $markerPos - 5);
         if (!preg_match('/^[a-zA-Z0-9.+\/-]+$/', $declaredMime)) {
             throw new ImageAttachmentException(
-                __('Image attachment #%1 must be a valid base64 data URL.', $position)
+                __('Attachment #%1 must be a valid base64 data URL.', $position)
             );
         }
 
         $base64Body = str_replace(["\r", "\n"], '', substr($dataUrl, $markerPos + 8));
         if ($base64Body === '') {
             throw new ImageAttachmentException(
-                __('Image attachment #%1 must be a valid base64 data URL.', $position)
+                __('Attachment #%1 must be a valid base64 data URL.', $position)
             );
         }
 
         if ((int)floor((strlen($base64Body) * 3) / 4) > self::MAX_BYTES_PER_IMAGE + 16) {
             throw new ImageAttachmentException(
-                __('Image attachment #%1 exceeds the maximum allowed size of 5 MB.', $position)
+                __('Attachment #%1 exceeds the maximum allowed size of 5 MB.', $position)
             );
         }
 
         $binary = base64_decode($base64Body, true);
         if ($binary === false || $binary === '') {
-            throw new ImageAttachmentException(__('Image attachment #%1 contains invalid base64 data.', $position));
+            throw new ImageAttachmentException(__('Attachment #%1 contains invalid base64 data.', $position));
         }
 
         if (strlen($binary) > self::MAX_BYTES_PER_IMAGE) {
             throw new ImageAttachmentException(
-                __('Image attachment #%1 exceeds the maximum allowed size of 5 MB.', $position)
+                __('Attachment #%1 exceeds the maximum allowed size of 5 MB.', $position)
             );
         }
 

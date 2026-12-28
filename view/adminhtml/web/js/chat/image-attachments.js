@@ -186,6 +186,11 @@ define([], function () {
                         onError(t('You can attach up to %1 images per message.', MAX_ATTACHMENTS));
                         return;
                     }
+                    // Checked again once read: PDFs picked together all pass the check above before any is added
+                    if (isPdf && items.some((item) => item.mime_type === PDF_TYPE)) {
+                        onError(t('You can attach one PDF per message.'));
+                        return;
+                    }
                     items.push({
                         name: file.name || ('image.' + (mime.split('/')[1] || 'png')),
                         mime_type: mime,
