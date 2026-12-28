@@ -146,7 +146,9 @@ final class OptionalModuleSkillsTest extends TestCase
         $directory = new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS);
         foreach (new \RecursiveIteratorIterator($directory) as $file) {
             $path = $file->getPathname();
-            $isModuleCode = !str_starts_with($path, $root . '/Test/') && $file->getFilename() !== 'registration.php';
+            $isModuleCode = !str_starts_with($path, $root . '/Test/')
+                && !str_starts_with($path, $root . '/docs/')
+                && $file->getFilename() !== 'registration.php';
             if ($file->getExtension() === 'php' && $isModuleCode) {
                 $files[$path] = $path;
             }
