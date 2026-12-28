@@ -1,9 +1,13 @@
 <?php
+/**
+ * Copyright © Mago Assistant
+ */
 declare(strict_types=1);
 
 namespace Vendor\MagoDiscountCap\Model;
 
 use Magento\SalesRule\Api\RuleRepositoryInterface;
+use Magento\User\Model\ResourceModel\User as UserResource;
 use Magento\User\Model\UserFactory;
 use MagoAssistant\Mago\Api\Guardrail\ActionContext;
 use MagoAssistant\Mago\Api\Guardrail\GuardrailDecision;
@@ -20,6 +24,7 @@ class DiscountCapGuardrail implements GuardrailInterface
 
     public function __construct(
         private readonly UserFactory $userFactory,
+        private readonly UserResource $userResource,
         private readonly RuleRepositoryInterface $ruleRepository
     ) {
     }
@@ -70,8 +75,9 @@ class DiscountCapGuardrail implements GuardrailInterface
 
     private function hasRole(int $adminUserId): bool
     {
-        $role = $this->userFactory->create()->load($adminUserId)->getRole();
+        $user = $this->userFactory->create();
+        $this->userResource->load($user, $adminUserId);
 
-        return $role->getRoleName() === self::ROLE;
+        return $user->getRole()->getRoleName() === self::ROLE;
     }
 }

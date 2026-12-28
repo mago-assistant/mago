@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Guardrail;
 
 use Magento\SalesRule\Api\Data\RuleInterface;
 use Magento\SalesRule\Api\RuleRepositoryInterface;
+use Magento\User\Model\ResourceModel\User as UserResource;
 use Magento\User\Model\User;
 use Magento\User\Model\UserFactory;
 use Magento\Framework\DataObject;
@@ -63,7 +64,22 @@ final class DiscountCapExampleTest extends TestCase
      */
     private function decide(int $adminUserId, string $action, array $arguments): GuardrailDecision
     {
-        $guardrail = new DiscountCapGuardrail($this->users(), $this->rules());
+        $loadedId = 0;
+        $user = $this->createMock(User::class);
+        $user->method('getRole')->willReturnCallback(static function () use (&$loadedId): DataObject {
+            return new DataObject(['role_name' => $loadedId === self::MARKETING ? 'Marketing' : 'Sales']);
+        });
+        $users = $this->createMock(UserFactory::class);
+        $users->method('create')->willReturn($user);
+        $resource = $this->createMock(UserResource::class);
+        $resource->method('load')->willReturnCallback(
+            static function (User $loaded, int $id) use (&$loadedId, $resource): UserResource {
+                $loadedId = $id;
+
+                return $resource;
+            }
+        );
+        $guardrail = new DiscountCapGuardrail($users, $resource, $this->rules());
 
         return $guardrail->evaluate(
             new ActionContext($adminUserId, 'coupon_manager', $action, $arguments, ActionContext::PHASE_PROPOSAL)
@@ -76,24 +92,6 @@ final class DiscountCapExampleTest extends TestCase
     private function percent(float $amount): array
     {
         return ['name' => 'Spring', 'discount_type' => 'percent', 'discount_amount' => $amount];
-    }
-
-    private function users(): UserFactory
-    {
-        $factory = $this->createMock(UserFactory::class);
-        $factory->method('create')->willReturnCallback(function (): User {
-            $user = $this->createMock(User::class);
-            $user->method('load')->willReturnCallback(function (int $id) use ($user): User {
-                $role = new DataObject(['role_name' => $id === self::MARKETING ? 'Marketing' : 'Sales']);
-                $user->method('getRole')->willReturn($role);
-
-                return $user;
-            });
-
-            return $user;
-        });
-
-        return $factory;
     }
 
     private function rules(): RuleRepositoryInterface
