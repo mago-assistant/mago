@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Marketing\CouponManager;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
@@ -124,7 +125,7 @@ class GetRuleAction implements ActionInterface
     {
         $ruleId = (int)($params['rule_id'] ?? 0);
         if (!$ruleId) {
-            return ['error' => 'rule_id parameter is required for get_rule'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {

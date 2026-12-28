@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 use MagoAssistant\Mago\Api\Data\ExportColumn;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 use MagoAssistant\Mago\Api\Skill\ExportableActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Export\ExportRefusedException;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -83,7 +84,7 @@ class SearchAction implements ExportableActionInterface
     {
         $query = $params['query'] ?? '';
         if (!$query) {
-            return ['error' => 'Search query is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {

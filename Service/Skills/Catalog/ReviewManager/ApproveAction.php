@@ -84,7 +84,7 @@ class ApproveAction implements CautionedActionInterface
 
         $reviewId = (int)($params['review_id'] ?? 0);
         if (!$reviewId) {
-            return ['error' => 'review_id is required'];
+            return ToolError::MissingArgument->result();
         }
 
         $review = $this->loadReview($reviewId);

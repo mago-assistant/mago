@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Marketing\CouponManager;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionVocabulary as Vocabulary;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 
 /**
  * Turns the names an admin uses ("Open Box", "brand Hikvision") into the ids a cart rule condition
@@ -127,7 +128,7 @@ class FindRuleTargetsAction implements ActionInterface
                 $query,
                 $adminUserId
             ),
-            default => ['error' => 'target must be one of: ' . implode(', ', self::TARGETS)],
+            default => ToolError::InvalidValue->result(),
         };
     }
 
@@ -137,7 +138,7 @@ class FindRuleTargetsAction implements ActionInterface
     private function categories(string $query, int $adminUserId): array
     {
         return $query === ''
-            ? ['error' => 'query is required for target "category"']
+            ? ToolError::MissingArgument->result()
             : ['categories' => $this->catalog->findCategories($query, $adminUserId)];
     }
 
@@ -147,8 +148,7 @@ class FindRuleTargetsAction implements ActionInterface
     private function options(string $attributeCode, string $query, int $adminUserId): array
     {
         if (!Vocabulary::isProductAttributeCode($attributeCode)) {
-            return ['error' => 'attribute_code for target "attribute_option" must be a product attribute code, '
-                . 'such as brand or color'];
+            return ToolError::InvalidValue->result();
         }
         $attribute = $this->catalog->attribute($attributeCode, $adminUserId);
         $matching = array_filter(

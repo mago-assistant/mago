@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Sales\OrderManager;
 use Magento\Sales\Model\ResourceModel\Order\Status\CollectionFactory as StatusCollectionFactory;
 use MagoAssistant\Mago\Api\Skill\ConditionallyIrreversibleActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
@@ -107,11 +108,11 @@ class UpdateStatusAction implements ConditionallyIrreversibleActionInterface
         $newStatus = $params['status'] ?? '';
 
         if (empty($orderNumber)) {
-            return ['error' => 'order_number parameter is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (empty($newStatus)) {
-            return ['error' => 'status parameter is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {

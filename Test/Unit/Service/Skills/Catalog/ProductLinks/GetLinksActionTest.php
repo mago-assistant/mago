@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\ProductLinks;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\GetLinksAction;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkType;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -53,7 +54,7 @@ final class GetLinksActionTest extends TestCase
     public function anUnknownSkuOrLinkTypeIsAnError(): void
     {
         self::assertSame(
-            ['error' => 'Unknown SKU: GHOST. Look the product up with product_data.search; never guess a SKU.'],
+            ToolError::UnknownSku->result(),
             $this->action()->execute(['sku' => 'GHOST'], 1)
         );
         self::assertSame(

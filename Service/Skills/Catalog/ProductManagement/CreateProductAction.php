@@ -10,6 +10,7 @@ use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\Skill\AdminAwareValidatingActionInterface;
 use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\DownloadableLinkUrl;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -238,10 +239,10 @@ TEXT;
         $type = (string)($params['product_type'] ?? '');
 
         if (!$sku || !$name) {
-            return ['error' => 'Both sku and name are required'];
+            return ToolError::MissingArgument->result();
         }
         if (!in_array($type, self::TYPES, true)) {
-            return ['error' => 'Invalid product_type. Allowed: ' . implode(', ', self::TYPES)];
+            return ToolError::InvalidValue->result();
         }
 
         $missingPrice = $this->missingPrice($type, $params);
@@ -589,7 +590,7 @@ TEXT;
     private function buildGroupedLinks(string $parentSku, array $groupedSkus, int $adminUserId): array
     {
         if (!$groupedSkus) {
-            return ['error' => 'grouped_skus is required for grouped products'];
+            return ToolError::MissingArgument->result();
         }
 
         $links = [];
@@ -597,7 +598,7 @@ TEXT;
         foreach ($groupedSkus as $position => $child) {
             $childSku = trim((string)($child['sku'] ?? ''));
             if (!$childSku) {
-                return ['error' => 'Each grouped_skus entry needs a sku'];
+                return ToolError::MissingArgument->result();
             }
             if (!$this->productExists($childSku, $adminUserId)) {
                 $missing[] = $childSku;
@@ -622,7 +623,7 @@ TEXT;
     private function buildBundleOptions(array $bundleOptions, int $adminUserId): array
     {
         if (!$bundleOptions) {
-            return ['error' => 'bundle_options is required for bundle products'];
+            return ToolError::MissingArgument->result();
         }
 
         $options = [];
@@ -631,14 +632,14 @@ TEXT;
             $title = trim((string)($option['title'] ?? ''));
             $products = $option['products'] ?? [];
             if (!$title || !$products) {
-                return ['error' => 'Each bundle option needs a title and at least one product'];
+                return ToolError::MissingArgument->result();
             }
 
             $selections = [];
             foreach ($products as $child) {
                 $childSku = trim((string)($child['sku'] ?? ''));
                 if (!$childSku) {
-                    return ['error' => 'Each bundle option product needs a sku'];
+                    return ToolError::MissingArgument->result();
                 }
                 if (!$this->productExists($childSku, $adminUserId)) {
                     $missing[] = $childSku;
@@ -676,14 +677,14 @@ TEXT;
     private function buildDownloadableLinks(array $downloadableLinks): array
     {
         if (!$downloadableLinks) {
-            return ['error' => 'downloadable_links is required for downloadable products'];
+            return ToolError::MissingArgument->result();
         }
 
         $links = [];
         foreach ($downloadableLinks as $position => $link) {
             $url = trim((string)($link['url'] ?? ''));
             if (!$url) {
-                return ['error' => 'Each downloadable link needs a url'];
+                return ToolError::MissingArgument->result();
             }
             $links[] = [
                 'title' => (string)($link['title'] ?? 'Download'),

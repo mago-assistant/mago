@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Marketing\CouponManager;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\FindRuleTargetsAction;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionDescriber;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleTargetCatalog;
@@ -102,7 +103,7 @@ final class FindRuleTargetsActionTest extends TestCase
     {
         $result = $this->find(['target' => 'attribute_option', 'attribute_code' => '../store']);
 
-        self::assertStringStartsWith('attribute_code for target "attribute_option" must be', $result['error'] ?? '');
+        self::assertSame(ToolError::InvalidValue->result(), $result);
         self::assertSame([], $this->apiClient->calls());
     }
 
@@ -125,10 +126,7 @@ final class FindRuleTargetsActionTest extends TestCase
     #[Test]
     public function anUnknownTargetIsAnError(): void
     {
-        self::assertSame(
-            'target must be one of: category, attribute, attribute_option',
-            $this->find(['target' => 'customer'])['error'] ?? null
-        );
+        self::assertSame(ToolError::InvalidValue->result(), $this->find(['target' => 'customer']));
     }
 
     #[Test]

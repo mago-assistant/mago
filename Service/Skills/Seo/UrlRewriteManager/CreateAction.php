@@ -10,6 +10,7 @@ use Magento\UrlRewrite\Model\ResourceModel\UrlRewrite as UrlRewriteResource;
 use Magento\UrlRewrite\Model\ResourceModel\UrlRewriteCollectionFactory;
 use Magento\UrlRewrite\Model\UrlRewriteFactory;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -98,10 +99,10 @@ class CreateAction implements ActionInterface
         $targetPath = $params['target_path'] ?? '';
 
         if (!$requestPath) {
-            return ['error' => 'request_path is required'];
+            return ToolError::MissingArgument->result();
         }
         if (!$targetPath) {
-            return ['error' => 'target_path is required'];
+            return ToolError::MissingArgument->result();
         }
 
         $requestPath = ltrim($requestPath, '/');
@@ -110,7 +111,7 @@ class CreateAction implements ActionInterface
         $description = $params['description'] ?? '';
 
         if (!in_array($redirectType, [301, 302])) {
-            return ['error' => 'redirect_type must be 301 (permanent) or 302 (temporary)'];
+            return ToolError::InvalidValue->result();
         }
 
         $existing = $this->collectionFactory->create()

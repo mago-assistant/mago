@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Analytics\CustomerData;
 
 use Magento\Framework\Stdlib\DateTime\TimezoneInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Analytics\CustomerData\LookupCustomerAction;
 use MagoAssistant\Mago\Service\Time\StoreTime;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -132,7 +133,7 @@ class LookupCustomerActionTest extends TestCase
     {
         $result = $this->lookup($search);
 
-        self::assertSame(['error' => 'search parameter is required for lookup_customer'], $result);
+        self::assertSame(ToolError::MissingArgument->result(), $result);
         self::assertSame([], $this->apiClient->callsOf(FakeInternalApiClient::GET));
     }
 

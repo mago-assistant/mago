@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Sales\OrderManager;
 
 use MagoAssistant\Mago\Api\Skill\IrreversibleActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
@@ -86,7 +87,7 @@ class ResendConfirmationAction implements IrreversibleActionInterface
         $orderNumber = $params['order_number'] ?? '';
 
         if (empty($orderNumber)) {
-            return ['error' => 'order_number parameter is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {

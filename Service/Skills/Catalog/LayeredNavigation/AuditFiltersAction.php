@@ -280,7 +280,7 @@ class AuditFiltersAction implements ActionInterface
     private function category(string $reference, int $storeId): array
     {
         if ($reference === '') {
-            return ['error' => 'audit_filters needs a category: its id or exact name.'];
+            return ToolError::MissingArgument->result();
         }
         $matches = $this->filterAttributes->findCategories($reference, $storeId);
         if (count($matches) === 1) {

@@ -11,6 +11,7 @@ use Magento\Cron\Model\ResourceModel\Schedule\CollectionFactory;
 use Magento\Cron\Model\Schedule;
 use Magento\Cron\Model\ScheduleFactory;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Time\StoreTime;
 
@@ -75,7 +76,7 @@ class ScheduleJobAction implements ActionInterface
     {
         $jobCode = $params['job_code'] ?? '';
         if (!$jobCode) {
-            return ['error' => 'job_code is required'];
+            return ToolError::MissingArgument->result();
         }
 
         // Validate job_code exists by checking if it has ever appeared in cron_schedule

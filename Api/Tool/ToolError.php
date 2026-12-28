@@ -16,6 +16,9 @@ enum ToolError: string
     case MissingStoreView = 'missing_store_view';
     case UnknownStoreView = 'unknown_store_view';
     case MissingSku = 'missing_sku';
+    case UnknownSku = 'unknown_sku';
+    case MissingArgument = 'missing_argument';
+    case InvalidValue = 'invalid_value';
     case TooManySkus = 'too_many_skus';
     case InvalidId = 'invalid_id';
     case InvalidPeriod = 'invalid_period';
@@ -46,6 +49,13 @@ enum ToolError: string
             self::UnknownStoreView => 'That store view does not exist or is disabled. Choose one of the store views '
                 . 'listed under Stores > All Stores.',
             self::MissingSku => 'Provide the product SKU.',
+            self::UnknownSku => 'At least one SKU matches no product, so nothing was changed. Look the products '
+                . 'up with product_data search and use the SKUs it returns; never guess a SKU.',
+            // Names no argument: the formatter keeps only this sentence, and an add-on writes its own schema
+            self::MissingArgument => 'A required argument is missing, so nothing was changed. Check the tool\'s '
+                . 'parameters and send the call again with every required argument.',
+            self::InvalidValue => 'An argument has a value this tool does not accept, so nothing was changed. Check '
+                . 'the allowed values in the tool\'s parameters and send the call again.',
             self::TooManySkus => 'Too many SKUs in one call. Split them over several calls.',
             self::InvalidId => 'Choose an available ID. Use the status action to list the options.',
             // The vocabulary of PeriodParser, so the model can correct the call itself

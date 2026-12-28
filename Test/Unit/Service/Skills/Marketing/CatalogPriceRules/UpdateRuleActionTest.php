@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Marketing\CatalogPriceRules;
 
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
@@ -226,7 +227,7 @@ final class UpdateRuleActionTest extends TestCase
     {
         $refusal = $this->action()->findRefusal(['rule_id' => self::RULE_ID, 'conditions' => [], 'category_ids' => []]);
 
-        self::assertStringStartsWith('Nothing to change', $refusal['error'] ?? '');
+        self::assertSame(ToolError::MissingArgument->result(), $refusal);
     }
 
     #[Test]
@@ -260,7 +261,7 @@ final class UpdateRuleActionTest extends TestCase
     {
         $refusal = $this->action()->findRefusal(['rule_id' => self::RULE_ID, 'name' => '  ']);
 
-        self::assertStringStartsWith('name cannot be empty', $refusal['error'] ?? '');
+        self::assertSame(ToolError::InvalidValue->result(), $refusal);
     }
 
     #[Test]
@@ -268,7 +269,7 @@ final class UpdateRuleActionTest extends TestCase
     {
         $refusal = $this->action()->findRefusal(['rule_id' => self::RULE_ID]);
 
-        self::assertStringStartsWith('Nothing to change', $refusal['error'] ?? '');
+        self::assertSame(ToolError::MissingArgument->result(), $refusal);
     }
 
     #[Test]
@@ -304,7 +305,7 @@ final class UpdateRuleActionTest extends TestCase
     {
         $refusal = $this->action()->findRefusal(['rule_id' => self::RULE_ID, 'discount_type' => 'half']);
 
-        self::assertStringStartsWith('Invalid discount_type', $refusal['error'] ?? '');
+        self::assertSame(ToolError::InvalidValue->result(), $refusal);
     }
 
     private function action(): UpdateRuleAction

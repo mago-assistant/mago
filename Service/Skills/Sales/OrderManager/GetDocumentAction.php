@@ -82,7 +82,7 @@ class GetDocumentAction implements ActionInterface
 
         $documentNumber = $params['document_number'] ?? '';
         if ($documentNumber === '') {
-            return ['error' => 'document_number is required for get_document'];
+            return ToolError::MissingArgument->result();
         }
 
         $documents = $documentType->list(['document_number' => $documentNumber])->documents(1);

@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Inventory;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use MagoAssistant\Mago\Api\Data\ExportColumn;
 use MagoAssistant\Mago\Api\Tool\ExportableToolInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Export\ExportRefusedException;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
@@ -131,7 +132,7 @@ class DeadStock implements ExportableToolInterface
     {
         $action = (string)($params['action'] ?? '');
         if (!in_array($action, DeadStockReport::TYPES, true)) {
-            return ['error' => 'dead_stock needs action "obsolete" or "slow_moving"'];
+            return ToolError::InvalidValue->result();
         }
 
         $months = $this->months($params);

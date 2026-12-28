@@ -103,7 +103,7 @@ class UpdatePageAction implements CautionedActionInterface
     {
         $identifier = $params['identifier'] ?? '';
         if (!$identifier) {
-            return ['error' => 'Page identifier is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {
@@ -111,7 +111,7 @@ class UpdatePageAction implements CautionedActionInterface
         }
 
         if (!$this->hasRequestedChange($params)) {
-            return ['error' => 'Nothing to update: give content, title or is_active for page "' . $identifier . '"'];
+            return ToolError::MissingArgument->result();
         }
 
         $page = $this->getPageAction->execute($params, $adminUserId);

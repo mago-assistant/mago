@@ -10,6 +10,7 @@ use Magento\CatalogRule\Api\CatalogRuleRepositoryInterface;
 use Magento\CatalogRule\Model\Rule;
 use Magento\Framework\DataObject;
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
@@ -190,7 +191,7 @@ class CreateRuleActionTest extends TestCase
 
         $result = $this->create(['discount_type' => 'nonsense']);
 
-        self::assertStringContainsString('Invalid discount_type', $result['error']);
+        self::assertSame(ToolError::InvalidValue->result(), $result);
     }
 
     #[Test]

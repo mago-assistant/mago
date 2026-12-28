@@ -68,7 +68,7 @@ class GetBlockAction implements ActionInterface
     {
         $identifier = $params['identifier'] ?? '';
         if (!$identifier) {
-            return ['error' => 'Block identifier is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {

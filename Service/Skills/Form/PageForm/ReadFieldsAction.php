@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Form\PageForm;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Model\Form\PageContext;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
@@ -54,7 +55,7 @@ class ReadFieldsAction extends AbstractPageFormReadAction
 
         $requestedPaths = array_filter((array)($params['field_paths'] ?? []), 'is_string');
         if ($requestedPaths === []) {
-            return ['error' => 'field_paths parameter is required'];
+            return ToolError::MissingArgument->result();
         }
 
         return [

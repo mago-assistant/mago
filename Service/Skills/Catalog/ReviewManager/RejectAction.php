@@ -73,7 +73,7 @@ class RejectAction implements ActionInterface
 
         $reviewId = (int)($params['review_id'] ?? 0);
         if (!$reviewId) {
-            return ['error' => 'review_id is required'];
+            return ToolError::MissingArgument->result();
         }
 
         $review = $this->reviewServices->createReview();

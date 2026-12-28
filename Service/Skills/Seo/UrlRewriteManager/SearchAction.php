@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Seo\UrlRewriteManager;
 
 use Magento\UrlRewrite\Model\ResourceModel\UrlRewriteCollectionFactory;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
@@ -96,7 +97,7 @@ class SearchAction implements ActionInterface
         $storeId = isset($params['store_id']) ? (int)$params['store_id'] : null;
 
         if (!$requestPath && !$targetPath && !$entityType && $storeId === null) {
-            return ['error' => 'At least one filter parameter is required (request_path, target_path, entity_type, or store_id)'];
+            return ToolError::MissingArgument->result();
         }
 
         $limit = ResultLimit::fromParams($params, 20);

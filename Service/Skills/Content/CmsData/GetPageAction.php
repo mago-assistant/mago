@@ -70,7 +70,7 @@ class GetPageAction implements ActionInterface
     {
         $identifier = $params['identifier'] ?? '';
         if (!$identifier) {
-            return ['error' => 'Page identifier is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {

@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Sales\OrderManager;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\DocumentTypeInterface;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\GetDocumentAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAclAuthorization;
@@ -46,7 +47,7 @@ class GetDocumentActionTest extends TestCase
     public function itRequiresADocumentNumber(): void
     {
         $result = $this->action()->execute(['document_type' => 'invoice'], self::ADMIN_USER_ID);
-        self::assertSame('document_number is required for get_document', $result['error']);
+        self::assertSame(ToolError::MissingArgument->result(), $result);
     }
 
     #[Test]

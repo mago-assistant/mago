@@ -77,7 +77,7 @@ class GetDocAction implements ActionInterface
     {
         $id = (int)($params['id'] ?? 0);
         if ($id <= 0) {
-            return ['error' => 'A numeric doc "id" (from search results) is required.'];
+            return ToolError::MissingArgument->result();
         }
 
         $doc = $this->docRepository->getById($id);

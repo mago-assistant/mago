@@ -241,7 +241,7 @@ class CacheManager implements ActionScopedToolInterface, UpfrontGuidanceToolInte
     private function flushType(string $cacheType): array
     {
         if (!$cacheType) {
-            return ['error' => 'cache_type parameter is required for flush_type action'];
+            return ToolError::MissingArgument->result();
         }
 
         $types = $this->cacheTypeList->getTypes();

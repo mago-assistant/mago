@@ -125,6 +125,20 @@ For a missing SKU use `ToolError::MissingSku->result()`. Mago builds the message
 code and discards any accompanying text or fields. Keep `error` and `error_code` reserved
 for failures. A tool can also return just `['error_code' => 'missing_store_view']`.
 
+When the model can correct its own call, pick the reason that tells it how, so it does not get the
+generic "The tool failed" sentence for a call that changed nothing:
+
+- `ToolError::MissingArgument`: a required argument is empty or left out, or none of the arguments
+  that say what to change was given. Use `MissingSku` when the missing argument is a SKU.
+- `ToolError::InvalidValue`: an argument is outside its enum, range or format, such as a
+  `redirect_type` other than 301 or 302.
+- `ToolError::UnknownSku`: a SKU was given, but no product has it. The sentence tells the model to
+  look the product up with `product_data` search instead of guessing.
+
+All three say that nothing was changed, so only use them before the first write. None of them names
+the argument or repeats the value: Mago keeps only its own sentence, and the model reads the
+argument names from your schema.
+
 A write that stops partway uses `ToolError::PartlyCompleted`. It is the only reason that keeps the
 other fields of the result, so the merchant hears what was already done and what was not:
 

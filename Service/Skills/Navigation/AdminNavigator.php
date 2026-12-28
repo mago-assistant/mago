@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Navigation;
 
 use Magento\Framework\AuthorizationInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\AdminRouteAcl;
@@ -95,7 +96,7 @@ class AdminNavigator implements ToolInterface
         // Search mode
         $query = $params['query'] ?? '';
         if (trim($query) === '') {
-            return ['error' => 'Provide either "query" for search or "entity_type" + "entity_id" for a direct link'];
+            return ToolError::MissingArgument->result();
         }
 
         $category = $params['category'] ?? null;

@@ -95,7 +95,7 @@ class DeleteAction implements IrreversibleActionInterface
     {
         $rewriteId = (int)($params['url_rewrite_id'] ?? 0);
         if (!$rewriteId) {
-            return ['error' => 'url_rewrite_id is required'];
+            return ToolError::MissingArgument->result();
         }
 
         try {

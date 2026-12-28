@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
+
 /**
  * Works out the writes of add_links, remove_links and set_positions from the current links, or the
  * reason the call would be refused. The card, the refusal and the save each plan with the same rules
@@ -29,7 +31,7 @@ class LinkPlanner
         $products = $this->gateway->findProducts($request->allSkus());
         $refusal = $this->findUnknownSkuRefusal($request, $products);
         if ($refusal !== null) {
-            return LinkPlan::refused($refusal);
+            return LinkPlan::refused($refusal, ToolError::UnknownSku);
         }
 
         $pairs = $this->requestedPairs($request, $products);
@@ -54,7 +56,7 @@ class LinkPlanner
         $products = $this->gateway->findProducts($request->allSkus());
         $refusal = $this->findUnknownSkuRefusal($request, $products);
         if ($refusal !== null) {
-            return LinkPlan::refused($refusal);
+            return LinkPlan::refused($refusal, ToolError::UnknownSku);
         }
 
         $changes = $this->removals($request, $products);
@@ -78,7 +80,7 @@ class LinkPlanner
         $products = $this->gateway->findProducts($request->allSkus());
         $refusal = $this->findUnknownSkuRefusal($request, $products);
         if ($refusal !== null) {
-            return LinkPlan::refused($refusal);
+            return LinkPlan::refused($refusal, ToolError::UnknownSku);
         }
 
         $productSku = $this->canonical($request->productSkus[0], $products);
@@ -96,6 +98,9 @@ class LinkPlanner
             : LinkPlan::of($changes, $products);
     }
 
+    /**
+     * Sent with UnknownSku, so the model gets that sentence instead of this text and no SKU is repeated
+     */
     private function findUnknownSkuRefusal(LinkRequest $request, CatalogProducts $products): ?string
     {
         $missing = $products->missingFrom($request->allSkus());

@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\CategoryData;
 use Magento\Store\Api\Data\GroupInterface;
 use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\ActiveStores;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\CategoryTree;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\EmptyCategoriesReport;
@@ -147,7 +148,7 @@ final class SearchCategoriesActionTest extends TestCase
     public function withoutWordsItAsksForThem(): void
     {
         self::assertSame(
-            ['error' => 'search_categories needs "names": one or more words to look for.'],
+            ToolError::MissingArgument->result(),
             $this->action()->execute(['names' => ['  ']], 1)
         );
     }
@@ -156,7 +157,7 @@ final class SearchCategoriesActionTest extends TestCase
     public function aNestedListIsRefusedWithTheSameError(): void
     {
         self::assertSame(
-            ['error' => 'search_categories needs "names": one or more words to look for.'],
+            ToolError::MissingArgument->result(),
             $this->action()->execute(['names' => [['hoodies']]], 1)
         );
     }

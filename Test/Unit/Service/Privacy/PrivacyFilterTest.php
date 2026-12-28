@@ -206,6 +206,20 @@ class PrivacyFilterTest extends TestCase
     }
 
     #[Test]
+    public function aRefusalTheModelCanCorrectReachesItAsMagosSentenceWithoutTheSubmittedValue(): void
+    {
+        $result = $this->filter()->filter(self::WILDCARD_PUBLIC, [
+            'error' => 'Unknown SKU: GHOST-1. Look the products up with product_data.search; never guess a SKU.',
+            'error_code' => ToolError::UnknownSku->value,
+        ]);
+
+        self::assertSame(ToolError::UnknownSku->result(), $result);
+        self::assertStringNotContainsString('GHOST-1', $result['error']);
+        self::assertStringContainsString('nothing was changed', ToolError::MissingArgument->result()['error']);
+        self::assertStringContainsString('nothing was changed', ToolError::InvalidValue->result()['error']);
+    }
+
+    #[Test]
     public function aPartlyCompletedWriteKeepsWhatItDidUnderTheFieldRules(): void
     {
         $log = new FakeLogger();

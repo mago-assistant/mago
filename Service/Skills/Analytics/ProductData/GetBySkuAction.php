@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
@@ -77,7 +78,7 @@ class GetBySkuAction implements ActionInterface
     {
         $sku = $params['query'] ?? '';
         if (!$sku) {
-            return ['error' => 'SKU is required'];
+            return ToolError::MissingSku->result();
         }
 
         if (!$adminUserId) {

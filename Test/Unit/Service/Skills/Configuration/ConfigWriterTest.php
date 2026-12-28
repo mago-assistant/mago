@@ -11,6 +11,7 @@ use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\AuthorizationInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Configuration\BlockedConfigPaths;
 use MagoAssistant\Mago\Service\Skills\Configuration\ConfigPathAccess;
 use MagoAssistant\Mago\Service\Skills\Configuration\ConfigReader;
@@ -427,7 +428,7 @@ class ConfigWriterTest extends TestCase
 
         $result = $this->writerWith($saver)->execute(['path' => self::PATH, 'value' => ['a' => 'b']]);
 
-        self::assertStringContainsString('must be text', $result['error']);
+        self::assertSame(ToolError::InvalidValue->result(), $result);
     }
 
     /**

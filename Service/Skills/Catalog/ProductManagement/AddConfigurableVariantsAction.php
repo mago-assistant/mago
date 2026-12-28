@@ -101,7 +101,7 @@ TEXT;
         $variants = $params['variants'] ?? [];
 
         if (!$parentSku || !$attributeCodes || !$variants) {
-            return ['error' => 'parent_sku, super_attributes and variants are all required'];
+            return ToolError::MissingArgument->result();
         }
 
         $parent = $this->apiClient->get('products/' . urlencode($parentSku), [], $adminUserId);

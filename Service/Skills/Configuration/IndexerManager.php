@@ -277,7 +277,7 @@ class IndexerManager implements
     private function reindex(string $indexerId, int $adminUserId): array
     {
         if (!$indexerId) {
-            return ['error' => 'indexer_id parameter is required for reindex action'];
+            return ToolError::MissingArgument->result();
         }
 
         try {
@@ -320,10 +320,10 @@ class IndexerManager implements
     private function setMode(string $indexerId, string $mode): array
     {
         if (!$indexerId) {
-            return ['error' => 'indexer_id parameter is required for set_mode action'];
+            return ToolError::MissingArgument->result();
         }
         if (!in_array($mode, ['realtime', 'schedule'])) {
-            return ['error' => 'mode must be "realtime" or "schedule"'];
+            return ToolError::InvalidValue->result();
         }
 
         try {

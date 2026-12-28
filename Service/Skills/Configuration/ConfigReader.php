@@ -62,7 +62,7 @@ class ConfigReader implements ToolInterface
     {
         $path = $this->pathAccess->normalise($params['path'] ?? '');
         if (!$path) {
-            return ['error' => 'Path parameter is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if ($this->pathAccess->isBlocked($path)) {

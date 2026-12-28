@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\ProductLinks;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\AddLinksAction;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\ChangeLines;
 use MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks\LinkPlanner;
@@ -72,7 +73,10 @@ final class AddLinksActionTest extends TestCase
         $refusal = $this->action($gateway)->findRefusal($params);
         $result = $this->action($gateway)->execute($params, 1);
 
-        $expected = ['error' => 'Unknown SKU: GHOST. Look the products up with product_data.search; never guess a SKU.'];
+        $expected = [
+            'error' => 'Unknown SKU: GHOST. Look the products up with product_data.search; never guess a SKU.',
+            'error_code' => ToolError::UnknownSku->value,
+        ];
         self::assertSame($expected, $refusal);
         self::assertSame($expected, $result);
         self::assertSame([], $this->action($gateway)->getCautions($params, 1));

@@ -103,7 +103,7 @@ class UpdateBlockAction implements CautionedActionInterface
     {
         $identifier = $params['identifier'] ?? '';
         if (!$identifier) {
-            return ['error' => 'Block identifier is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {
@@ -111,7 +111,7 @@ class UpdateBlockAction implements CautionedActionInterface
         }
 
         if (!$this->hasRequestedChange($params)) {
-            return ['error' => 'Nothing to update: give content, title or is_active for block "' . $identifier . '"'];
+            return ToolError::MissingArgument->result();
         }
 
         $block = $this->getBlockAction->execute($params, $adminUserId);

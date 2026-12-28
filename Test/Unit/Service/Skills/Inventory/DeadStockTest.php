@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Inventory;
 
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use MagoAssistant\Mago\Api\Data\ExportColumn;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Export\ExportRefusedException;
 use MagoAssistant\Mago\Service\Skills\Inventory\DeadStock;
 use MagoAssistant\Mago\Service\Skills\Inventory\DeadStockReport;
@@ -25,7 +26,7 @@ class DeadStockTest extends TestCase
     {
         $result = $this->toolWith([])->execute(['action' => 'overstock']);
 
-        self::assertSame(['error' => 'dead_stock needs action "obsolete" or "slow_moving"'], $result);
+        self::assertSame(ToolError::InvalidValue->result(), $result);
     }
 
     #[Test]

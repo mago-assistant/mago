@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class GetAttributeOptionsAction implements ActionInterface
@@ -65,7 +66,7 @@ class GetAttributeOptionsAction implements ActionInterface
     {
         $code = trim((string)($params['attribute_code'] ?? ''));
         if (!$code) {
-            return ['error' => 'attribute_code is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {

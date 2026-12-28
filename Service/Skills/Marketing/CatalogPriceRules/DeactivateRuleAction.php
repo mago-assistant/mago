@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Marketing\CatalogPriceRules;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -75,7 +76,7 @@ class DeactivateRuleAction implements ActionInterface
 
         $ruleId = (int)($params['rule_id'] ?? 0);
         if (!$ruleId) {
-            return ['error' => 'rule_id parameter is required for deactivate_rule'];
+            return ToolError::MissingArgument->result();
         }
 
         try {

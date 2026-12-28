@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Docs\DocsSearch;
 
 use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Model\Doc\Repository as DocRepository;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
@@ -75,7 +76,7 @@ class SearchAction implements ActionInterface
     {
         $query = trim((string)($params['query'] ?? ''));
         if ($query === '') {
-            return ['error' => 'A "query" is required (use English keywords).'];
+            return ToolError::MissingArgument->result();
         }
 
         if ($this->docRepository->count() === 0) {

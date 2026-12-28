@@ -115,7 +115,7 @@ class SearchCategoriesAction implements ActionInterface
             is_array($given) ? $given : explode(',', (string)$given)
         ), static fn (string $word) => $word !== ''));
         if ($words === []) {
-            return ['error' => 'search_categories needs "names": one or more words to look for.'];
+            return ToolError::MissingArgument->result();
         }
         $stores = $this->activeStores->select(trim((string)($params['store'] ?? '')));
         if ($stores === null) {

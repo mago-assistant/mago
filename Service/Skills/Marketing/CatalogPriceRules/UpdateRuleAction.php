@@ -16,6 +16,7 @@ use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\Marketing\DiscountRuleCautions;
 use MagoAssistant\Mago\Service\Skills\Marketing\RuleIds;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 
 /**
  * Changes the fields of an existing catalog price rule that the call names and leaves the rest as
@@ -237,7 +238,7 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
         $discountType = $params['discount_type'] ?? null;
 
         return match (true) {
-            (int)($params['rule_id'] ?? 0) === 0 => ['error' => 'rule_id parameter is required for update_rule'],
+            (int)($params['rule_id'] ?? 0) === 0 => ToolError::MissingArgument->result(),
             $this->isGiven($params, 'conditions_match') && !$this->conditionReview->hasConditions($params) => [
                 'error' => 'conditions_match only changes together with conditions: call get_rule and pass the '
                     . 'conditions that should remain.',
@@ -245,18 +246,10 @@ class UpdateRuleAction implements CautionedActionInterface, ValidatingActionInte
             $this->isClearingConditions($params) && $this->conditionReview->hasConditions($params) => [
                 'error' => 'Pass either clear_conditions or new conditions/category_ids, not both.',
             ],
-            $this->isGiven($params, 'name') && trim((string)$params['name']) === '' => [
-                'error' => 'name cannot be empty; leave it out to keep the current name.',
-            ],
-            $this->givenFields($params) === [] => [
-                'error' => 'Nothing to change: pass at least one of ' . implode(', ', self::CHANGEABLE) . '.',
-            ],
-            $discountType !== null && !isset(RuleFields::DISCOUNT_TYPES[$discountType]) => [
-                'error' => 'Invalid discount_type. Use: percent, fixed, to_percent, or to_fixed',
-            ],
-            $this->isGiven($params, 'discount_amount') && (float)$params['discount_amount'] <= 0 => [
-                'error' => 'discount_amount must be greater than 0',
-            ],
+            $this->isGiven($params, 'name') && trim((string)$params['name']) === '' => ToolError::InvalidValue->result(),
+            $this->givenFields($params) === [] => ToolError::MissingArgument->result(),
+            $discountType !== null && !isset(RuleFields::DISCOUNT_TYPES[$discountType]) => ToolError::InvalidValue->result(),
+            $this->isGiven($params, 'discount_amount') && (float)$params['discount_amount'] <= 0 => ToolError::InvalidValue->result(),
             default => null,
         };
     }

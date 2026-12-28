@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\System\ModuleVersion;
 
 use MagoAssistant\Mago\Api\ModuleInfo\RepositoryInterface as ModuleInfoRepository;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class GetVersionAction implements ActionInterface
@@ -68,7 +69,7 @@ class GetVersionAction implements ActionInterface
     {
         $query = trim((string)($params['module_name'] ?? ''));
         if ($query === '') {
-            return ['error' => 'module_name parameter is required'];
+            return ToolError::MissingArgument->result();
         }
 
         $matches = $this->moduleInfoRepository->findModuleNames($query);

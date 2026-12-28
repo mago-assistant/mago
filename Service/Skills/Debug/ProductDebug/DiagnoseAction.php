@@ -105,7 +105,7 @@ INSTRUCTIONS;
     {
         $sku = trim($params['sku'] ?? '');
         if ($sku === '') {
-            return ['error' => 'SKU is required'];
+            return ToolError::MissingSku->result();
         }
 
         // --- Load product in admin (global) scope ---

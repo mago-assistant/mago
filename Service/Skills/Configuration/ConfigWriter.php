@@ -83,11 +83,11 @@ class ConfigWriter implements HighImpactToolInterface, ValidatingToolInterface
         $value = $params['value'] ?? '';
 
         if (!$path) {
-            return ['error' => 'Path parameter is required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!is_scalar($value)) {
-            return ['error' => 'The value must be text, a number or true/false'];
+            return ToolError::InvalidValue->result();
         }
         $value = (string)$value;
 

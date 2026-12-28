@@ -67,9 +67,7 @@ class SetPositionsAction implements CautionedActionInterface, ValidatingActionIn
 
     public function findRefusal(array $params): ?array
     {
-        $refusal = $this->planner->planPositions(LinkRequest::fromParams($params))->refusal();
-
-        return $refusal === null ? null : ['error' => $refusal];
+        return $this->planner->planPositions(LinkRequest::fromParams($params))->refusalResult();
     }
 
     public function getCautions(array $params, int $adminUserId): array
@@ -82,8 +80,9 @@ class SetPositionsAction implements CautionedActionInterface, ValidatingActionIn
     public function execute(array $params, int $adminUserId): array
     {
         $plan = $this->planner->planPositions(LinkRequest::fromParams($params));
-        if ($plan->refusal() !== null) {
-            return ['error' => $plan->refusal()];
+        $refusal = $plan->refusalResult();
+        if ($refusal !== null) {
+            return $refusal;
         }
 
         $changes = $plan->changes();

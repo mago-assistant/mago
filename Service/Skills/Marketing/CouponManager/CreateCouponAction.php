@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\Marketing\CouponManager;
 use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
@@ -144,7 +145,7 @@ class CreateCouponAction implements CautionedActionInterface, ValidatingActionIn
 
         $ruleId = (int)($params['rule_id'] ?? 0);
         if (!$ruleId) {
-            return ['error' => 'rule_id parameter is required for create_coupon'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {

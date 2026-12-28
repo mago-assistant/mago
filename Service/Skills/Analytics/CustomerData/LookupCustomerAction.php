@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Analytics\CustomerData;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -20,7 +21,6 @@ class LookupCustomerAction implements ActionInterface
     private const DEFAULT_LIMIT = 10;
     private const MAX_LIMIT = 10;
     private const NEWEST_FIRST = [['field' => 'created_at', 'direction' => 'DESC']];
-    private const SEARCH_REQUIRED = ['error' => 'search parameter is required for lookup_customer'];
 
     public function __construct(
         private readonly InternalApiClientInterface $apiClient,
@@ -101,7 +101,7 @@ class LookupCustomerAction implements ActionInterface
     {
         $search = is_scalar($params['search'] ?? null) ? (string)$params['search'] : '';
         if (!$this->hasSearchableTerm($search)) {
-            return self::SEARCH_REQUIRED;
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {

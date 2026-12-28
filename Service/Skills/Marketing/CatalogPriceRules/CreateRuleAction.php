@@ -11,6 +11,7 @@ use Magento\Framework\DataObject;
 use Magento\Store\Model\StoreManagerInterface;
 use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
 use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\Marketing\DiscountRuleCautions;
@@ -113,22 +114,22 @@ class CreateRuleAction implements CautionedActionInterface, ValidatingActionInte
 
         $name = trim((string)($params['name'] ?? ''));
         if ($name === '') {
-            return ['error' => 'name parameter is required for create_rule'];
+            return ToolError::MissingArgument->result();
         }
 
         $discountType = $params['discount_type'] ?? '';
         if (empty($discountType)) {
-            return ['error' => 'discount_type parameter is required for create_rule'];
+            return ToolError::MissingArgument->result();
         }
 
         $discountAmount = (float)($params['discount_amount'] ?? 0);
         if ($discountAmount <= 0) {
-            return ['error' => 'discount_amount must be greater than 0'];
+            return ToolError::InvalidValue->result();
         }
 
         $simpleAction = RuleFields::DISCOUNT_TYPES[$discountType] ?? null;
         if (!$simpleAction) {
-            return ['error' => 'Invalid discount_type. Use: percent, fixed, to_percent, or to_fixed'];
+            return ToolError::InvalidValue->result();
         }
 
         $refusal = $this->findRefusal($params);

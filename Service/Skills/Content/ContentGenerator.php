@@ -69,7 +69,7 @@ class ContentGenerator implements ToolInterface
         $sku = $params['sku'] ?? '';
 
         if (!$sku) {
-            return ['error' => 'SKU is required'];
+            return ToolError::MissingSku->result();
         }
 
         $storeId = (int)($params['store_id'] ?? 0);

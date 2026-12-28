@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Service\Skills\System;
 use InvalidArgumentException;
 use Magento\Framework\Bulk\OperationInterface;
 use Magento\Framework\Serialize\Serializer\Json;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
@@ -58,7 +59,7 @@ class BulkStatus implements ToolInterface
     {
         $bulkUuid = (string)($params['bulk_uuid'] ?? '');
         if (!$bulkUuid) {
-            return ['error' => 'bulk_uuid parameter is required'];
+            return ToolError::MissingArgument->result();
         }
 
         $response = $this->apiClient->get(

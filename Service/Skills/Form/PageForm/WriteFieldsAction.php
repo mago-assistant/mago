@@ -234,7 +234,7 @@ class WriteFieldsAction extends AbstractPageFormAction implements ValidatingActi
 
     private function missingChangesResult(): array
     {
-        return ['error' => 'changes parameter is required, with at least one {path, value} entry'];
+        return ToolError::MissingArgument->result();
     }
 
     /**

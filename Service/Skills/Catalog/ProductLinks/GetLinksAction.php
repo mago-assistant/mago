@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -78,7 +79,7 @@ class GetLinksAction implements ActionInterface
     {
         $request = LinkRequest::fromParams($params);
         if (count($request->productSkus) !== 1) {
-            return ['error' => 'sku is required: the SKU of one product.'];
+            return ToolError::MissingSku->result();
         }
         if ($request->hasRequestedType() && $request->type === null) {
             return ['error' => (string)$request->findTypeRefusal()];
@@ -86,8 +87,7 @@ class GetLinksAction implements ActionInterface
 
         $product = $this->gateway->findProducts($request->productSkus)->find($request->productSkus[0]);
         if ($product === null) {
-            return ['error' => 'Unknown SKU: ' . $request->productSkus[0]
-                . '. Look the product up with product_data.search; never guess a SKU.'];
+            return ToolError::UnknownSku->result();
         }
 
         $types = $request->type === null ? LinkType::cases() : [$request->type];

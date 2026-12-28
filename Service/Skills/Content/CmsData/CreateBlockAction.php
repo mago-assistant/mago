@@ -109,7 +109,7 @@ class CreateBlockAction implements CautionedActionInterface
         $content = $params['content'] ?? '';
 
         if (!$identifier || !$title) {
-            return ['error' => 'Both identifier and title are required'];
+            return ToolError::MissingArgument->result();
         }
 
         if (!$adminUserId) {
