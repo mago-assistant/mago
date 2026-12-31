@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Sales\OrderManager;
 
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 
 class OrderResolver
 {
@@ -34,7 +35,7 @@ class OrderResolver
 
         $items = $result['items'] ?? [];
         if (empty($items)) {
-            return ['error' => 'Order not found: ' . $orderNumber];
+            return ToolError::NotFound->result();
         }
 
         $order = reset($items);

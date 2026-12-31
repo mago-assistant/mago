@@ -13,6 +13,7 @@ use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Store\Api\StoreRepositoryInterface;
 use Magento\Store\Model\Store;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Store\ThemeImageRoles;
 
@@ -122,7 +123,7 @@ INSTRUCTIONS;
         try {
             $globalProduct = $this->productRepository->get($sku, false, Store::DEFAULT_STORE_ID, true);
         } catch (NoSuchEntityException) {
-            return ['error' => 'Product not found: ' . $sku];
+            return ToolError::NotFound->result();
         }
 
         // #394: a store view is checked on the image roles its theme shows, read from its view.xml. The

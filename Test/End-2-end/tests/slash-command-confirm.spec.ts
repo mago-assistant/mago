@@ -69,9 +69,10 @@ test.describe('Slash command confirmation', () => {
     await chatPanel.ask(page, '/index reindex bogus_indexer_id');
 
     await expect(chatPanel.lastAssistantMessage(page)).toContainText(
-      'Unknown indexer "bogus_indexer_id"',
+      'Choose an available ID.',
       {timeout: PROVIDER_ROUND_TRIP_TIMEOUT}
     );
+    await expect(chatPanel.lastAssistantMessage(page)).not.toContainText('bogus_indexer_id');
     await expect(chatPanel.lastAssistantMessage(page)).toContainText('catalog_product_price');
     await expect(chatPanel.confirmActions(page)).toHaveCount(0);
   });

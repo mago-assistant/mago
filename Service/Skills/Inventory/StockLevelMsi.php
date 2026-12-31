@@ -75,6 +75,7 @@ class StockLevelMsi implements AvailabilityAwareToolInterface, AdminDescribedToo
     {
         return [
             'sku' => [PiiClass::PUBLIC],
+            'found' => [PiiClass::PUBLIC],
             'product_name' => [PiiClass::PUBLIC],
             'type' => [PiiClass::PUBLIC],
             'source_code' => [PiiClass::PUBLIC],
@@ -92,7 +93,7 @@ class StockLevelMsi implements AvailabilityAwareToolInterface, AdminDescribedToo
     public function getInstructions(): string
     {
         return 'Present sources and stocks as short tables; for several products, one table with a row '
-            . 'per product and source, and name the SKUs that were not found. Salable quantity can be '
+            . 'per product and source, and name the SKUs with found false: no product has them. Salable quantity can be '
             . 'lower than the physical quantity because of open order reservations; say so when they '
             . 'differ. A product without source rows, such as a configurable or bundle, has no stock of '
             . 'its own: suggest asking for the SKU of a child product.';
@@ -101,9 +102,9 @@ class StockLevelMsi implements AvailabilityAwareToolInterface, AdminDescribedToo
     public function execute(array $params): array
     {
         $request = StockSkus::fromParams($params);
-        $refusal = $request->findRefusal($this->getName());
+        $refusal = $request->findRefusal();
         if ($refusal !== null) {
-            return ['error' => $refusal];
+            return $refusal->result();
         }
         if (!$this->isAvailable()) {
             return ['error' => 'Multi-Source Inventory is not enabled on this store'];
@@ -121,7 +122,7 @@ class StockLevelMsi implements AvailabilityAwareToolInterface, AdminDescribedToo
         foreach ($request->skus as $sku) {
             $product = $products[StockSkus::key($sku)] ?? null;
             if ($product === null) {
-                $rows[] = ['sku' => $sku, 'error' => 'No product with SKU ' . $sku];
+                $rows[] = StockSkus::notFoundRow($sku);
                 continue;
             }
 

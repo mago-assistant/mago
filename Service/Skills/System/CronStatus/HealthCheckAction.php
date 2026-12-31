@@ -47,8 +47,6 @@ class HealthCheckAction implements ActionInterface
 
     public function getFieldClassification(): array
     {
-        // The last_24h error count is not declared: "error" is a reserved envelope key the
-        // filter always lets through, so the count crosses anyway.
         return [
             'cron_active' => [PiiClass::PUBLIC],
             'last_success' => [PiiClass::PUBLIC],
@@ -56,6 +54,7 @@ class HealthCheckAction implements ActionInterface
             'pending' => [PiiClass::PUBLIC],
             'running' => [PiiClass::PUBLIC],
             'missed' => [PiiClass::PUBLIC],
+            'error' => [PiiClass::PUBLIC], // last_24h.error counts failed jobs
             'schedule_id' => [PiiClass::PUBLIC],
             'job_code' => [PiiClass::PUBLIC],
             'executed_at' => [PiiClass::PUBLIC],

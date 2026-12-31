@@ -10,6 +10,7 @@ use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Serialize\Serializer\Json;
 use Magento\InventoryApi\Api\Data\SourceItemInterface;
 use Magento\InventoryApi\Api\Data\StockInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
@@ -80,7 +81,7 @@ final class StockLevelMsiTest extends TestCase
         $result = $this->tool($this->msiStock())->execute(['skus' => ['NOPE-1', '24-MB01']]);
 
         self::assertArrayNotHasKey('error', $result);
-        self::assertSame(['sku' => 'NOPE-1', 'error' => 'No product with SKU NOPE-1'], $result['products'][0]);
+        self::assertSame(['sku' => 'NOPE-1', 'found' => false], $result['products'][0]);
         self::assertSame('24-MB01', $result['products'][1]['sku']);
         self::assertCount(2, $result['products'][1]['sources']);
     }
@@ -120,7 +121,7 @@ final class StockLevelMsiTest extends TestCase
 
         $result = $this->tool($msiStock)->execute(['skus' => $skus]);
 
-        self::assertSame(['error' => 'At most 50 SKUs per call, 51 were given. Split them over several calls.'], $result);
+        self::assertSame(ToolError::TooManySkus->result(), $result);
         self::assertSame([], $this->products->calls);
         self::assertSame([], $msiStock->calls);
     }

@@ -8,6 +8,8 @@ namespace MagoAssistant\Mago\Service\Skills\Sales\OrderManager;
 
 use Magento\Framework\AuthorizationInterface;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
+use MagoAssistant\Mago\Api\Tool\ToolErrorException;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\AbstractDocument;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\Document\DocumentTypeInterface;
@@ -264,7 +266,10 @@ class ListDocumentsAction implements ActionInterface
         }
 
         if (!$this->authorization->isAllowed($documentType->getAclResource())) {
-            return ['error' => 'You do not have permission to access ' . $typeName . ' documents'];
+            return [
+                'error_code' => ToolError::AccessDenied->value,
+                'error' => 'You do not have permission to access ' . $typeName . ' documents',
+            ];
         }
 
         return $documentType;
@@ -371,8 +376,8 @@ class ListDocumentsAction implements ActionInterface
 
         try {
             [$from, $to] = $this->periodParser->parse($period);
-        } catch (\InvalidArgumentException $exception) {
-            return ['error' => $exception->getMessage()];
+        } catch (ToolErrorException $exception) {
+            return $exception->toolError->result();
         }
 
         $filters['period'] = $period;

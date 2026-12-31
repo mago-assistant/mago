@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Content\CmsData;
 
 use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 
@@ -120,7 +121,7 @@ class UpdateBlockAction implements CautionedActionInterface
 
         $blockId = $block['id'] ?? null;
         if (!$blockId) {
-            return ['error' => 'Block not found: ' . $identifier];
+            return ToolError::NotFound->result();
         }
 
         $body = ['block' => ['id' => $blockId]];

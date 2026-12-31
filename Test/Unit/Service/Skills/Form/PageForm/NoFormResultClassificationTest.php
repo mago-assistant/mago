@@ -7,13 +7,12 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Form\PageForm;
 
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
-use MagoAssistant\Mago\Service\Privacy\ConversationVault;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Skills\Form\PageForm\AbstractPageFormAction;
 use MagoAssistant\Mago\Service\Skills\Form\PageForm\DescribeFormAction;
 use MagoAssistant\Mago\Service\Skills\Form\PageForm\ReadFieldsAction;
 use MagoAssistant\Mago\Service\Skills\Form\PageForm\WriteFieldsAction;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -88,6 +87,6 @@ final class NoFormResultClassificationTest extends TestCase
 
     private function filter(): PrivacyFilter
     {
-        return new PrivacyFilter(new ConversationVault(), new PiiHeuristic());
+        return PrivacyFixture::filter();
     }
 }

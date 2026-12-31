@@ -16,8 +16,6 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
-use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
 use MagoAssistant\Mago\Service\Tool\ToolCallGate;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
@@ -33,6 +31,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUsageLogger;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -236,7 +235,7 @@ final class ChatServiceToolConfirmationTest extends TestCase
             new StoreScopeContext($this->singleStoreManager()),
             new AnswerWidgets(new ErrorLogger(new FakeLogger(), new Json())),
             new PageContextHolder(),
-            new PrivacyService(new PrivacyFilter($vault, new PiiHeuristic()), $vault, new PiiHeuristic()),
+            PrivacyFixture::service($vault),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $this->permissions)),
             new ErrorLogger(new FakeLogger(), new Json()),
             new CompositePromptContributor()

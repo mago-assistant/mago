@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\CategoryData;
 use Magento\Store\Api\Data\GroupInterface;
 use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\ActiveStores;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\UncategorizedProductsAction;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\UncategorizedProductsReport;
@@ -135,7 +136,7 @@ final class UncategorizedProductsActionTest extends TestCase
     public function anUnknownOrInactiveStoreViewIsAnError(): void
     {
         self::assertSame(
-            ['error' => 'Unknown store view: closed'],
+            ToolError::UnknownStoreView->result(),
             $this->action([])->execute(['action' => 'uncategorized_products', 'store' => 'closed'], 1)
         );
         self::assertSame([], $this->calls);

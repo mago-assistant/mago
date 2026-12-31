@@ -9,6 +9,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Catalog\CategoryData;
 use Magento\Store\Api\Data\GroupInterface;
 use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\ActiveStores;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\EmptyCategoriesAction;
 use MagoAssistant\Mago\Service\Skills\Catalog\CategoryData\EmptyCategoriesReport;
@@ -76,7 +77,7 @@ final class EmptyCategoriesActionTest extends TestCase
     public function anUnknownOrInactiveStoreViewIsAnError(): void
     {
         self::assertSame(
-            ['error' => 'Unknown store view: closed'],
+            ToolError::UnknownStoreView->result(),
             $this->action([])->execute(['action' => 'empty_categories', 'store' => 'closed'], 1)
         );
         self::assertSame([], $this->calls);

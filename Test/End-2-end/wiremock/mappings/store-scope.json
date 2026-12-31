@@ -44,7 +44,8 @@
         "urlPath": "/v1/chat/completions",
         "bodyPatterns": [
           {"contains": "E2E unknown store view check"},
-          {"contains": "Unknown store view id 9999"}
+          {"contains": "an existing website or an existing store view."},
+          {"doesNotMatch": "(?s).*Unknown store view id.*"}
         ]
       },
       "response": {

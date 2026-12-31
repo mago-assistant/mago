@@ -7,10 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Console\Command;
 
 use MagoAssistant\Mago\Console\Command\VerifyTool;
-use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 use MagoAssistant\Mago\Service\Tool\Verify\AclResourceIndex;
 use MagoAssistant\Mago\Service\Tool\Verify\ToolVerifier;
@@ -20,6 +17,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeTool;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
@@ -48,6 +46,19 @@ final class VerifyToolTest extends TestCase
         self::assertStringContainsString('What the model sees:', $tester->getDisplay());
         self::assertStringContainsString('"status": "pending"', $tester->getDisplay());
         self::assertStringNotContainsString('jan@example.com', $tester->getDisplay());
+    }
+
+    #[Test]
+    public function theWarningAndModelPreviewShowTheSameSafeError(): void
+    {
+        $tester = $this->tester($this->lookupTool()->withResult(['error' => 'DIAGNOSTIC_MARKER']));
+
+        $tester->execute(['tool' => 'order_lookup', 'params' => '{"action": "find"}']);
+
+        $output = $tester->getDisplay();
+        self::assertStringNotContainsString('DIAGNOSTIC_MARKER', $output);
+        self::assertSame(1, preg_match('/Reference: [a-f0-9]{8}/', $output, $matches));
+        self::assertSame(2, substr_count($output, $matches[0]));
     }
 
     #[Test]
@@ -126,7 +137,7 @@ final class VerifyToolTest extends TestCase
         return new CommandTester(new VerifyTool(
             new ToolRegistry(null, [$tool]),
             new ToolVerifier(
-                new PrivacyFilter(new ConversationVault(), new PiiHeuristic()),
+                PrivacyFixture::filter(),
                 new AclResourceIndex(FakeAclResourceProvider::withResources(self::ACL)),
                 new ToolAccess(new FakeAuthorization(), new FakePermissionChecker())
             ),

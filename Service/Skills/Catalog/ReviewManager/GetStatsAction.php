@@ -10,6 +10,7 @@ use Magento\Catalog\Api\ProductRepositoryInterface;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Review\Model\Review;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class GetStatsAction implements ActionInterface
@@ -81,7 +82,7 @@ class GetStatsAction implements ActionInterface
                 $product = $this->productRepository->get($sku);
                 $productId = (int)$product->getId();
             } catch (NoSuchEntityException $e) {
-                return ['error' => 'Product not found with SKU: ' . $sku];
+                return ToolError::NotFound->result();
             }
         }
 

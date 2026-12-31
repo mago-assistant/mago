@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Service\Skills\Content\CmsData;
 
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Api\InternalApiClientInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class GetBlockAction implements ActionInterface
@@ -88,13 +89,13 @@ class GetBlockAction implements ActionInterface
 
             $items = $result['items'] ?? [];
             if (empty($items)) {
-                return ['error' => 'Block not found: ' . $identifier];
+                return ToolError::NotFound->result();
             }
             $result = reset($items);
         }
 
         if (isset($result['error'])) {
-            return ['error' => 'Block not found: ' . $identifier];
+            return $result;
         }
 
         return [

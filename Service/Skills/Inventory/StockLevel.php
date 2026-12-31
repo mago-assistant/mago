@@ -80,6 +80,7 @@ class StockLevel implements AvailabilityAwareToolInterface, AdminDescribedToolIn
     {
         return [
             'sku' => [PiiClass::PUBLIC],
+            'found' => [PiiClass::PUBLIC],
             'product_name' => [PiiClass::PUBLIC],
             'type' => [PiiClass::PUBLIC],
             'qty' => [PiiClass::PUBLIC],
@@ -95,15 +96,15 @@ class StockLevel implements AvailabilityAwareToolInterface, AdminDescribedToolIn
         return 'When manage_stock is false the quantity is not tracked and the product is always '
             . 'orderable; say that instead of reporting the number. A configurable or bundle product '
             . 'has no quantity of its own: suggest asking for the SKU of a child product. Show several '
-            . 'products as one table, one row per product, and name the SKUs that were not found.';
+            . 'products as one table, one row per product, and name the SKUs with found false: no product has them.';
     }
 
     public function execute(array $params): array
     {
         $request = StockSkus::fromParams($params);
-        $refusal = $request->findRefusal($this->getName());
+        $refusal = $request->findRefusal();
         if ($refusal !== null) {
-            return ['error' => $refusal];
+            return $refusal->result();
         }
 
         $products = $this->products->findBySkus($request->skus);
@@ -116,7 +117,7 @@ class StockLevel implements AvailabilityAwareToolInterface, AdminDescribedToolIn
         foreach ($request->skus as $sku) {
             $product = $products[StockSkus::key($sku)] ?? null;
             $rows[] = $product === null
-                ? ['sku' => $sku, 'error' => 'No product with SKU ' . $sku]
+                ? StockSkus::notFoundRow($sku)
                 : $this->row($product, $stockItems[$product->id]);
         }
 

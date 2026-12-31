@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Sales\OrderManager;
 
 use Magento\Framework\DB\Select;
 use Magento\Framework\Stdlib\DateTime\TimezoneInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\PeriodParser;
 use MagoAssistant\Mago\Service\Skills\Sales\OrderManager\ListDocumentsAction;
 use MagoAssistant\Mago\Service\Time\StoreTime;
@@ -141,7 +142,7 @@ class ListDocumentsActionTest extends TestCase
         ];
 
         $result = $this->action()->execute($params, self::ADMIN_USER_ID);
-        self::assertStringStartsWith('Unrecognized period "last summer"', $result['error']);
+        self::assertSame(ToolError::InvalidPeriod->result(), $result);
     }
 
     #[Test]

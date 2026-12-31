@@ -52,7 +52,7 @@ final class ErrorMapperTest extends TestCase
     {
         $error = $this->errorMapper->toError(new NoSuchEntityException(__('The product with SKU "%1" does not exist.', 'x')));
 
-        self::assertSame(['error' => 'Resource not found'], $error);
+        self::assertSame(['error' => 'Resource not found', 'error_code' => 'not_found'], $error);
     }
 
     #[Test]
@@ -65,8 +65,11 @@ final class ErrorMapperTest extends TestCase
         );
 
         self::assertSame(
-            ['error' => 'You are not allowed to change CMS pages design settings. '
-                . 'This needs the Magento_Cms::save_design permission.'],
+            [
+                'error' => 'You are not allowed to change CMS pages design settings. '
+                    . 'This needs the Magento_Cms::save_design permission.',
+                'error_code' => 'access_denied',
+            ],
             $error
         );
     }
@@ -79,8 +82,11 @@ final class ErrorMapperTest extends TestCase
         );
 
         self::assertSame(
-            ['error' => 'You do not have permission to access this data. '
-                . 'The admin user is not allowed to use Magento_Sales::actions_cancel.'],
+            [
+                'error' => 'You do not have permission to access this data. '
+                    . 'The admin user is not allowed to use Magento_Sales::actions_cancel.',
+                'error_code' => 'access_denied',
+            ],
             $error
         );
     }
@@ -90,7 +96,10 @@ final class ErrorMapperTest extends TestCase
     {
         $error = $this->errorMapper->toError(new AuthorizationException(__('Not allowed to edit the product\'s design attributes')));
 
-        self::assertSame(['error' => 'You do not have permission to access this data'], $error);
+        self::assertSame(
+            ['error' => 'You do not have permission to access this data', 'error_code' => 'access_denied'],
+            $error
+        );
     }
 
     #[Test]
@@ -100,7 +109,10 @@ final class ErrorMapperTest extends TestCase
             new WebapiException(__('Forbidden'), 0, WebapiException::HTTP_FORBIDDEN)
         );
 
-        self::assertSame(['error' => 'You do not have permission to access this data'], $error);
+        self::assertSame(
+            ['error' => 'You do not have permission to access this data', 'error_code' => 'access_denied'],
+            $error
+        );
     }
 
     #[Test]

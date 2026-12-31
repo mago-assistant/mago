@@ -78,11 +78,11 @@ final class GetBySkuActionTest extends TestCase
     #[Test]
     public function anUnknownSkuIsStillAnErrorWithoutALink(): void
     {
-        $action = $this->action(['error' => 'The product that was requested doesn\'t exist.']);
+        $action = $this->action(['error' => 'Resource not found', 'error_code' => 'not_found']);
 
         $result = $action->execute(['query' => 'NOPE'], self::ADMIN_USER_ID);
 
-        self::assertSame(['error' => 'Product not found: NOPE'], $result);
+        self::assertSame(['error' => 'Resource not found', 'error_code' => 'not_found'], $result);
     }
 
     /**

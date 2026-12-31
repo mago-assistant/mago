@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Configuration;
 
 use Magento\Framework\App\Config\ScopeConfigInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
@@ -69,7 +70,10 @@ class ConfigReader implements ToolInterface
         }
 
         if (!$this->pathAccess->isAllowed($path)) {
-            return ['error' => 'Access denied: you do not have the permission for this configuration section'];
+            return [
+                'error_code' => ToolError::AccessDenied->value,
+                'error' => 'Access denied: you do not have the permission for this configuration section',
+            ];
         }
 
         $scope = (string)($params['scope'] ?? StoreScopeContext::SCOPE_DEFAULT);
@@ -77,7 +81,7 @@ class ConfigReader implements ToolInterface
 
         $scopeError = $this->scopeContext->validateScope($scope, $scopeId);
         if ($scopeError !== null) {
-            return ['error' => $scopeError];
+            return ['error_code' => ToolError::InvalidScope->value, 'error' => $scopeError];
         }
 
         $value = $this->scopeConfig->getValue($path, $scope, $scopeId);

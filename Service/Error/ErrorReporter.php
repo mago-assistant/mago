@@ -60,8 +60,8 @@ class ErrorReporter
         ImageAttachmentException::class,
     ];
 
-    /** @var array<string,string> Fixed failure messages issued since the previous tool result */
-    private array $referenceMessages = [];
+    /** @var array<string,true> References issued in this request */
+    private array $issued = [];
 
     public function __construct(
         private readonly ErrorLogger $errorLogger,
@@ -134,51 +134,25 @@ class ErrorReporter
     }
 
     /**
-     * The error a failed tool call answers with. It reaches the model, the stored tool trace and a
-     * WebApi caller's tool_results: Magento's own LocalizedException ("URL key already exists")
-     * tells the model what to fix, while a database or HTTP client exception carries the query or
-     * the endpoint and is replaced by a reference. Core repositories wrap such an exception's text
-     * in a LocalizedException ("Could not save the page: %1"), so one caused by anything else is
-     * treated as that cause.
+     * A diagnostic for a skill handling its own exception. A repository can wrap a database
+     * or client failure in a LocalizedException, so check the whole chain. ToolFailureFormatter
+     * replaces the diagnostic before the failure reaches the provider or conversation history, and
+     * finds the reference in it, so the merchant gets the one the exception is logged under.
      */
     public function reportToolFailure(string $context, \Throwable $exception): string
     {
         $reference = $this->log($context, $exception);
 
         return $this->isMagentoReason($exception)
-            ? $exception->getMessage()
-            : $this->rememberReference((string)__(
-                'The tool failed unexpectedly. Reference: %1 (see var/log/mago-error.log).',
-                $reference
-            ));
+            ? $exception->getMessage() . ' Reference: ' . $reference
+            : (string)__('The tool failed unexpectedly. Reference: %1 (see var/log/mago-error.log).', $reference);
     }
 
     public function reportRouteFailure(\Throwable $exception): string
     {
         $reference = $this->log('Internal API', $exception);
 
-        return $this->rememberReference('The store could not complete the request. Reference: ' . $reference);
-    }
-
-    /**
-     * Leave references intact when concealing short arguments. A single-digit id can also occur
-     * inside a reference. Only protect messages we issued, never a lookalike supplied by a tool.
-     *
-     * @return array<string,string>
-     */
-    public function takeReferenceMessages(): array
-    {
-        $messages = $this->referenceMessages;
-        $this->referenceMessages = [];
-
-        return $messages;
-    }
-
-    private function rememberReference(string $message): string
-    {
-        $this->referenceMessages[$message] = $message;
-
-        return $message;
+        return 'The store could not complete the request. Reference: ' . $reference;
     }
 
     /**
@@ -186,13 +160,47 @@ class ErrorReporter
      */
     public function log(string $context, \Throwable $exception): string
     {
-        $reference = bin2hex(random_bytes(4));
-        $entry = sprintf('[%s] %s', $reference, $this->describe($exception));
+        $entry = $this->describe($exception);
         // The cause an HTTP client or driver wraps is where the actual failure is named
         for ($previous = $exception->getPrevious(); $previous !== null; $previous = $previous->getPrevious()) {
             $entry .= ' | caused by ' . $this->describe($previous);
         }
-        $this->errorLogger->addLog($context, $entry);
+        return $this->write($context, $entry);
+    }
+
+    /**
+     * A tool can return a diagnostic instead of throwing. Apply the same masking and reference.
+     *
+     * @param string $context
+     * @param string $message
+     * @param string|null $reference To log it under; by default the one in the message, or a new one
+     */
+    public function logMessage(string $context, string $message, ?string $reference = null): string
+    {
+        return $this->write($context, $this->mask($message), $reference ?? $this->issuedReferenceIn($message));
+    }
+
+    /**
+     * A tool often wraps a failure that is already logged ("Failed to create page: ... Reference: x").
+     * Keep that reference, so support finds the cause and the wrapper in one search.
+     */
+    private function issuedReferenceIn(string $message): ?string
+    {
+        preg_match_all('/\b[a-f0-9]{8}\b/', $message, $matches);
+        foreach ($matches[0] as $candidate) {
+            if (isset($this->issued[$candidate])) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private function write(string $context, string $entry, ?string $reference = null): string
+    {
+        $reference ??= bin2hex(random_bytes(4));
+        $this->issued[$reference] = true;
+        $this->errorLogger->addLog($context, sprintf('[%s] %s', $reference, $entry));
 
         return $reference;
     }
@@ -217,12 +225,21 @@ class ErrorReporter
 
     private function describe(\Throwable $exception): string
     {
-        $message = (string)preg_replace(
+        return sprintf(
+            '%s: %s at %s:%d',
+            $exception::class,
+            $this->mask($exception->getMessage()),
+            $exception->getFile(),
+            $exception->getLine()
+        );
+    }
+
+    private function mask(string $message): string
+    {
+        return (string)preg_replace(
             array_keys(self::SECRETS),
             array_values(self::SECRETS),
-            $this->piiHeuristic->mask($exception->getMessage())
+            $this->piiHeuristic->mask($message)
         );
-
-        return sprintf('%s: %s at %s:%d', $exception::class, $message, $exception->getFile(), $exception->getLine());
     }
 }

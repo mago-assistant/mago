@@ -13,9 +13,6 @@ use MagoAssistant\Mago\Service\Export\ExportRefusedException;
 use MagoAssistant\Mago\Service\Export\ToolCallExport;
 use MagoAssistant\Mago\Service\Export\XlsxWriter;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
-use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
-use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Skills\ResultLimit;
 use MagoAssistant\Mago\Service\Tool\ToolCallGate;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
@@ -27,6 +24,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeExportableTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeTool;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -258,7 +256,7 @@ final class ToolCallExportTest extends TestCase
             $repository,
             $registry,
             new ToolCallGate($registry, new ToolAccess($authorization, $this->permissions)),
-            new PrivacyService(new PrivacyFilter($this->vault, new PiiHeuristic()), $this->vault, new PiiHeuristic()),
+            PrivacyFixture::service($this->vault),
             ['csv' => new CsvWriter(), 'xlsx' => new XlsxWriter()]
         );
     }

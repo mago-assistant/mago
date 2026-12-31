@@ -10,6 +10,7 @@ use Magento\Catalog\Api\ProductAttributeOptionManagementInterface;
 use Magento\Framework\Exception\LocalizedException;
 use MagoAssistant\Mago\Api\Skill\IrreversibleActionInterface;
 use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
@@ -117,9 +118,15 @@ class DeleteOptionsAction implements IrreversibleActionInterface, ValidatingActi
             try {
                 $this->optionManagement->delete($attribute['code'], (string)$optionId);
             } catch (\Exception $e) {
+                $error = sprintf('Deleting "%s" failed: ', $label)
+                    . $this->errorReporter->reportToolFailure('layered_navigation delete_options', $e);
+                if ($deleted === []) {
+                    return ['error' => $error];
+                }
+
                 return [
-                    'error' => sprintf('Deleting "%s" failed: ', $label)
-                        . $this->errorReporter->reportToolFailure('layered_navigation delete_options', $e),
+                    'error' => $error,
+                    'error_code' => ToolError::PartlyCompleted->value,
                     'attribute' => $attribute['code'],
                     'deleted' => array_values($deleted),
                     'not_deleted' => array_values(array_diff_key($labels, $deleted)),

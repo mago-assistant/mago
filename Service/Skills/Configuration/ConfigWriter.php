@@ -10,6 +10,7 @@ use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\Exception\LocalizedException;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
@@ -95,7 +96,10 @@ class ConfigWriter implements HighImpactToolInterface, ValidatingToolInterface
         }
 
         if (!$this->pathAccess->isAllowed($path)) {
-            return ['error' => 'Access denied: you do not have the permission for this configuration section'];
+            return [
+                'error_code' => ToolError::AccessDenied->value,
+                'error' => 'Access denied: you do not have the permission for this configuration section',
+            ];
         }
 
         // Refused before the card already (findRefusal); checked again for a confirm that skips it,
@@ -113,7 +117,7 @@ class ConfigWriter implements HighImpactToolInterface, ValidatingToolInterface
 
         $scopeError = $this->scopeContext->validateScope($scope, $scopeId);
         if ($scopeError !== null) {
-            return ['error' => $scopeError];
+            return ['error_code' => ToolError::InvalidScope->value, 'error' => $scopeError];
         }
 
         $scopeLabel = $this->scopeContext->describeScope($scope, $scopeId);

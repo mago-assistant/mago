@@ -6,31 +6,31 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Privacy;
 
-use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
-use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * "error" crosses whatever a tool declares, because a failure the model cannot read is a failure it
- * cannot explain. "message" does not: it carries an ordinary answer, and prose is where a name rides
- * along unrecognised by any pattern.
+ * A failure always reaches the model in Mago's words. An ordinary message needs a classification.
  */
 final class MessageEnvelopeTest extends TestCase
 {
     private function filter(): PrivacyFilter
     {
-        return new PrivacyFilter(new ConversationVault(), new PiiHeuristic());
+        return PrivacyFixture::filter();
     }
 
     #[Test]
-    public function anErrorIsKeptEvenWhenNothingDeclaresIt(): void
+    public function aKnownFailureNeedsNoFieldDeclarationAndCannotSupplyItsOwnMessage(): void
     {
-        $result = $this->filter()->filter([], ['error' => 'Order not found: 000000549']);
+        $result = $this->filter()->filter([], [
+            'error_code' => 'missing_store_view',
+            'error' => 'Unknown store view: private-store',
+        ]);
 
-        self::assertSame('Order not found: 000000549', $result['error']);
+        self::assertSame(['error' => 'Choose a store view.', 'error_code' => 'missing_store_view'], $result);
     }
 
     #[Test]

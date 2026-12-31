@@ -79,7 +79,10 @@ final class AsyncSchedulerTest extends TestCase
         $result = $this->scheduler()->schedule($this->call());
 
         self::assertSame(
-            ['error' => ErrorMapper::PERMISSION_DENIED . '. The admin user is not allowed to use ' . self::ACL_RESOURCE . '.'],
+            [
+                'error' => ErrorMapper::PERMISSION_DENIED . '. The admin user is not allowed to use ' . self::ACL_RESOURCE . '.',
+                'error_code' => 'access_denied',
+            ],
             $result
         );
         self::assertSame([], $this->asyncQueue->published());

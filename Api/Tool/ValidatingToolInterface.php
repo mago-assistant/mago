@@ -14,6 +14,8 @@ namespace MagoAssistant\Mago\Api\Tool;
 interface ValidatingToolInterface
 {
     /**
+     * Use ToolError for validation failures, just as in ToolInterface::execute().
+     *
      * @return array|null The tool result to record instead of asking for confirmation, or null
      */
     public function findRefusal(array $input): ?array;

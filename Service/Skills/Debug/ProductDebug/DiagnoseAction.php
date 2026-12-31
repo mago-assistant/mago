@@ -14,6 +14,7 @@ use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Store\Api\StoreRepositoryInterface;
 use Magento\Store\Model\Store;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 class DiagnoseAction implements ActionInterface
@@ -111,7 +112,7 @@ INSTRUCTIONS;
         try {
             $globalProduct = $this->productRepository->get($sku, false, Store::DEFAULT_STORE_ID, true);
         } catch (NoSuchEntityException) {
-            return ['error' => 'Product not found: ' . $sku];
+            return ToolError::NotFound->result();
         }
 
         $productId = (int)$globalProduct->getId();

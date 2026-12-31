@@ -427,7 +427,9 @@ test.describe('page_form.write_fields real backend', () => {
     const toolResult = await findToolResult(request, trigger);
 
     expect(toolResult.error).toBeTruthy();
-    expect(toolResult.error.toLowerCase()).toContain('not a field on this form');
+    /* Mago's own sentence, so the model can look the path up without getting the submitted one back (#440). */
+    expect(toolResult.error).toContain('That field is not on this form.');
+    expect(toolResult.error).not.toContain('does_not_exist');
     expect(toolResult.client_directive).toBeUndefined();
   });
 
@@ -475,7 +477,7 @@ test.describe('page_form.write_fields real backend', () => {
     const toolResult = await findToolResult(request, trigger);
 
     expect(toolResult.error).toBeTruthy();
-    expect(toolResult.error.toLowerCase()).toContain('disabled');
+    expect(toolResult.error_code).toBe('locked_field');
     expect(toolResult.client_directive).toBeUndefined();
   });
 
@@ -513,7 +515,7 @@ test.describe('page_form.write_fields real backend', () => {
     const toolResult = await findToolResult(request, trigger);
 
     expect(toolResult.error).toBeTruthy();
-    expect(toolResult.error.toLowerCase()).toContain('no longer matches');
+    expect(toolResult.error_code).toBe('stale_form');
     expect(toolResult.client_directive).toBeUndefined();
     expect(await appliedDirectives(page)).toEqual([]);
   });

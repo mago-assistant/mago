@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills;
 
+use MagoAssistant\Mago\Api\Tool\ToolError;
+use MagoAssistant\Mago\Api\Tool\ToolErrorException;
 use MagoAssistant\Mago\Service\Time\StoreTime;
 
 /**
@@ -113,18 +115,18 @@ class PeriodParser
     private function parseDateRange(string $period): array
     {
         if (preg_match('/^(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/', $period, $matches) === 1) {
-            $this->assertValidDate($matches[1], $period);
-            $this->assertValidDate($matches[2], $period);
+            $this->assertValidDate($matches[1]);
+            $this->assertValidDate($matches[2]);
             return [$matches[1] . ' 00:00:00', $matches[2] . ' 23:59:59'];
         }
 
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $period) === 1) {
-            $this->assertValidDate($period, $period);
+            $this->assertValidDate($period);
             return [$period . ' 00:00:00', $period . ' 23:59:59'];
         }
 
         if (preg_match('/^(\d{4})$/', $period, $matches) === 1) {
-            $yearStart = $this->assertValidDate($matches[1] . '-01-01', $period);
+            $yearStart = $this->assertValidDate($matches[1] . '-01-01');
 
             return [
                 $yearStart->format('Y-01-01 00:00:00'),
@@ -133,27 +135,21 @@ class PeriodParser
         }
 
         if (preg_match('/^(\d{4})-(\d{2})$/', $period, $matches) === 1) {
-            $monthStart = $this->assertValidDate($matches[1] . '-' . $matches[2] . '-01', $period);
+            $monthStart = $this->assertValidDate($matches[1] . '-' . $matches[2] . '-01');
             return [
                 $monthStart->format('Y-m-01 00:00:00'),
                 $monthStart->modify('last day of this month')->format('Y-m-d 23:59:59'),
             ];
         }
 
-        throw new \InvalidArgumentException(sprintf(
-            'Unrecognized period "%s". Use "today", "yesterday", "7days", "30days", "this_month", "last_month", '
-            . '"this_year", "last_year", "all" for no lower bound, "YYYY" for a whole year, "YYYY-MM" for a month, '
-            . '"YYYY-MM-DD" for a single day, or '
-            . '"YYYY-MM-DD:YYYY-MM-DD" for a custom range.',
-            $period
-        ));
+        throw new ToolErrorException(ToolError::InvalidPeriod);
     }
 
-    private function assertValidDate(string $date, string $period): \DateTimeImmutable
+    private function assertValidDate(string $date): \DateTimeImmutable
     {
         $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date, new \DateTimeZone('UTC'));
         if ($parsed === false || $parsed->format('Y-m-d') !== $date) {
-            throw new \InvalidArgumentException(sprintf('Invalid date "%s" in period "%s".', $date, $period));
+            throw new ToolErrorException(ToolError::InvalidPeriod);
         }
 
         return $parsed;

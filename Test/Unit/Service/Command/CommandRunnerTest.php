@@ -17,6 +17,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeCommand;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeValidatingTool;
+use MagoAssistant\Mago\Test\Unit\Fakes\PrivacyFixture;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -117,7 +118,7 @@ final class CommandRunnerTest extends TestCase
     {
         $readOnlyCache = new FakeCommand('cache', true, false);
 
-        $withAcl = new CommandRunner(new CommandRegistry([$readOnlyCache]), $this->authorization(true), new ToolRegistry(), $this->toolAccess());
+        $withAcl = $this->runner(cache: $readOnlyCache);
         self::assertSame(['show'], array_keys($withAcl->getAvailableSubcommands($readOnlyCache, self::ADMIN_ID)));
 
         self::assertSame(
@@ -134,7 +135,7 @@ final class CommandRunnerTest extends TestCase
     public function skillPermissionDenialOnTheSubcommandIsReported(): void
     {
         $readOnlyCache = new FakeCommand('cache', true, false);
-        $runner = new CommandRunner(new CommandRegistry([$readOnlyCache]), $this->authorization(true), new ToolRegistry(), $this->toolAccess());
+        $runner = $this->runner(cache: $readOnlyCache);
 
         $reply = $runner->run('/cache apply config', self::ADMIN_ID, $this->noopChunk());
 
@@ -185,7 +186,7 @@ final class CommandRunnerTest extends TestCase
     public function confirmableToolCallsIsEmptyWhenTheSkillGrantForbidsTheWrite(): void
     {
         $readOnlyCache = new FakeCommand('cache', true, false);
-        $runner = new CommandRunner(new CommandRegistry([$readOnlyCache]), $this->authorization(true), new ToolRegistry(), $this->toolAccess());
+        $runner = $this->runner(cache: $readOnlyCache);
 
         $calls = $runner->confirmableToolCalls('/cache apply config', self::ADMIN_ID);
 
@@ -212,14 +213,19 @@ final class CommandRunnerTest extends TestCase
     }
 
     #[Test]
-    public function findRefusalExplainsTheRefusedIdAndListsTheValidOnes(): void
+    public function findRefusalKeepsOnlyDeclaredAlternativesAndLogsTheDiagnosticLocally(): void
     {
-        $runner = $this->runnerWithTools([new FakeValidatingTool('fake_tool', ['config', 'layout'])]);
+        $runner = $this->runnerWithTools([
+            new FakeValidatingTool('fake_tool', ['config', 'layout', 'DIAGNOSTIC_MARKER'], declaredIds: ['config', 'layout']),
+        ]);
         $calls = $runner->confirmableToolCalls('/cache apply config bogus', self::ADMIN_ID);
 
         $refusal = $runner->findRefusal($calls, self::ADMIN_ID);
 
-        self::assertSame("**Error:** Unknown id \"bogus\".\n\nValid IDs: `config`, `layout`", $refusal);
+        self::assertStringContainsString('Reference: ', $refusal);
+        self::assertStringEndsWith('Valid IDs: `config`, `layout`', $refusal);
+        self::assertStringNotContainsString('bogus', $refusal);
+        self::assertStringNotContainsString('DIAGNOSTIC_MARKER', $refusal);
     }
 
     #[Test]
@@ -235,8 +241,8 @@ final class CommandRunnerTest extends TestCase
         $refusal = (string)$runner->findRefusal($calls, self::ADMIN_ID);
 
         self::assertSame(2, substr_count($refusal, '**Error:**'));
-        self::assertStringContainsString('Unknown id "first".', $refusal);
-        self::assertStringContainsString('Unknown id "second".', $refusal);
+        self::assertSame(2, substr_count($refusal, 'Reference: '));
+        self::assertStringNotContainsString('Unknown id', $refusal);
     }
 
     #[Test]
@@ -250,13 +256,14 @@ final class CommandRunnerTest extends TestCase
         self::assertNull($refusal);
     }
 
-    private function runner(bool $canWrite = true): CommandRunner
+    private function runner(bool $canWrite = true, ?FakeCommand $cache = null): CommandRunner
     {
         return new CommandRunner(
-            new CommandRegistry([$this->cache, $this->hidden]),
+            new CommandRegistry([$cache ?? $this->cache, $this->hidden]),
             $this->authorization($canWrite),
             new ToolRegistry(),
-            $this->toolAccess()
+            $this->toolAccess(),
+            PrivacyFixture::failures()
         );
     }
 
@@ -269,7 +276,8 @@ final class CommandRunnerTest extends TestCase
             new CommandRegistry([$this->cache, $this->hidden]),
             $this->authorization(true),
             new ToolRegistry(null, $tools),
-            $this->toolAccess()
+            $this->toolAccess(),
+            PrivacyFixture::failures()
         );
     }
 
@@ -292,7 +300,7 @@ final class CommandRunnerTest extends TestCase
             1
         );
 
-        self::assertStringContainsString('you have not been given it', (string)$refusal);
+        self::assertStringContainsString('Access denied', (string)$refusal);
         self::assertSame(0, $tool->getRefusalChecks());
     }
 

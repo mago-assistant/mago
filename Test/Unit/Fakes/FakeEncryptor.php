@@ -28,7 +28,8 @@ final class FakeEncryptor implements EncryptorInterface
 
     public function hash($data): string
     {
-        return hash('sha256', (string)$data);
+        // Keyed, like the hash Magento's own encryptor returns
+        return hash_hmac('sha256', (string)$data, 'fake-key');
     }
 
     public function validateHash($password, $hash): bool

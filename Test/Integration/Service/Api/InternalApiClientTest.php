@@ -112,7 +112,10 @@ final class InternalApiClientTest extends TestCase
     #[Test]
     public function itReportsAnUnknownRouteAsNotFound(): void
     {
-        self::assertSame(['error' => 'Resource not found'], $this->client->get('nothing/here', [], $this->adminUserId));
+        self::assertSame(
+            ['error' => 'Resource not found', 'error_code' => 'not_found'],
+            $this->client->get('nothing/here', [], $this->adminUserId)
+        );
     }
 
     #[Test]
@@ -132,7 +135,10 @@ final class InternalApiClientTest extends TestCase
     public function itRefusesAnAdminUserThatDoesNotExist(): void
     {
         self::assertSame(
-            ['error' => 'You do not have permission to access this data. The admin user is not active.'],
+            [
+                'error' => 'You do not have permission to access this data. The admin user is not active.',
+                'error_code' => 'access_denied',
+            ],
             $this->client->get('store/websites', [], 999999)
         );
     }

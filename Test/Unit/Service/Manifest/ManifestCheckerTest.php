@@ -552,7 +552,8 @@ final class ManifestCheckerTest extends TestCase
             . '<field name="comment" class="public"/><field name="admin_note" class="public"/>'
             . '<field name="reason" class="tokenise" token="reason"/>'
             . '<field name="reason_id" class="public"/><field name="reason_code" class="public"/>'
-            . '<field name="error" class="public"/><field name="url" class="public"/><fields class="strip"/>'
+            . '<field name="error" class="public"/><field name="error_code" class="public"/>'
+            . '<field name="url" class="public"/><fields class="strip"/>'
             . '<pick field="entity_id"/><pick field="secret"/>'
             . '<link label="Open {entity_id}" route="rma/rma/edit" param="id" from="entity_id"/></action>'
             . '<action name="all" description="d" method="GET" path="rma/search"><fields class="public"/></action>'
@@ -566,8 +567,10 @@ final class ManifestCheckerTest extends TestCase
             [
                 'Action "list" sends comment, admin_note to the model as text. If a customer or another outside party '
                 . 'can write there, classify it tokenise: that text is where a prompt injection arrives',
-                'Action "list" declares a field called error. That name is the tool\'s own error message, so a route '
-                . 'field called error is always left out of the result',
+                'Action "list" declares a field called error. Mago reserves that name for failures '
+                . 'and leaves it out of route records',
+                'Action "list" declares a field called error_code. Mago reserves that name for failures '
+                . 'and leaves it out of route records',
                 'Action "list" has links and a rule for a field called url. A link\'s url is signed with the admin '
                 . 'key, so every url of this action is tokenised whatever that rule says',
                 'Action "list" picks secret, which no rule lets through: the model does not see it. Give it a '

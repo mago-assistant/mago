@@ -8,6 +8,7 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Inventory;
 
 use Magento\CatalogInventory\Api\Data\StockItemInterface;
 use Magento\CatalogInventory\Model\Stock;
+use MagoAssistant\Mago\Api\Tool\ToolError;
 use MagoAssistant\Mago\Service\Skills\Inventory\InventoryProduct;
 use MagoAssistant\Mago\Service\Skills\Inventory\MsiAvailability;
 use MagoAssistant\Mago\Service\Skills\Inventory\StockLevel;
@@ -75,7 +76,7 @@ final class StockLevelTest extends TestCase
 
         self::assertArrayNotHasKey('error', $result);
         self::assertSame(['24-MB01', 'NOPE-1', '24-MB04'], array_column($result['products'], 'sku'));
-        self::assertSame(['sku' => 'NOPE-1', 'error' => 'No product with SKU NOPE-1'], $result['products'][1]);
+        self::assertSame(['sku' => 'NOPE-1', 'found' => false], $result['products'][1]);
         self::assertSame(0.0, $result['products'][2]['qty']);
     }
 
@@ -96,14 +97,14 @@ final class StockLevelTest extends TestCase
 
         $result = $this->tool()->execute(['skus' => $skus]);
 
-        self::assertSame(['error' => 'At most 50 SKUs per call, 51 were given. Split them over several calls.'], $result);
+        self::assertSame(ToolError::TooManySkus->result(), $result);
         self::assertSame([], $this->products->calls);
     }
 
     #[Test]
     public function itRefusesACallWithoutASku(): void
     {
-        self::assertSame(['error' => 'stock_level needs skus, or sku for one product'], $this->tool()->execute([]));
+        self::assertSame(ToolError::MissingSku->result(), $this->tool()->execute([]));
     }
 
     private function tool(): StockLevel
