@@ -52,6 +52,8 @@ interface ChatServiceInterface
      * @param int|null $conversationId Binds the privacy vault so persisted tokenised arguments
      *        rehydrate on this fresh request; pass it on every confirm round-trip
      * @return array Results keyed by tool call ID
+     * @throws \MagoAssistant\Mago\Service\Conversation\ConfirmationChanged Before any selected write runs,
+     *         when the claimed proposal must be retired and any replacement confirmed separately
      */
     public function executeConfirmedTools(
         array $toolCalls,

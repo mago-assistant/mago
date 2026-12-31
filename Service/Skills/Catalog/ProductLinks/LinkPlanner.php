@@ -8,15 +8,29 @@ namespace MagoAssistant\Mago\Service\Skills\Catalog\ProductLinks;
 
 /**
  * Works out the writes of add_links, remove_links and set_positions from the current links, or the
- * reason the call would be refused. The card, the refusal and the save each plan with the same rules
- * from the links as they are at that moment. When the links change between the card and the
- * confirm, the save follows the current links, and its result names every link it wrote.
+ * reason the call would be refused. Confirmation compares a fresh plan to the one shown and
+ * passes the verified changes directly to the gateway.
+ *
+ * Several writes on one card run in order, so each is planned on the links the ones before it leave
+ * behind; otherwise two additions to one product would both take the same position.
  */
 class LinkPlanner
 {
+    /**
+     * @param list<LinkChangeSet> $earlier
+     */
     public function __construct(
-        private readonly ProductLinkGatewayInterface $gateway
+        private readonly ProductLinkGatewayInterface $gateway,
+        private readonly array $earlier = []
     ) {
+    }
+
+    /**
+     * The same planner on the links as they are once these changes are written
+     */
+    public function after(LinkChangeSet ...$earlier): self
+    {
+        return new self($this->gateway, array_values($earlier));
     }
 
     public function planAdditions(LinkRequest $request): LinkPlan
@@ -82,7 +96,7 @@ class LinkPlanner
         }
 
         $productSku = $this->canonical($request->productSkus[0], $products);
-        $current = $this->gateway->findLinks([$productSku], $request->linkType());
+        $current = $this->findLinks([$productSku], $request->linkType());
         $refusal = $this->findNotLinkedRefusal($request, $productSku, $current);
         if ($refusal !== null) {
             return LinkPlan::refused($refusal);
@@ -94,6 +108,19 @@ class LinkPlanner
             ? LinkPlan::refused('The ' . $request->linkType()->label() . ' products of ' . $productSku
                 . ' are already in this order.')
             : LinkPlan::of($changes, $products);
+    }
+
+    /**
+     * @param list<string> $skus
+     * @return list<ProductLink>
+     */
+    private function findLinks(array $skus, LinkType $type): array
+    {
+        return array_reduce(
+            $this->earlier,
+            static fn (array $links, LinkChangeSet $changes): array => $changes->appliedTo($links, $skus, $type),
+            $this->gateway->findLinks($skus, $type)
+        );
     }
 
     private function findUnknownSkuRefusal(LinkRequest $request, CatalogProducts $products): ?string
@@ -184,7 +211,7 @@ class LinkPlanner
     {
         $type = $request->linkType();
         $productSkus = array_map(fn (string $sku): string => $this->canonical($sku, $products), $request->productSkus);
-        $current = $this->gateway->findLinks($productSkus, $type);
+        $current = $this->findLinks($productSkus, $type);
         $deletes = [];
         $skipped = [];
         $requested = [];
@@ -228,7 +255,7 @@ class LinkPlanner
         $linkedSkus = array_values(array_unique(array_map(static fn (ProductLink $link): string => $link->linkedSku, $links)));
 
         return array_values(array_filter(
-            $this->gateway->findLinks($linkedSkus, $type),
+            $this->findLinks($linkedSkus, $type),
             static fn (ProductLink $candidate): bool => array_filter(
                 $links,
                 static fn (ProductLink $link): bool => $candidate->isReverseOf($link)
@@ -289,7 +316,7 @@ class LinkPlanner
     {
         $owners = array_values(array_unique(array_map(static fn (ProductLink $link): string => $link->productSku, $pairs)));
 
-        return $this->gateway->findLinks($owners, $type);
+        return $this->findLinks($owners, $type);
     }
 
     /**

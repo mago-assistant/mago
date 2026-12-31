@@ -20,6 +20,7 @@ use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Service\Store\StoreScopeContext;
+use MagoAssistant\Mago\Service\Tool\ConfirmationLimits;
 use MagoAssistant\Mago\Service\Tool\ToolCallGate;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 use MagoAssistant\Mago\Test\Unit\Fakes\BuildsStoreLayouts;
@@ -29,6 +30,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeOrderNamingIrreversibleAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeScopeConfig;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeSkill;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUsageLogger;
 use PHPUnit\Framework\Attributes\Test;
@@ -159,7 +161,8 @@ final class ConfirmationImpactStorageTest extends TestCase
             new PrivacyService(new PrivacyFilter($this->vault, new PiiHeuristic()), $this->vault, new PiiHeuristic()),
             new ToolCallGate($toolRegistry, new ToolAccess($authorization, $permissions)),
             new ErrorLogger(new FakeLogger(), $json),
-            new CompositePromptContributor()
+            new CompositePromptContributor(),
+            new ConfirmationLimits(new FakeScopeConfig())
         );
     }
 }
