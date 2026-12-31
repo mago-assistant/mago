@@ -84,4 +84,17 @@ final class JobItemListTest extends TestCase
 
         self::assertSame([(string)$first->id, (string)$second->id, (string)$third->id], array_column($rows, 'entity_id'));
     }
+
+    #[Test]
+    public function itListsOnlyTheProductsWithTheChosenStatus(): void
+    {
+        $jobId = $this->fixture->createJob($this->fixture->products(3));
+        [$first, $second] = $this->items->itemsWithStatus($jobId, ItemStatus::Pending, 2);
+        $this->items->saveOutcome($first->id, ItemOutcome::failed('Too long'));
+        $this->items->saveOutcome($second->id, ItemOutcome::applied([new FieldChange('status', '1', '2')]));
+
+        $rows = MagentoObjectManager::get()->create(JobItemList::class)->withStatus($jobId, ItemStatus::Failed);
+
+        self::assertSame([(string)$first->id], array_column($rows, 'entity_id'));
+    }
 }

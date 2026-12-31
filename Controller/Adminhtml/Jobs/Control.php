@@ -33,6 +33,7 @@ class Control extends Action implements HttpPostActionInterface
     public const OPERATION_RESUME = 'resume';
     public const OPERATION_CANCEL = 'cancel';
     public const OPERATION_RETRY = 'retry';
+    public const OPERATION_RETRY_ITEM = 'retry_item';
     public const OPERATION_APPROVE = 'approve';
     public const OPERATION_REJECT = 'reject';
     public const OPERATION_APPROVE_ITEM = 'approve_item';
@@ -95,6 +96,10 @@ class Control extends Action implements HttpPostActionInterface
             self::OPERATION_CANCEL => $this->jobControl->cancel($jobId)
                 ? (string)__('The job is cancelled. Changes already saved stay in place.')
                 : null,
+            self::OPERATION_RETRY_ITEM => $this->successMessage(
+                $this->jobControl->retryItem($jobId, $itemId),
+                __('The product is tried again in a moment.')
+            ),
             self::OPERATION_RETRY => $this->countMessage(
                 $this->jobControl->retryFailed($jobId),
                 __('1 failed product is tried again in a moment.'),
@@ -184,7 +189,7 @@ class Control extends Action implements HttpPostActionInterface
             $operation,
             [
                 self::OPERATION_APPROVE, self::OPERATION_APPROVE_ITEM, self::OPERATION_EDIT_ITEM, self::OPERATION_REVERT,
-                self::OPERATION_RESUME, self::OPERATION_RETRY,
+                self::OPERATION_RESUME, self::OPERATION_RETRY, self::OPERATION_RETRY_ITEM,
             ],
             true
         );

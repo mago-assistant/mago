@@ -65,6 +65,7 @@ final class ControlTest extends TestCase
             'approve all' => [Control::OPERATION_APPROVE],
             'resume' => [Control::OPERATION_RESUME],
             'retry' => [Control::OPERATION_RETRY],
+            'retry one product' => [Control::OPERATION_RETRY_ITEM],
         ];
     }
 

@@ -228,7 +228,8 @@ class JobControl
      */
     public function retryFailed(int $jobId): int
     {
-        if ($this->jobs->getById($jobId)?->status !== JobStatus::Completed) {
+        $job = $this->jobs->getById($jobId);
+        if ($job?->status !== JobStatus::Completed || $job->isAiBudgetSpent()) {
             return 0;
         }
 
@@ -242,5 +243,25 @@ class JobControl
         $this->jobStarter->start($jobId);
 
         return $retried;
+    }
+
+    /**
+     * Tries one failed product again, the same way Retry does for all of them
+     */
+    public function retryItem(int $jobId, int $itemId): bool
+    {
+        $job = $this->jobs->getById($jobId);
+        if ($job?->status !== JobStatus::Completed
+            || $job->isAiBudgetSpent()
+            || !$this->items->moveItem($jobId, $itemId, ItemStatus::Failed, ItemStatus::Pending, '')
+        ) {
+            return false;
+        }
+
+        $this->jobs->transition($jobId, [JobStatus::Completed], JobStatus::Queued);
+        $this->jobs->updateCounters($jobId, $this->items->countByStatus($jobId));
+        $this->jobStarter->start($jobId);
+
+        return true;
     }
 }

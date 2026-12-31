@@ -33,7 +33,16 @@
         <bookmark name="bookmarks"/>
         <columnsControls name="columns_controls"/>
         <filterSearch name="fulltext"/>
-        <filters name="listing_filters"/>
+        <filters name="listing_filters">
+            <filterSelect name="view" provider="${ $.parentName }" sortOrder="1">
+                <settings>
+                    <options class="MagoAssistant\Mago\Model\Config\Source\JobViewOptions"/>
+                    <caption translate="true">All jobs</caption>
+                    <label translate="true">Show</label>
+                    <dataScope>view</dataScope>
+                </settings>
+            </filterSelect>
+        </filters>
         <paging name="listing_paging"/>
     </listingToolbar>
 
