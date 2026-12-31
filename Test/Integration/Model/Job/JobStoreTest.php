@@ -13,6 +13,10 @@ use MagoAssistant\Mago\Api\Job\ItemStatus;
 use MagoAssistant\Mago\Api\Job\JobStatus;
 use MagoAssistant\Mago\Model\Job\JobItemRepositoryInterface;
 use MagoAssistant\Mago\Model\Job\JobRepositoryInterface;
+use MagoAssistant\Mago\Model\Job\UndoJobs;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductUpdateJobHandler;
+use MagoAssistant\Mago\Api\Job\NewJob;
+use MagoAssistant\Mago\Api\Job\NewJobItem;
 use MagoAssistant\Mago\Service\Job\JobGuard;
 use MagoAssistant\Mago\Test\Integration\MagentoObjectManager;
 use PHPUnit\Framework\Attributes\Test;
@@ -120,6 +124,31 @@ final class JobStoreTest extends TestCase
     private function sortedChanges(array $changes): array
     {
         return array_map(static fn (array $change): array => ['field' => $change['field'], 'old' => $change['old'], 'new' => $change['new']], $changes);
+    }
+
+    #[Test]
+    public function itFindsTheOpenUndoJobOfAJob(): void
+    {
+        $undone = $this->fixture->createJob($this->fixture->products(1));
+        $undoJobId = $this->jobs->create(new NewJob(
+            JobFixture::JOB_TYPE,
+            JobFixture::ADMIN_USER_ID,
+            'Undo',
+            [ProductUpdateJobHandler::REVERT_OF => $undone],
+            [new NewJobItem('product', '1')],
+            null,
+            null,
+            null,
+            true
+        ));
+        $undoJobs = MagentoObjectManager::get()->create(UndoJobs::class);
+        $whileOpen = $undoJobs->openUndoJobOf($undone);
+
+        $this->jobs->changeStatus($undoJobId, JobStatus::Cancelled);
+
+        self::assertSame($undoJobId, $whileOpen);
+        self::assertNull($undoJobs->openUndoJobOf($undone));
+        self::assertNull($undoJobs->openUndoJobOf($undone + 100000));
     }
 
     #[Test]

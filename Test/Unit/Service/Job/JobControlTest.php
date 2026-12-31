@@ -171,6 +171,20 @@ final class JobControlTest extends TestCase
     }
 
     #[Test]
+    public function anExpiredProposalCannotBeBroughtBack(): void
+    {
+        $this->givenProposals();
+
+        $expired = $this->control->expireProposals($this->jobId, 1);
+
+        self::assertSame(3, $expired);
+        self::assertFalse($this->control->undoRejection($this->jobId, 1));
+        self::assertSame(ItemStatus::Expired, $this->store->itemStatus(1));
+        self::assertSame('Nobody approved this within 1 day, so it expired and was not saved.', $this->store->itemMessage(1));
+        self::assertSame(JobStatus::Completed, $this->store->getById($this->jobId)?->status);
+    }
+
+    #[Test]
     public function itCompletesTheJobWhenTheLastProposalIsRejected(): void
     {
         $this->givenProposals();

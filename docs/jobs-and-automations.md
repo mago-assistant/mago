@@ -14,6 +14,7 @@ switches them on under **Stores > Configuration > Mago Assistant > General**: **
 | Scheduled questions, product watches, category syncs, health checks | `automations` | Stores > Mago Assistant > Automations |
 | What changed, by whom, before and after | | Stores > Mago Assistant > Change Log |
 | Edit a proposed text before approving it | | Edit on the job page; checked against the job's rules |
+| Undo a finished product update | | Undo These Changes on the job page: a new job proposes the old values |
 | Store views with their own value | The preview lists them; `clear_store_values` also removes them | |
 | One message a day instead of one per run | `digest: daily` on a product watch that reports | |
 
@@ -49,6 +50,23 @@ back into the cache, and admin pages then fail with errors such as "Cannot insta
 
 **Adobe Commerce.** Content staging is supported: the module reads the live version of products and
 categories.
+
+## Upkeep
+
+The cron job `mago_job_housekeeping` runs every hour, at :15, and does three things in this order:
+
+1. **Expires proposals.** Proposed changes nobody approved or rejected for `mago/jobs/proposal_expiry_days`
+   (default 14) are rejected and not saved. A job is "touched" by any decision, status change or progress,
+   so the clock starts again after each.
+2. **Reminds.** When proposals waited `mago/jobs/remind_after_hours` (default 24), the job's owner gets one
+   email and a notice in the admin inbox. A job that changes status and waits again gets a new reminder.
+   Only while background jobs are switched on.
+3. **Removes old records**, in chunks of 1000 per run: finished jobs after `mago/jobs/keep_jobs_days`
+   (default 90; their Change Log entries stay), Change Log entries after `mago/jobs/keep_change_log_days`
+   (default 365) and automation runs after `mago/automations/keep_runs_days` (default 90). A job's items are deleted
+   before the job, 1000 at a time. A run that has an answer conversation stays as long as the conversation.
+
+Any of these set to 0 switches that part off.
 
 ## How jobs start
 

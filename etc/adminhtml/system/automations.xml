@@ -17,8 +17,13 @@
         <field id="email_identity" translate="label comment" type="select" sortOrder="30" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
             <label>Send emails as</label>
             <source_model>Magento\Config\Model\Config\Source\Email\Identity</source_model>
-            <comment>The sender of the emails automations send.</comment>
+            <comment>The sender of the emails automations send, and of reminders about changes that wait for approval.</comment>
             <depends><field id="enabled">1</field></depends>
+        </field>
+        <field id="keep_runs_days" translate="label comment" type="text" sortOrder="40" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Keep the run history for (days)</label>
+            <validate>required-entry validate-digits</validate>
+            <comment>Runs of automations are removed from their history this long after they ran (default 90). A run with an answer you can still read stays as long as that answer. 0 keeps them.</comment>
         </field>
     </group>
 </include>

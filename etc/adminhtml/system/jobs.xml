@@ -32,5 +32,27 @@
             <comment>Jobs normally run through Magento's queue consumer mago.jobs.run. Cron only picks up what the consumer did not, for this many seconds per minute (default 20), so it never holds up other cron work for long.</comment>
             <depends><field id="enabled">1</field></depends>
         </field>
+        <field id="remind_after_hours" translate="label comment" type="text" sortOrder="40" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Remind about waiting changes after (hours)</label>
+            <validate>required-entry validate-digits</validate>
+            <comment>When proposed changes waited this long without a decision, the admin who owns the job gets one reminder by email and in the admin inbox (default 24). 0 sends no reminders.</comment>
+            <depends><field id="enabled">1</field></depends>
+        </field>
+        <field id="proposal_expiry_days" translate="label comment" type="text" sortOrder="45" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Proposed changes expire after (days)</label>
+            <validate>required-entry validate-digits</validate>
+            <comment>Proposed changes nobody approved or rejected for this long are rejected and not saved (default 14). 0 lets them wait forever.</comment>
+            <depends><field id="enabled">1</field></depends>
+        </field>
+        <field id="keep_jobs_days" translate="label comment" type="text" sortOrder="50" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Keep finished jobs for (days)</label>
+            <validate>required-entry validate-digits</validate>
+            <comment>Completed, failed and cancelled jobs are removed this long after they finished (default 90). Their entries in the Change Log stay, but their changes can no longer be undone from the job page. 0 keeps them.</comment>
+        </field>
+        <field id="keep_change_log_days" translate="label comment" type="text" sortOrder="55" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Keep the Change Log for (days)</label>
+            <validate>required-entry validate-digits</validate>
+            <comment>Change Log entries are removed this long after the change (default 365). 0 keeps them.</comment>
+        </field>
     </group>
 </include>

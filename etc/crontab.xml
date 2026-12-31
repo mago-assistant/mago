@@ -14,6 +14,10 @@
         <job name="mago_run_automations" instance="MagoAssistant\Mago\Cron\RunAutomations" method="execute">
             <schedule>* * * * *</schedule>
         </job>
+        <!-- Expires proposals nobody decided on, reminds admins of waiting changes, removes old jobs and runs -->
+        <job name="mago_job_housekeeping" instance="MagoAssistant\Mago\Cron\JobHousekeeping" method="execute">
+            <schedule>15 * * * *</schedule>
+        </job>
         <job name="mago_usage_clean_payloads" instance="MagoAssistant\Mago\Cron\CleanUsageLog" method="execute">
             <schedule>0 3 * * *</schedule>
         </job>

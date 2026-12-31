@@ -1,0 +1,23 @@
+<!--
+/**
+ * Copyright © Mago Assistant
+ */
+-->
+<!--@subject {{var subject}} @-->
+<!--@vars {
+"var subject":"Subject",
+"var body_html|raw":"What waits and until when",
+"var job_url":"Link to the job, or to all jobs when several wait",
+"var recipient_name":"Recipient name"
+} @-->
+<div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #333; max-width: 720px;">
+    <p>{{trans "Hello %name," name=$recipient_name}}</p>
+    <h2 style="font-size: 18px; margin: 16px 0 8px;">{{var subject}}</h2>
+    {{var body_html|raw}}
+    <p style="margin: 16px 0;">
+        <a href="{{var job_url}}" style="display: inline-block; background: #1979c3; color: #fff; padding: 8px 16px; border-radius: 3px; text-decoration: none;">{{trans "Review the changes"}}</a>
+    </p>
+    <p style="margin-top: 24px; color: #666; font-size: 12px;">
+        {{trans "Mago Assistant reminds you once of each job. You can change when, or switch reminders off, under Stores > Configuration > Mago Assistant > General > Background Jobs."}}
+    </p>
+</div>

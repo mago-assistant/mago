@@ -191,6 +191,7 @@ class JobRepository implements JobRepositoryInterface
             'status' => $status->value,
             'status_message' => $message === '' ? null : $message,
             'finished_at' => $status->isFinished() ? new Expression('NOW()') : null,
+            'reminded_at' => null,
         ];
     }
 
@@ -203,7 +204,8 @@ class JobRepository implements JobRepositoryInterface
                 'failed_items' => $counts[ItemStatus::Failed->value] ?? 0,
                 'skipped_items' => ($counts[ItemStatus::Skipped->value] ?? 0)
                     + ($counts[ItemStatus::NotStarted->value] ?? 0)
-                    + ($counts[ItemStatus::Rejected->value] ?? 0),
+                    + ($counts[ItemStatus::Rejected->value] ?? 0)
+                    + ($counts[ItemStatus::Expired->value] ?? 0),
                 'unverified_items' => $counts[ItemStatus::Unverified->value] ?? 0,
                 'proposed_items' => $counts[ItemStatus::Proposed->value] ?? 0,
             ],

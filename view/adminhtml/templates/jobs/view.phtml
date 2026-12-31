@@ -53,6 +53,7 @@ $job = $block->getJob();
                 <p class="mago-job-note"><?= $escaper->escapeHtml(__('The details of this job were not kept: it was created by an older version of Mago.')) ?></p>
             <?php endif; ?>
             <?php $origin = $block->getAutomationOrigin(); ?>
+            <?php $undone = $block->getUndoneJob(); ?>
             <p class="mago-job-origin">
                 <?php if ($origin !== null): ?>
                     <?= $escaper->escapeHtml(__('Started by the automation')) ?>
@@ -65,6 +66,9 @@ $job = $block->getJob();
                     <?php if ($block->isWaitingForApproval()): ?>
                         <strong><?= $escaper->escapeHtml(__('Nobody approved these changes yet: they wait for you.')) ?></strong>
                     <?php endif; ?>
+                <?php elseif ($undone !== null): ?>
+                    <?= $escaper->escapeHtml(__('Created by %1 on %2 to undo', $details['approved_by'], $block->formatMoment($details['created_at']))) ?>
+                    <a href="<?= $escaper->escapeUrl($undone['url']) ?>"><?= $escaper->escapeHtml(__('job #%1', $undone['id'])) ?></a>.
                 <?php elseif ($details['approved_by'] !== ''): ?>
                     <?= $escaper->escapeHtml(__(
                         'Approved by %1 on %2.',
@@ -205,7 +209,7 @@ $job = $block->getJob();
                                     </dd>
                                     <?php else: ?>
                                     <dd>
-                                        <span class="mago-job-change-label"><?= $escaper->escapeHtml(__('Before:')) ?></span>
+                                        <span class="mago-job-change-label"><?= $escaper->escapeHtml($block->getOldValueLabel($status)) ?></span>
                                         <?= /* @noEscape */ $change['old'] === null ? $escaper->escapeHtml(__('(empty)')) : $block->renderValue($change['old']) ?>
                                     </dd>
                                     <dd class="mago-job-change-new">
@@ -252,7 +256,7 @@ $job = $block->getJob();
                                                 (int)$item['entity_id'],
                                                 Control::OPERATION_UNDO_REJECT
                                             )) ?>'>
-                                        <?= $escaper->escapeHtml(__('Undo')) ?>
+                                        <?= $escaper->escapeHtml($block->getUndoRejectionLabel()) ?>
                                     </button>
                                 <?php elseif ($status === ItemStatus::Unverified->value): ?>
                                     <button type="button" class="action-tertiary"

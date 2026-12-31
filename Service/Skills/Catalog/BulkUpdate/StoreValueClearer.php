@@ -11,14 +11,17 @@ use MagoAssistant\Mago\Api\Job\FieldChange;
 /**
  * Store view values around a product update. A change that asked for it removes the product's own
  * store view values of the attributes it writes, so the new default shows everywhere; each removed
- * value is recorded in the Change Log. A change in one store view notes which old values were not the
- * store view's own, but inherited from the default.
+ * value is recorded, so Undo can put it back. A change in one store view notes which old values were
+ * not the store view's own, so Undo makes it follow the default again instead of pinning them.
  *
  * Values are removed straight in the attribute tables. The default is written again afterwards, which
  * makes Magento reindex the product also when its indexers run on save.
  */
 class StoreValueClearer
 {
+    /** In the payload of an Undo item: store view values to put back, or to remove (value null) */
+    public const STORE_WRITES = 'store_writes';
+
     private const NOT_PER_STORE = ['categories', ChangeLabels::TIER_PRICES_FIELD];
 
     public function __construct(
@@ -84,6 +87,29 @@ class StoreValueClearer
                 : $fieldChange,
             $changes
         );
+    }
+
+    /**
+     * Undo's store view writes: a value goes back into its store view, null makes it follow the default
+     *
+     * @param list<array{attribute: string, store_id: int, value: ?string}> $writes
+     * @return list<FieldChange>
+     */
+    public function restore(int $productId, array $writes): array
+    {
+        $changes = [];
+        foreach ($writes as $write) {
+            $current = $this->catalog->attributeValues($productId, [$write['attribute']], $write['store_id'])[$write['attribute']];
+            if ($write['value'] === null) {
+                $this->storeValues->clear($productId, [$write['attribute']], $write['store_id']);
+                $this->reindexBy($productId, [$write['attribute']]);
+            } else {
+                $this->catalog->writeAttributes($productId, [$write['attribute'] => $write['value']], $write['store_id']);
+            }
+            $changes[] = new FieldChange($write['attribute'], $current, $write['value'], $write['store_id']);
+        }
+
+        return $changes;
     }
 
     /**

@@ -19,7 +19,7 @@ class JobItemList
 {
     public const PAGE_SIZE = 200;
 
-    private const STATUS_ORDER = "FIELD(i.status, 'proposed', 'unverified', 'failed', 'running', 'approved', 'pending', 'applied', 'checked', 'rejected', 'skipped', 'not_started')";
+    private const STATUS_ORDER = "FIELD(i.status, 'proposed', 'unverified', 'failed', 'running', 'approved', 'pending', 'applied', 'checked', 'rejected', 'expired', 'skipped', 'not_started')";
     private const PRODUCT_ENTITY = 'product';
 
     public function __construct(

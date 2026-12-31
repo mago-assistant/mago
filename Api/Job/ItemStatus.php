@@ -28,6 +28,7 @@ enum ItemStatus: string
     case Checked = 'checked';
     case Rejected = 'rejected';
     case Approved = 'approved';
+    case Expired = 'expired';
 
     /**
      * Whether the item's change ended up on the entity
@@ -62,6 +63,7 @@ enum ItemStatus: string
             self::Checked => __('Checked'),
             self::Rejected => __('Rejected'),
             self::Approved => __('Approved, saving'),
+            self::Expired => __('Expired'),
         };
     }
 }

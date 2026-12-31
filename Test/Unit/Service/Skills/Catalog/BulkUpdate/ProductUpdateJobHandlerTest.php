@@ -26,6 +26,7 @@ use PHPUnit\Framework\TestCase;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\StoreValueClearer;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeStoreValues;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ChangeLabels;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ChangedSince;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCategoryNames;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeStoreManager;
 
@@ -49,7 +50,8 @@ final class ProductUpdateJobHandlerTest extends TestCase
             $planner,
             $this->catalog,
             new TextGenerationStep($attributeValues, $this->catalog, $planner, new FakeProductFacts(), new FakeTextWriter(), $clearer),
-            $clearer
+            $clearer,
+            new ChangedSince($this->catalog, $this->storeValues)
         );
     }
 
@@ -222,6 +224,63 @@ final class ProductUpdateJobHandlerTest extends TestCase
 
         self::assertContains(UpdatePreparer::ACL_SALES, $this->handler->getRequiredAclResources($bySales));
         self::assertNotContains(UpdatePreparer::ACL_SALES, $this->handler->getRequiredAclResources($this->job(['set_values' => ['status' => '2']])));
+    }
+
+    #[Test]
+    public function anUndoItemPutsBackStoreViewValuesEvenWithoutOtherValues(): void
+    {
+        $job = new Job(2, ProductUpdateJobHandler::TYPE, 7, null, 'Undo job #1', [ProductUpdateJobHandler::REVERT_OF => 1], JobStatus::Running, '');
+        $this->storeValues->withStoreValue(1, 'status', 'Nederlands (nl)', 4, '2');
+        $item = new JobItem(5, 2, 'product', '1', [StoreValueClearer::STORE_WRITES => [
+            ['attribute' => 'meta_keyword', 'store_id' => 4, 'value' => 'tas'],
+            ['attribute' => 'status', 'store_id' => 4, 'value' => null],
+        ]], ItemStatus::Approved);
+
+        $outcome = $this->handler->processItem($job, $item);
+
+        self::assertSame(ItemStatus::Applied, $outcome->status, $outcome->message);
+        self::assertContains(['product' => 1, 'values' => ['meta_keyword' => 'tas'], 'store' => 4], $this->catalog->attributeWrites());
+        self::assertSame([], $this->storeValues->remaining());
+    }
+
+    #[Test]
+    public function aJobThatUndoesAnotherPutsBackEachProductsOwnValuesInItsStoreView(): void
+    {
+        $job = new Job(2, ProductUpdateJobHandler::TYPE, 7, null, 'Undo job #1', [ProductUpdateJobHandler::REVERT_OF => 1], JobStatus::Running, '');
+        $item = new JobItem(5, 2, 'product', '2', [
+            ProductUpdateJobHandler::REVERT_VALUES => ['status' => '1', 'special_price' => null],
+            ProductUpdateJobHandler::ITEM_CATEGORIES => ['mode' => 'replace', 'category_ids' => [3]],
+            ProductUpdateJobHandler::ITEM_STORE_ID => 1,
+        ], ItemStatus::Approved);
+
+        $outcome = $this->handler->processItem($job, $item);
+
+        self::assertSame(ItemStatus::Applied, $outcome->status, $outcome->message);
+        self::assertSame([['product' => 2, 'values' => ['status' => '1'], 'store' => 1]], $this->catalog->attributeWrites());
+        self::assertSame([3], $this->catalog->categoryIds(2));
+    }
+
+    #[Test]
+    public function anUndoLeavesAProductThatWasChangedAgainWhileTheUndoWaited(): void
+    {
+        $job = new Job(2, ProductUpdateJobHandler::TYPE, 7, null, 'Undo job #1', [ProductUpdateJobHandler::REVERT_OF => 1], JobStatus::Running, '');
+        $changedSince = new JobItem(5, 2, 'product', '1', [
+            ProductUpdateJobHandler::REVERT_VALUES => ['price' => '10.00'],
+            ProductUpdateJobHandler::REVERT_EXPECTED => [(new FieldChange('price', '10.00', '12.00'))->toArray()],
+        ], ItemStatus::Approved);
+        $asLeft = new JobItem(6, 2, 'product', '1', [
+            ProductUpdateJobHandler::REVERT_VALUES => ['price' => '10.00'],
+            ProductUpdateJobHandler::REVERT_EXPECTED => [(new FieldChange('price', '10.00', '19.95'))->toArray()],
+        ], ItemStatus::Approved);
+
+        $skipped = $this->handler->processItem($job, $changedSince);
+        $nothingWritten = $this->catalog->attributeWrites();
+        $applied = $this->handler->processItem($job, $asLeft);
+
+        self::assertSame(ItemStatus::Skipped, $skipped->status);
+        self::assertSame('Changed again after job #1, so nothing is put back. Change it by hand if needed.', $skipped->message);
+        self::assertSame([], $nothingWritten);
+        self::assertSame(ItemStatus::Applied, $applied->status, $applied->message);
     }
 
     private function job(array $change): Job

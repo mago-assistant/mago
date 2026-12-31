@@ -14,6 +14,14 @@ use Magento\Framework\View\Result\PageFactory;
 
 class Index extends Action implements HttpGetActionInterface
 {
+    /**
+     * Reachable from a reminder email, which carries no secret key; the grid only reads, and the
+     * page's own permission still applies
+     *
+     * @var string[]
+     */
+    protected $_publicActions = ['index'];
+
     public const ADMIN_RESOURCE = 'MagoAssistant_Mago::jobs';
 
     public function __construct(

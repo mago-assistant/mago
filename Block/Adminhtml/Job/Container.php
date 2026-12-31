@@ -17,6 +17,7 @@ use MagoAssistant\Mago\Service\Job\JobGuard;
 use MagoAssistant\Mago\Service\Job\JobHandlerPool;
 use MagoAssistant\Mago\Service\Job\JobPermission;
 use MagoAssistant\Mago\Api\Job\ItemStatus;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\JobReverter;
 
 /**
  * The buttons of a job's page: back, and the controls that fit the job's current status
@@ -32,6 +33,7 @@ class Container extends WidgetContainer
         private readonly JobHandlerPool $handlerPool,
         private readonly JobPermission $jobPermission,
         private readonly JobGuard $jobGuard,
+        private readonly JobReverter $jobReverter,
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -85,6 +87,17 @@ class Container extends WidgetContainer
         }
         if ($mayApprove && $this->canRetry($job, $counts)) {
             $this->addControl($job, Control::OPERATION_RETRY, __('Retry Failed Products'), 'action-secondary');
+        }
+        if ($mayApprove && $this->jobReverter->canRevert($job) && ($counts[ItemStatus::Applied->value] ?? 0) > 0) {
+            $applied = $counts[ItemStatus::Applied->value];
+            $this->addControl($job, Control::OPERATION_REVERT, __('Undo These Changes'), 'action-secondary', [
+                (string)__('Undo the changes of job #%1?', $job->id),
+                (string)($applied === 1
+                    ? __('Mago makes a new job that puts back the value from before for the product this job changed. Nothing changes until you approve it there. A product that was changed again since is left out.')
+                    : __('Mago makes a new job that puts back the values from before for the %1 products this job changed. Nothing changes until you approve them there. Products that were changed again since are left out.', $applied)),
+                (string)__('Make the undo job'),
+                (string)__('Not now'),
+            ]);
         }
         if ($job->status->canCancel() && $proposals > 0) {
             $this->addControl($job, Control::OPERATION_CANCEL, __('Reject the Rest'), 'delete', [

@@ -28,6 +28,8 @@ use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\EditableText;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProposalEditor;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextJobPlan;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductHtml;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductUpdateJobHandler;
+
 
 /**
  * The page of one background job: what it does, how far it got, what needs the admin, and the
@@ -126,7 +128,7 @@ class View extends Template
     {
         $order = [
             ItemStatus::Proposed, ItemStatus::Failed, ItemStatus::Unverified, ItemStatus::Applied, ItemStatus::Checked,
-            ItemStatus::Rejected, ItemStatus::Skipped, ItemStatus::NotStarted, ItemStatus::Approved, ItemStatus::Pending, ItemStatus::Running,
+            ItemStatus::Rejected, ItemStatus::Expired, ItemStatus::Skipped, ItemStatus::NotStarted, ItemStatus::Approved, ItemStatus::Pending, ItemStatus::Running,
         ];
         $lines = [];
         foreach ($order as $status) {
@@ -273,8 +275,23 @@ class View extends Template
     /**
      * What to call the new value of an item: only an applied item has it on the product
      */
+    /**
+     * In an undo job the old value is what the product holds now, and the new one what goes back
+     */
+    public function getOldValueLabel(string $status): string
+    {
+        return $this->getUndoneJob() !== null && !$this->isWrittenStatus($status) ? (string)__('Now:') : (string)__('Before:');
+    }
+
     public function getNewValueLabel(string $status): string
     {
+        if ($this->getUndoneJob() !== null && $this->isWaitingStatus($status)) {
+            return (string)__('Goes back to:');
+        }
+        if ($this->getUndoneJob() !== null && !$this->isWrittenStatus($status)) {
+            return (string)__('Not put back:');
+        }
+
         return match (ItemStatus::tryFrom($status)) {
             ItemStatus::Applied, ItemStatus::Checked, ItemStatus::Unverified => (string)__('After:'),
             ItemStatus::Proposed => (string)__('Proposed:'),
@@ -414,6 +431,37 @@ class View extends Template
     public function canUndoRejection(): bool
     {
         return in_array($this->getJob()?->status, [JobStatus::Paused, JobStatus::Queued, JobStatus::Running, JobStatus::Completed], true);
+    }
+
+    /**
+     * Taking back a rejection in an undo job brings the old value back into play; "Undo" there would
+     * read as undoing the undo
+     */
+    public function getUndoRejectionLabel(): string
+    {
+        return $this->getUndoneJob() !== null ? (string)__('Bring back') : (string)__('Undo');
+    }
+
+    private function isWrittenStatus(string $status): bool
+    {
+        return in_array(ItemStatus::tryFrom($status), [ItemStatus::Applied, ItemStatus::Checked, ItemStatus::Unverified], true);
+    }
+
+    private function isWaitingStatus(string $status): bool
+    {
+        return in_array(ItemStatus::tryFrom($status), [ItemStatus::Proposed, ItemStatus::Approved], true);
+    }
+
+    /**
+     * The job this one undoes, if it is an undo job: it was created by an admin, not approved yet
+     *
+     * @return array{id: int, url: string}|null
+     */
+    public function getUndoneJob(): ?array
+    {
+        $jobId = $this->getJob()?->definition[ProductUpdateJobHandler::REVERT_OF] ?? null;
+
+        return is_numeric($jobId) ? ['id' => (int)$jobId, 'url' => $this->getUrl('mago/jobs/view', ['id' => (int)$jobId])] : null;
     }
 
     /**
