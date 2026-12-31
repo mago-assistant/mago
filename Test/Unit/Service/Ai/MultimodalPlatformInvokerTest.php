@@ -17,6 +17,7 @@ use MagoAssistant\Mago\Service\Ai\ToolOutputEnvelope;
 use MagoAssistant\Mago\Service\Media\ImageAttachmentException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Serializer\Exception\NotNormalizableValueException;
 use Symfony\AI\Platform\Capability;
 use Symfony\AI\Platform\Exception\MaxOutputTokensException;
 use Symfony\AI\Platform\Exception\ModelNotFoundException;
@@ -321,6 +322,24 @@ final class MultimodalPlatformInvokerTest extends TestCase
         $this->expectExceptionMessage('cannot read PDF files');
 
         $this->invoker->chat($this->platformAwareClient($platform, 'openai', 'gpt-3.5'), [
+            ['role' => 'user', 'content' => 'Check this', 'attachments' => [self::PDF_ATTACHMENT]],
+        ], [], []);
+    }
+
+    #[Test]
+    public function aPdfTheProvidersBridgeCannotSendGetsAClearMessage(): void
+    {
+        $platform = $this->pdfPlatform([Capability::INPUT_PDF]);
+        $platform->method('invoke')->willThrowException(new \RuntimeException(
+            'Request failed',
+            0,
+            new NotNormalizableValueException('Could not normalize object of type "Document".')
+        ));
+
+        $this->expectException(ImageAttachmentException::class);
+        $this->expectExceptionMessage('cannot send PDF files');
+
+        $this->invoker->chat($this->platformAwareClient($platform, 'openrouter', 'anthropic/claude'), [
             ['role' => 'user', 'content' => 'Check this', 'attachments' => [self::PDF_ATTACHMENT]],
         ], [], []);
     }

@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Skills\Analytics\ProductData;
 
 use Magento\Catalog\Model\Product;
+use Magento\Directory\Helper\Data as DirectoryHelper;
+use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Eav\Model\Config as EavConfig;
 use Magento\Eav\Model\Entity\Attribute\AbstractAttribute;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
@@ -21,7 +23,8 @@ class GetBySkuAction implements ActionInterface
     public function __construct(
         private readonly InternalApiClientInterface $apiClient,
         private readonly SecureAdminUrl $secureAdminUrl,
-        private readonly EavConfig $eavConfig
+        private readonly EavConfig $eavConfig,
+        private readonly ScopeConfigInterface $scopeConfig
     ) {
     }
 
@@ -135,8 +138,10 @@ class GetBySkuAction implements ActionInterface
     }
 
     /**
-     * The weight and the merchant's own attributes, labelled as the admin shows them, so a product can be
-     * checked against its datasheet. An option is given by its label; an empty value is left out.
+     * The weight with its unit and the merchant's own attributes the storefront shows, labelled as the admin
+     * shows them, so a product can be checked against its datasheet. Only storefront attributes: internal
+     * ones (a purchase price, a supplier contact) never go to the AI provider. An option is given by its
+     * label; an empty value, or a structured one such as a fixed product tax, is left out.
      *
      * @param array<string,mixed> $result
      * @param array<string,mixed> $customAttributes
@@ -144,10 +149,15 @@ class GetBySkuAction implements ActionInterface
      */
     private function attributes(array $result, array $customAttributes): array
     {
-        $rows = isset($result['weight']) ? [['attribute' => 'Weight', 'value' => (string)$result['weight']]] : [];
+        $rows = isset($result['weight'])
+            ? [['attribute' => 'Weight', 'value' => $this->weight($result['weight'])]]
+            : [];
         foreach ($customAttributes as $code => $value) {
             $attribute = $this->eavConfig->getAttribute(Product::ENTITY, (string)$code);
-            if (!$attribute->getIsUserDefined() || $value === null || $value === '' || $value === []) {
+            if (!$attribute->getIsUserDefined() || !$attribute->getData('is_visible_on_front')
+                || $value === null || $value === '' || $value === []
+                || (is_array($value) && (!$attribute->usesSource() || array_filter($value, 'is_scalar') !== $value))
+            ) {
                 continue;
             }
             $raw = $attribute->usesSource() ? $this->optionLabels($attribute, $value) : (string)$value;
@@ -162,6 +172,13 @@ class GetBySkuAction implements ActionInterface
         }
 
         return $rows;
+    }
+
+    private function weight(mixed $weight): string
+    {
+        $unit = (string)$this->scopeConfig->getValue(DirectoryHelper::XML_PATH_WEIGHT_UNIT);
+
+        return trim((string)$weight . ' ' . $unit);
     }
 
     /**

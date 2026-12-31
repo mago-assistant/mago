@@ -22,6 +22,7 @@ use Symfony\AI\Platform\Message\Message;
 use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\Message\MessageInterface;
 use Symfony\AI\Platform\Message\UserMessage;
+use Symfony\Component\Serializer\Exception\NotNormalizableValueException;
 use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Result\MultiPartResult;
 use Symfony\AI\Platform\Result\ResultInterface;
@@ -215,7 +216,8 @@ class MultimodalPlatformInvoker
         }
 
         $bag = $this->toMessageBag($messages);
-        if ($this->sendsPdf($bag) && !$this->readsPdf($client, $model)) {
+        $sendsPdf = $this->sendsPdf($bag);
+        if ($sendsPdf && !$this->readsPdf($client, $model)) {
             throw new ImageAttachmentException(
                 __('The configured AI model cannot read PDF files. Choose a model that supports PDF input.')
             );
@@ -230,8 +232,25 @@ class MultimodalPlatformInvoker
         try {
             return $client->getPlatform()->invoke($model, $bag, $platformOptions);
         } catch (\Throwable $e) {
+            // The model may read PDF while the provider's bridge has no way to send one (OpenRouter)
+            if ($sendsPdf && $this->isUnsendableContent($e)) {
+                throw new ImageAttachmentException(
+                    __('The configured AI service cannot send PDF files. Choose another AI service for PDF input.')
+                );
+            }
             throw $this->exceptionMapper->map($e, $client->getServiceCode());
         }
+    }
+
+    private function isUnsendableContent(\Throwable $e): bool
+    {
+        for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof NotNormalizableValueException) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function sendsPdf(MessageBag $bag): bool
