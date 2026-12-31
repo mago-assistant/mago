@@ -35,8 +35,8 @@ final class RemoveLinksActionTest extends TestCase
 
         self::assertSame([
             'Removes 3 related links from 2 products. Their positions are lost; a link added again goes to the end of the list.',
-            'CAM-1 (Camera one): removes LENS, MOUNT.',
-            'LENS (Lens): removes CAM-1.',
+            'CAM-1 (Camera one): removes LENS (position 1), MOUNT (position 2).',
+            'LENS (Lens): removes CAM-1 (position 2).',
         ], $cautions);
     }
 

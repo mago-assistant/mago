@@ -55,6 +55,9 @@ interface ChatManagementInterface
      * proposal stays pending. Calls left out of a valid selection are answered with a skipped
      * result and never run.
      *
+     * When a preview has changed, success is false and no call ran. If pending_confirmation is
+     * true, show tool_calls_display and ask for approval again using the new message_id and call ids.
+     *
      * @param int $messageId
      * @param bool $acknowledged The caller read the impacts and cautions and accepts them
      * @param string[]|null $toolCallIds The tool calls to run; required for more than one confirmable action

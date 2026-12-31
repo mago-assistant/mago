@@ -26,7 +26,7 @@ class ChangeLines
             ...array_map(
                 fn (string $sku): string => $this->productLine(
                     $plan->products->labelOf($sku),
-                    ['adds' => LinkChangeSet::linkedSkusFrom($sku, $changes->saves),
+                    ['adds' => $this->linksWithPositions($sku, $changes->saves),
                         'already linked' => LinkChangeSet::linkedSkusFrom($sku, $changes->skipped)]
                 ),
                 $changes->productSkus()
@@ -48,7 +48,7 @@ class ChangeLines
             ...array_map(
                 fn (string $sku): string => $this->productLine(
                     $plan->products->labelOf($sku),
-                    ['removes' => LinkChangeSet::linkedSkusFrom($sku, $changes->deletes),
+                    ['removes' => $this->linksWithPositions($sku, $changes->deletes),
                         'not linked' => LinkChangeSet::linkedSkusFrom($sku, $changes->skipped)]
                 ),
                 $changes->productSkus()
@@ -72,6 +72,24 @@ class ChangeLines
                 $changes->saves
             )) . '.',
         ];
+    }
+
+    /**
+     * A changed position alone can require fresh approval. Make the difference visible.
+     *
+     * @param list<ProductLink> $links
+     * @return list<string>
+     */
+    private function linksWithPositions(string $sku, array $links): array
+    {
+        $labels = [];
+        foreach ($links as $link) {
+            if ($link->isFrom($sku)) {
+                $labels[] = $link->linkedSku . ' (position ' . $link->position . ')';
+            }
+        }
+
+        return $labels;
     }
 
     /**

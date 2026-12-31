@@ -21,6 +21,35 @@ const chatMock = new ChatMock();
  * send it, so such a confirm never reaches the server without it.
  */
 test.describe('Confirmation acknowledgement', () => {
+  test('A changed link proposal retires the first card and needs a fresh acknowledgement', async ({page}) => {
+    const preview = (id: string, links: string) => ({
+      id, name: 'product_links', description: 'Remove related products', caution: true,
+      input: {action: 'remove_links', skus: ['A'], link_type: 'related'},
+      impacts: ['Removes 2 related links.', 'A removes ' + links],
+    });
+    const proposal = (messageId: number, links: string) => [
+      {event: 'confirm', data: {message_id: messageId, tools: [preview('call_' + messageId, links)]}},
+      {event: 'done', data: {message_id: messageId, pending_confirmation: true, superseded: messageId === 2}},
+    ];
+    await chatMock.install(page, {
+      stream: [{event: 'conversation', data: {conversation_id: 1}}, ...proposal(1, 'B, C')],
+      confirm: [{event: 'text', data: {text: 'The links changed. Nothing was saved.'}}, ...proposal(2, 'B, D')],
+    });
+    await chatPanel.openOnDashboard(page);
+    await chatPanel.ask(page, 'Remove all related products from A');
+    await expect(chatPanel.lastAssistantMessage(page)).toContainText('A removes B, C');
+    await chatPanel.acknowledgement(page).click();
+    await chatPanel.confirmButton(page).click();
+
+    await expect(chatPanel.lastAssistantMessage(page)).toContainText('A removes B, D');
+    await expect(page.locator('#mago-messages .mago-line.is-skipped')).toHaveCount(1);
+    await expect(chatPanel.confirmButton(page)).toBeDisabled();
+    await chatPanel.acknowledgement(page).click();
+    const request = page.waitForRequest(/\/mago\/chat\/confirm/);
+    await chatPanel.confirmButton(page).click();
+    expect((await request).postDataJSON()).toMatchObject({message_id: 2, acknowledged: true});
+  });
+
   test('Sends the ticked acknowledgement of a write that cannot be undone', async ({page}) => {
     await chatMock.install(page, irreversibleWrite);
 
@@ -41,6 +70,9 @@ test.describe('Confirmation acknowledgement', () => {
 
     await chatPanel.openOnDashboard(page);
     await chatPanel.ask(page, 'Update the base link and the home page');
+    const details = chatPanel.batchArguments(page).first();
+    await details.locator('summary').click();
+    await expect(details).toContainText('Changes the address of every storefront link.');
     await chatPanel.batchRows(page).nth(0).click();
 
     await expect(chatPanel.acknowledgement(page)).toBeVisible();

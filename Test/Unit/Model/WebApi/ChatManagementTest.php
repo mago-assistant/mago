@@ -82,6 +82,8 @@ final class ChatManagementTest extends TestCase
                 'id' => 'call_9',
                 'name' => 'notes',
                 'input' => ['to' => $email],
+                'status_message' => 'Sending to ' . $email,
+                'write_fingerprint' => 'server-only',
                 'calls' => [['method' => 'POST', 'path' => '/V1/notes', 'body' => ['note' => ['to' => $email]]]],
             ]],
         ];
@@ -91,6 +93,10 @@ final class ChatManagementTest extends TestCase
         self::assertSame('jan@example.com', $answer['tool_calls_display'][0]['input']['to']);
         self::assertSame('jan@example.com', $answer['tool_calls_display'][0]['calls'][0]['body']['note']['to']);
         self::assertSame($email, $answer['tool_calls'][0]['calls'][0]['body']['note']['to']);
+        self::assertSame('Sending to jan@example.com', $answer['tool_calls_display'][0]['status_message']);
+        self::assertSame('Sending to ' . $email, $answer['tool_calls'][0]['status_message']);
+        self::assertArrayNotHasKey('write_fingerprint', $answer['tool_calls'][0]);
+        self::assertArrayNotHasKey('write_fingerprint', $answer['tool_calls_display'][0]);
     }
 
     #[Test]
