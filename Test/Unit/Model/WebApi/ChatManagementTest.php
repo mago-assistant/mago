@@ -320,6 +320,70 @@ final class ChatManagementTest extends TestCase
         self::assertNotContains('', array_column($this->chatService->messages, 'content'));
     }
 
+    #[Test]
+    public function aResultDoesNotAnswerAnotherTurnWithTheSameCallId(): void
+    {
+        $id = $this->repository->create(self::ADMIN_USER_ID);
+        $call = ['id' => '0', 'name' => 'cache_manager', 'input' => ['action' => 'flush']];
+        $this->repository->addMessage($id, 'assistant', 'Not this time.', [$call]);
+        $this->repository->addMessage($id, 'user', 'Now clear it.');
+        $this->repository->addMessage($id, 'assistant', '', [$call]);
+        $this->repository->addMessage($id, 'tool', 'Cleared.', null, false, '0');
+        $this->repository->addMessage($id, 'assistant', '', [$call]);
+
+        $this->chatManagement->sendMessage('What ran?', $id);
+
+        $messages = $this->chatService->messages;
+        self::assertSame(['assistant', 'user', 'assistant', 'tool', 'user'], array_column($messages, 'role'));
+        self::assertSame(['role' => 'assistant', 'content' => 'Not this time.'], $messages[0]);
+        self::assertSame([[$call]], array_column($messages, 'tool_calls'));
+        self::assertSame('0', $messages[3]['tool_call_id']);
+    }
+
+    #[Test]
+    public function repeatedCallIdsAreUniqueOnlyInTheReplayedConversation(): void
+    {
+        $id = $this->repository->create(self::ADMIN_USER_ID);
+        // A provider can also supply an ID in the range we use for replacements.
+        foreach (['cache_manager' => '0', 'config_reader' => 'replay_1', 'config_writer' => '0'] as $name => $callId) {
+            $this->repository->addMessage($id, 'user', 'Run ' . $name);
+            $this->repository->addMessage($id, 'assistant', '', [['id' => $callId, 'name' => $name]]);
+            $this->repository->addMessage($id, 'tool', $name . ' done.', null, false, $callId);
+        }
+        $stored = $this->repository->getMessages($id);
+
+        $this->chatManagement->sendMessage('What ran?', $id);
+
+        $messages = $this->chatService->messages;
+        $calls = array_merge(...array_column($messages, 'tool_calls'));
+        $ids = array_column($calls, 'id');
+        self::assertCount(3, array_unique($ids));
+        self::assertSame(['cache_manager', 'config_reader', 'config_writer'], array_column($calls, 'name'));
+        self::assertSame($ids, array_column($messages, 'tool_call_id'));
+        self::assertSame('config_writer done.', $messages[8]['content']);
+        self::assertSame($stored, array_slice($this->repository->getMessages($id), 0, count($stored)));
+    }
+
+    #[Test]
+    public function anIncompleteBatchKeepsOnlyMatchedPairs(): void
+    {
+        $id = $this->repository->create(self::ADMIN_USER_ID);
+        $this->repository->addMessage($id, 'assistant', '', [
+            ['id' => 'a', 'name' => 'cache_manager'],
+            ['id' => 'b', 'name' => 'config_writer'],
+        ]);
+        $this->repository->addMessage($id, 'tool', 'Saved.', null, false, 'b');
+        $this->repository->addMessage($id, 'tool', 'Unmatched.', null, false, 'c');
+
+        $this->chatManagement->sendMessage('What ran?', $id);
+
+        $messages = $this->chatService->messages;
+        self::assertSame(['assistant', 'tool', 'user'], array_column($messages, 'role'));
+        self::assertSame(['b'], array_column($messages[0]['tool_calls'], 'id'));
+        self::assertSame('b', $messages[1]['tool_call_id']);
+        self::assertSame('Saved.', $messages[1]['content']);
+    }
+
     private function twoCallProposal(): int
     {
         return $this->repository->addMessage(

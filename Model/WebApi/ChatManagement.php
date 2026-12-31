@@ -353,46 +353,75 @@ class ChatManagement implements ChatManagementInterface
     }
 
     /**
-     * The stored conversation as the provider accepts it, by the same rules as the admin panel: a tool
-     * result names the call it answers (#502), and a proposal without results, such as a rejected one, is
-     * sent without its calls, or left out when it holds no text.
+     * Replay only calls with a result in the same turn (#502). A provider can number calls from
+     * zero on every turn, so a later result must never revive an earlier rejected proposal.
      *
      * @param array<int, array<string, mixed>> $messages
      * @return list<array<string, mixed>>
      */
     private function formatMessagesForAi(array $messages): array
     {
-        $answeredCallIds = array_flip(array_map(
-            static fn (array $message): string => (string)($message['tool_call_id'] ?? ''),
-            array_filter($messages, static fn (array $message): bool => $message['role'] === 'tool')
-        ));
+        $messages = array_values($messages);
         $formatted = [];
-        foreach ($messages as $message) {
+        $usedIds = [];
+        $nextId = 0;
+        foreach ($messages as $index => $message) {
+            if ($message['role'] === 'tool') {
+                // Results are emitted with their calls. A result on its own is invalid too.
+                continue;
+            }
             $entry = [
                 'role' => $message['role'],
                 'content' => $message['content'] ?? '',
             ];
-
-            $toolCallId = (string)($message['tool_call_id'] ?? '');
-            if ($toolCallId !== '') {
-                $entry['tool_call_id'] = $toolCallId;
+            $calls = $this->decodedToolCalls($message['tool_calls'] ?? null);
+            if ($calls === [] || $message['role'] !== 'assistant') {
+                $formatted[] = $entry;
+                continue;
             }
 
-            $toolCalls = $this->decodedToolCalls($message['tool_calls'] ?? null);
-            $unanswered = array_filter(
-                $toolCalls,
-                static fn (array $toolCall): bool => !isset($answeredCallIds[(string)($toolCall['id'] ?? '')])
-            );
-            if ($toolCalls !== [] && $unanswered === []) {
-                $entry['tool_calls'] = $toolCalls;
-            } elseif ($toolCalls !== [] && trim((string)$entry['content']) === '') {
+            $results = $this->followingResults($messages, $index);
+            $paired = [];
+            foreach ($calls as $call) {
+                $id = (string)($call['id'] ?? '');
+                if ($id === '' || !isset($results[$id])) {
+                    continue;
+                }
+                // RequestFactory looks up tool names by ID across the entire replay.
+                $replayId = $id;
+                while (isset($usedIds[$replayId])) {
+                    $replayId = 'replay_' . ++$nextId;
+                }
+                $usedIds[$replayId] = true;
+                $call['id'] = $replayId;
+                $entry['tool_calls'][] = $call;
+                $paired[] = ['role' => 'tool', 'content' => $results[$id], 'tool_call_id' => $replayId];
+                unset($results[$id]);
+            }
+            if ($paired === [] && trim((string)$entry['content']) === '') {
                 continue;
             }
 
             $formatted[] = $entry;
+            array_push($formatted, ...$paired);
         }
 
         return $formatted;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $messages
+     * @return array<int|string, string>
+     */
+    private function followingResults(array $messages, int $index): array
+    {
+        $results = [];
+        while (($messages[++$index]['role'] ?? null) === 'tool') {
+            $result = $messages[$index];
+            $results[(string)($result['tool_call_id'] ?? '')] = (string)($result['content'] ?? '');
+        }
+
+        return $results;
     }
 
     /**
