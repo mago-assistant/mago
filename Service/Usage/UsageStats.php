@@ -11,6 +11,10 @@ use Magento\Framework\DB\Sql\Expression;
 
 class UsageStats
 {
+    private const TOKENS_PER_PRICE = 1000000;
+    private const INPUT_PRICE = 3.0;
+    private const OUTPUT_PRICE = 15.0;
+
     public function __construct(
         private readonly ResourceConnection $resourceConnection
     ) {
@@ -57,7 +61,7 @@ class UsageStats
                 : null,
             'total_cache_reported_input_tokens' => (int)($result['total_cache_reported_input_tokens'] ?? 0),
             'unique_users' => (int)($result['unique_users'] ?? 0),
-            'estimated_cost' => $this->estimateCost($inputTokens, $outputTokens),
+            'estimated_cost' => self::estimateCost($inputTokens, $outputTokens),
         ];
     }
 
@@ -99,7 +103,7 @@ class UsageStats
                 'name' => trim(($row['firstname'] ?? '') . ' ' . ($row['lastname'] ?? '')),
                 'request_count' => (int)$row['request_count'],
                 'total_tokens' => (int)$row['total_tokens'],
-                'estimated_cost' => $this->estimateCost($input, $output),
+                'estimated_cost' => self::estimateCost($input, $output),
             ];
         }
 
@@ -218,11 +222,14 @@ class UsageStats
         return $trend;
     }
 
-    private function estimateCost(int $inputTokens, int $outputTokens): float
+    /**
+     * A rough figure at Claude Sonnet prices, the same everywhere Mago shows a cost
+     */
+    public static function estimateCost(int $inputTokens, int $outputTokens): float
     {
-        // Default estimate using Claude Sonnet pricing
-        $inputCost = ($inputTokens / 1000000) * 3.0;
-        $outputCost = ($outputTokens / 1000000) * 15.0;
+        $inputCost = ($inputTokens / self::TOKENS_PER_PRICE) * self::INPUT_PRICE;
+        $outputCost = ($outputTokens / self::TOKENS_PER_PRICE) * self::OUTPUT_PRICE;
+
         return round($inputCost + $outputCost, 4);
     }
 

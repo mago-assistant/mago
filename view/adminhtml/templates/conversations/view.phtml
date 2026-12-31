@@ -250,10 +250,15 @@ if (!$conversation) {
 </div>
 
 <script>
-require(['MagoAssistant_Mago/js/markdown'], function(markdown) {
+require(['MagoAssistant_Mago/js/markdown', 'MagoAssistant_Mago/js/mago-ui'], function(markdown, MagoUI) {
+    // Widgets (```mago blocks: stats, tables, charts) render as in the chat panel, so an answer of a
+    // scheduled question, which is only read here, shows the same as when it was asked in the chat.
     var renderer = markdown.create({
         adminPath: '<?= $escaper->escapeJs($block->getAdminPath()) ?>',
-        tableLabel: '<?= $escaper->escapeJs(__('Table')) ?>'
+        tableLabel: '<?= $escaper->escapeJs(__('Table')) ?>',
+        renderFencedBlock: function(lang, code, resolveUrls) {
+            return lang === 'mago' && MagoUI ? (MagoUI.renderJson(code, resolveUrls) || '') : null;
+        }
     });
 
     // Re-render all assistant bodies the same way the chat panel does: sanitized, links and

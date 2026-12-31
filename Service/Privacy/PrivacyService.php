@@ -29,6 +29,14 @@ class PrivacyService
     }
 
     /**
+     * The conversation this request works in, as bound by beginConversation()
+     */
+    public function currentConversationId(): ?int
+    {
+        return $this->vault->conversationId();
+    }
+
+    /**
      * Tokens minted from now on stay in memory until releaseHeldTokens()
      */
     public function holdNewTokens(): void

@@ -142,6 +142,9 @@ bin/magento module:enable MageOS_AiBase MagoAssistant_Mago
 bin/magento setup:upgrade
 ```
 
+Using background jobs? See [running them in production](docs/jobs-and-automations.md#running-it-in-production)
+for the queue consumer, cron and what to do after a deploy.
+
 ## Configuration
 
 First add a provider under `Stores > Configuration > Mage-OS > AI Configuration`: pick the

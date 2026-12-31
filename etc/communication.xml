@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Mago Assistant
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:Communication/etc/communication.xsd">
+    <!-- A background job is waiting: the message carries its id and wakes the jobs consumer -->
+    <topic name="mago.jobs.run" request="string">
+        <handler name="mago.jobs.run.handler" type="MagoAssistant\Mago\Model\Job\RunJobsConsumer" method="execute"/>
+    </topic>
+</config>

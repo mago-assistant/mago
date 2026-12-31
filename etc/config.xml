@@ -37,6 +37,11 @@
             <addons>
                 <enabled>0</enabled>
             </addons>
+            <jobs>
+                <enabled>0</enabled>
+                <max_items_without_ai>1000</max_items_without_ai>
+                <time_budget_seconds>20</time_budget_seconds>
+            </jobs>
             <docs>
                 <enabled>0</enabled>
                 <source_repo>mage-os/mirror-commerce-admin.en</source_repo>

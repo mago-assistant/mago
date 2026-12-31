@@ -12,7 +12,8 @@
         },
         "index": {
             "MAGO_CONVERSATION_ADMIN_USER_ID": true,
-            "MAGO_CONVERSATION_FULLTEXT": true
+            "MAGO_CONVERSATION_FULLTEXT": true,
+            "MAGO_CONVERSATION_TITLE": true
         }
     },
     "mago_message": {
@@ -30,7 +31,8 @@
         },
         "constraint": {
             "PRIMARY": true,
-            "MAGO_MSG_CONV_ID": true
+            "MAGO_MSG_CONV_ID": true,
+            "MAGO_MESSAGE_CONVERSATION_ID_MAGO_CONVERSATION_ENTITY_ID": true
         },
         "index": {
             "MAGO_MESSAGE_CONVERSATION_ID": true,
@@ -46,10 +48,12 @@
         },
         "constraint": {
             "PRIMARY": true,
-            "MAGO_SKILL_PERM_USER_SKILL": true
+            "MAGO_SKILL_PERM_USER_SKILL": true,
+            "MAGO_SKILL_PERMISSION_ADMIN_USER_ID_SKILL_NAME": true
         },
         "index": {
-            "MAGO_SKILL_PERM_ADMIN_USER_ID": true
+            "MAGO_SKILL_PERM_ADMIN_USER_ID": true,
+            "MAGO_SKILL_PERMISSION_ADMIN_USER_ID": true
         }
     },
     "mago_usage_log": {
@@ -71,7 +75,8 @@
         },
         "constraint": {
             "PRIMARY": true,
-            "MAGO_USAGE_LOG_CONV_ID": true
+            "MAGO_USAGE_LOG_CONV_ID": true,
+            "MAGO_USAGE_LOG_CONVERSATION_ID_MAGO_CONVERSATION_ENTITY_ID": true
         },
         "index": {
             "MAGO_USAGE_LOG_ADMIN_USER_ID": true,
@@ -98,7 +103,8 @@
             "PRIMARY": true
         },
         "index": {
-            "MAGO_DOC_FULLTEXT": true
+            "MAGO_DOC_FULLTEXT": true,
+            "MAGO_DOC_TITLE_DESCRIPTION_TAGS_CONTENT": true
         }
     },
     "mago_pii_token": {
@@ -113,7 +119,8 @@
         "constraint": {
             "PRIMARY": true,
             "MAGO_PII_TOKEN_CONV_ID": true,
-            "MAGO_PII_TOKEN_CONVERSATION_ID_TOKEN": true
+            "MAGO_PII_TOKEN_CONVERSATION_ID_TOKEN": true,
+            "MAGO_PII_TOKEN_CONVERSATION_ID_MAGO_CONVERSATION_ENTITY_ID": true
         },
         "index": {
             "MAGO_PII_TOKEN_CONVERSATION_ID": true
@@ -139,14 +146,119 @@
             "MAGO_FLAG_CONV_ID": true,
             "MAGO_FLAG_MESSAGE_ID_UNIQUE": true,
             "MAGO_FLAG_MSG_ID": true,
-            "PRIMARY": true
+            "PRIMARY": true,
+            "MAGO_FLAG_MESSAGE_ID_MAGO_MESSAGE_ENTITY_ID": true,
+            "MAGO_FLAG_CONVERSATION_ID_MAGO_CONVERSATION_ENTITY_ID": true,
+            "MAGO_FLAG_MESSAGE_ID": true
         },
         "index": {
             "MAGO_FLAG_ADMIN_USER_ID": true,
             "MAGO_FLAG_CREATED_AT": true,
             "MAGO_FLAG_FULLTEXT": true,
             "MAGO_FLAG_RATING": true,
-            "MAGO_FLAG_STATUS": true
+            "MAGO_FLAG_STATUS": true,
+            "MAGO_FLAG_ANSWER_PREVIEW_NOTE_MODEL_SKILLS": true
+        }
+    },
+    "mago_job": {
+        "column": {
+            "entity_id": true,
+            "type": true,
+            "admin_user_id": true,
+            "conversation_id": true,
+            "title": true,
+            "definition": true,
+            "status": true,
+            "status_message": true,
+            "total_items": true,
+            "applied_items": true,
+            "failed_items": true,
+            "skipped_items": true,
+            "unverified_items": true,
+            "created_at": true,
+            "updated_at": true,
+            "started_at": true,
+            "finished_at": true,
+            "proposed_items": true,
+            "pause_after_items": true,
+            "ai_token_budget": true,
+            "ai_tokens_used": true
+        },
+        "index": {
+            "MAGO_JOB_STATUS": true,
+            "MAGO_JOB_ADMIN_USER_ID": true,
+            "MAGO_JOB_TITLE": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "MAGO_JOB_CONVERSATION_ID_MAGO_CONVERSATION_ENTITY_ID": true
+        }
+    },
+    "mago_job_item": {
+        "column": {
+            "entity_id": true,
+            "job_id": true,
+            "entity_type": true,
+            "entity_ref": true,
+            "payload": true,
+            "status": true,
+            "message": true,
+            "processed_at": true,
+            "label": true
+        },
+        "index": {
+            "MAGO_JOB_ITEM_JOB_ID_STATUS": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "MAGO_JOB_ITEM_JOB_ID_MAGO_JOB_ENTITY_ID": true
+        }
+    },
+    "mago_change_log": {
+        "column": {
+            "entity_id": true,
+            "source": true,
+            "admin_user_id": true,
+            "conversation_id": true,
+            "job_id": true,
+            "job_item_id": true,
+            "entity_type": true,
+            "entity_ref": true,
+            "store_id": true,
+            "status": true,
+            "message": true,
+            "changes": true,
+            "created_at": true,
+            "entity_label": true
+        },
+        "index": {
+            "MAGO_CHANGE_LOG_CREATED_AT": true,
+            "MAGO_CHANGE_LOG_ADMIN_USER_ID": true,
+            "MAGO_CHANGE_LOG_ENTITY_TYPE_ENTITY_REF": true,
+            "MAGO_CHANGE_LOG_JOB_ITEM_ID": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "MAGO_CHANGE_LOG_CONVERSATION_ID_MAGO_CONVERSATION_ENTITY_ID": true,
+            "MAGO_CHANGE_LOG_JOB_ID_MAGO_JOB_ENTITY_ID": true
+        }
+    },
+    "mago_data_file": {
+        "column": {
+            "entity_id": true,
+            "admin_user_id": true,
+            "file_name": true,
+            "columns": true,
+            "row_count": true,
+            "rows": true,
+            "created_at": true
+        },
+        "index": {
+            "MAGO_DATA_FILE_ADMIN_USER_ID": true,
+            "MAGO_DATA_FILE_CREATED_AT": true
+        },
+        "constraint": {
+            "PRIMARY": true
         }
     }
 }

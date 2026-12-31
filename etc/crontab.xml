@@ -6,6 +6,11 @@
         </job>
     </group>
     <group id="mago">
+        <!-- Background jobs start through the mago.jobs.run queue consumer; this picks up what the
+             consumer did not, in a short slice so it never holds up Magento's main cron process long -->
+        <job name="mago_run_jobs" instance="MagoAssistant\Mago\Cron\RunJobs" method="execute">
+            <schedule>* * * * *</schedule>
+        </job>
         <job name="mago_usage_clean_payloads" instance="MagoAssistant\Mago\Cron\CleanUsageLog" method="execute">
             <schedule>0 3 * * *</schedule>
         </job>
