@@ -22,7 +22,8 @@ final class Job
         public readonly string $statusMessage,
         public readonly ?int $pauseAfterItems = null,
         public readonly ?int $aiTokenBudget = null,
-        public readonly int $aiTokensUsed = 0
+        public readonly int $aiTokensUsed = 0,
+        public readonly ?\DateTimeImmutable $startsAt = null
     ) {
     }
 }

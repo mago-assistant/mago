@@ -56,6 +56,14 @@ final class JobCardTest extends TestCase
     }
 
     #[Test]
+    public function aJobForLaterOffersToOpenItNotToSeeChangesItHasNotMade(): void
+    {
+        $this->store->changeStatus($this->jobId, JobStatus::Scheduled);
+
+        self::assertSame('Open the job', $this->card->forJob($this->jobId)['action'] ?? null);
+    }
+
+    #[Test]
     public function itAsksTheAdminToReviewWhenChangesWaitForApproval(): void
     {
         foreach ([1, 2, 3, 4] as $itemId) {

@@ -156,7 +156,7 @@ class JobControl
     {
         $isCancelled = $this->jobs->transition(
             $jobId,
-            [JobStatus::Queued, JobStatus::Running, JobStatus::Paused],
+            [JobStatus::Scheduled, JobStatus::Queued, JobStatus::Running, JobStatus::Paused],
             JobStatus::Cancelled,
             (string)__('Cancelled by an admin.')
         );

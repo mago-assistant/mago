@@ -50,6 +50,30 @@ final class JobSchedulerTest extends TestCase
     }
 
     #[Test]
+    public function aJobForLaterWaitsUntilItsMomentAndIsThenStartedThroughTheQueue(): void
+    {
+        $startsAt = new \DateTimeImmutable('2026-12-21 06:00:00', new \DateTimeZone('UTC'));
+        $jobId = $this->scheduler()->queue(new NewJob(
+            self::JOB_TYPE,
+            self::ADMIN_USER_ID,
+            'Disable bags on Monday',
+            [],
+            [new NewJobItem('product', '1')],
+            startsAt: $startsAt
+        ));
+
+        $this->store->at($startsAt->modify('-1 minute'));
+        $this->scheduler()->startDueJobs();
+        $beforeItsMoment = [$this->store->getById($jobId)?->status, $this->starter->started()];
+        $this->store->at($startsAt);
+        $this->scheduler()->startDueJobs();
+
+        self::assertSame([JobStatus::Scheduled, []], $beforeItsMoment);
+        self::assertSame(JobStatus::Queued, $this->store->getById($jobId)?->status);
+        self::assertSame([$jobId], $this->starter->started());
+    }
+
+    #[Test]
     public function itDoesNotStartAJobThatWaitsForApproval(): void
     {
         $jobId = $this->scheduler()->queue(new NewJob(

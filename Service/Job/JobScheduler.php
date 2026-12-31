@@ -35,11 +35,20 @@ class JobScheduler
     {
         $this->assertAccepted($newJob);
         $jobId = $this->jobs->create($newJob);
-        if (!$newJob->awaitsApproval) {
+        if (!$newJob->awaitsApproval && $newJob->startsAt === null) {
             $this->jobStarter->start($jobId);
         }
 
         return $jobId;
+    }
+
+    /**
+     * Starts the scheduled jobs whose moment has come, through the queue like a job started right
+     * away, so the consumer runs them in one go instead of in cron's short slices
+     */
+    public function startDueJobs(): void
+    {
+        array_map(fn (int $jobId) => $this->jobStarter->start($jobId), $this->jobs->releaseDueJobs());
     }
 
     /**

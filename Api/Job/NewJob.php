@@ -32,7 +32,8 @@ final class NewJob
         public readonly ?int $conversationId = null,
         public readonly ?int $pauseAfterItems = null,
         public readonly ?int $aiTokenBudget = null,
-        public readonly bool $awaitsApproval = false
+        public readonly bool $awaitsApproval = false,
+        public readonly ?\DateTimeImmutable $startsAt = null
     ) {
     }
 }

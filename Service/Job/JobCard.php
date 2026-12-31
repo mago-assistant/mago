@@ -64,7 +64,7 @@ class JobCard
             $progress->isWaitingForApproval() => (string)($proposals === 1 ? __('Review and approve 1 change', $proposals) : __('Review and approve %1 changes', $proposals)),
             $job->status === JobStatus::Paused => (string)__('Check the results and resume'),
             $progress->displayStatus->needsAttention => (string)__('See what went wrong'),
-            $progress->isMoving() => (string)__('Open the job'),
+            $progress->isMoving(), $job->status === JobStatus::Scheduled => (string)__('Open the job'),
             default => (string)__('See the changes'),
         };
     }

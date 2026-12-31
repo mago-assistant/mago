@@ -140,6 +140,13 @@
                 <dataType>date</dataType>
             </settings>
         </column>
+        <column name="starts_at" class="Magento\Ui\Component\Listing\Columns\Date" component="Magento_Ui/js/grid/columns/date" sortOrder="92">
+            <settings>
+                <label translate="true">Starts At</label>
+                <filter>dateRange</filter>
+                <dataType>date</dataType>
+            </settings>
+        </column>
         <column name="finished_at" class="Magento\Ui\Component\Listing\Columns\Date" component="Magento_Ui/js/grid/columns/date" sortOrder="95">
             <settings>
                 <label translate="true">Finished At</label>

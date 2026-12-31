@@ -34,6 +34,7 @@ class Grid extends SearchResult implements SearchResultInterface
         'created_at',
         'started_at',
         'finished_at',
+        'starts_at',
     ];
 
     private const ATTENTION_FIELD = 'attention_items';

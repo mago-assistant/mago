@@ -21,6 +21,8 @@ use MagoAssistant\Mago\Model\Job\JobRepositoryInterface;
  */
 final class FakeJobStore implements JobRepositoryInterface, JobItemRepositoryInterface
 {
+    private ?\DateTimeImmutable $now = null;
+
     /** @var array<int, Job> */
     private array $jobs = [];
 
@@ -43,10 +45,16 @@ final class FakeJobStore implements JobRepositoryInterface, JobItemRepositoryInt
             $newJob->conversationId,
             $newJob->title,
             $newJob->definition,
-            $newJob->awaitsApproval ? JobStatus::Paused : JobStatus::Queued,
+            match (true) {
+                $newJob->awaitsApproval => JobStatus::Paused,
+                $newJob->startsAt !== null => JobStatus::Scheduled,
+                default => JobStatus::Queued,
+            },
             '',
             $newJob->pauseAfterItems,
-            $newJob->aiTokenBudget
+            $newJob->aiTokenBudget,
+            0,
+            $newJob->startsAt
         );
         foreach ($newJob->items as $newItem) {
             $itemId = count($this->items) + 1;
@@ -92,6 +100,32 @@ final class FakeJobStore implements JobRepositoryInterface, JobItemRepositoryInt
     public function markRunning(int $jobId): bool
     {
         return $this->transition($jobId, [JobStatus::Queued, JobStatus::Running], JobStatus::Running);
+    }
+
+    public function releaseDueJobs(): array
+    {
+        $due = array_keys(array_filter(
+            $this->jobs,
+            fn (Job $job): bool => $job->status === JobStatus::Scheduled && $job->startsAt !== null && $job->startsAt <= $this->now()
+        ));
+        array_map(fn (int $jobId) => $this->changeStatus($jobId, JobStatus::Queued), $due);
+
+        return $due;
+    }
+
+    /**
+     * The moment scheduled jobs are compared with; the real time unless a test sets one
+     */
+    public function at(\DateTimeImmutable $now): self
+    {
+        $this->now = $now;
+
+        return $this;
+    }
+
+    private function now(): \DateTimeImmutable
+    {
+        return $this->now ?? new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }
 
     public function changeStatus(int $jobId, JobStatus $status, string $message = ''): void
@@ -282,7 +316,8 @@ final class FakeJobStore implements JobRepositoryInterface, JobItemRepositoryInt
             $message,
             $pauseAfter,
             $budget,
-            $tokensUsed
+            $tokensUsed,
+            $job->startsAt
         );
     }
 

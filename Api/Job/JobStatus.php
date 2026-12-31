@@ -8,6 +8,8 @@ namespace MagoAssistant\Mago\Api\Job;
 
 enum JobStatus: string
 {
+    /** Waits for the moment the admin chose; cron queues it then */
+    case Scheduled = 'scheduled';
     case Queued = 'queued';
     case Running = 'running';
     case Paused = 'paused';
@@ -41,6 +43,7 @@ enum JobStatus: string
     public function label(): string
     {
         return (string)match ($this) {
+            self::Scheduled => __('Scheduled'),
             self::Queued => __('Queued'),
             self::Running => __('Running'),
             self::Paused => __('Paused'),

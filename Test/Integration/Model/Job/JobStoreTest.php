@@ -117,6 +117,23 @@ final class JobStoreTest extends TestCase
         self::assertSame([['field' => 'meta_description', 'old' => 'Old', 'new' => 'Written by michiel']], $this->sortedChanges($payload['proposed_changes']));
     }
 
+    #[Test]
+    public function aScheduledJobIsReleasedToTheQueueOnlyOnceItsMomentHasCome(): void
+    {
+        $utc = new \DateTimeZone('UTC');
+        $due = $this->fixture->createJob($this->fixture->products(1), false, 'Due', new \DateTimeImmutable('-2 minutes', $utc));
+        $later = $this->fixture->createJob($this->fixture->products(1), false, 'Later', new \DateTimeImmutable('+2 hours', $utc));
+
+        $released = $this->jobs->releaseDueJobs();
+
+        self::assertContains($due, $released);
+        self::assertNotContains($later, $released);
+        self::assertSame(JobStatus::Queued, $this->jobs->getById($due)?->status);
+        self::assertSame(JobStatus::Scheduled, $this->jobs->getById($later)?->status);
+        self::assertNotNull($this->jobs->getById($later)?->startsAt);
+        self::assertNotSame($later, $this->jobs->nextRunnable($due)?->id, 'A job for later is never picked up early');
+    }
+
     /**
      * @param list<array<string, ?string>> $changes
      * @return list<array<string, ?string>>
