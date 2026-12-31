@@ -320,6 +320,34 @@ final class ChatManagementTest extends TestCase
         self::assertNotContains('', array_column($this->chatService->messages, 'content'));
     }
 
+    /**
+     * Issue #502: the AI proposed the next change after a confirmed one, and the caller got an
+     * empty answer with nothing to confirm
+     */
+    #[Test]
+    public function aChangeProposedAfterAConfirmedOneCanBeConfirmedToo(): void
+    {
+        $email = $this->vault->tokenise('jan@example.com', 'email');
+        $next = ['id' => 'call_2', 'name' => 'notes', 'input' => ['to' => $email], 'caution' => true];
+        $this->chatService->response = ['content' => '', 'tool_calls' => [$next], 'pending_confirmation' => true];
+
+        $first = $this->decode($this->chatManagement->confirmAction($this->messageId));
+
+        self::assertTrue($first['pending_confirmation'] ?? null);
+        self::assertSame([$next], $first['tool_calls']);
+        self::assertSame('jan@example.com', $first['tool_calls_display'][0]['input']['to']);
+
+        $this->chatService->response = ['content' => 'Both are done.', 'tool_calls' => []];
+        $refused = $this->decode($this->chatManagement->confirmAction($first['message_id']));
+        $second = $this->decode($this->chatManagement->confirmAction($first['message_id'], true));
+
+        self::assertStringContainsString('understand what it changes', (string)($refused['error'] ?? ''));
+        self::assertSame([['action' => 'create_rule'], ['to' => $email]], $this->chatService->inputs());
+        self::assertSame(['call_1', 'call_2'], array_column($this->chatService->messages, 'tool_call_id'));
+        self::assertSame('Both are done.', $second['content']);
+        self::assertFalse($second['pending_confirmation']);
+    }
+
     #[Test]
     public function aResultDoesNotAnswerAnotherTurnWithTheSameCallId(): void
     {

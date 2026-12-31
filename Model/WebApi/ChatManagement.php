@@ -75,31 +75,9 @@ class ChatManagement implements ChatManagementInterface
 
             $response = $this->chatService->processMessage($formattedMessages, $conversationId, $adminUserId);
 
-            $pendingConfirmation = !empty($response['pending_confirmation']);
-            $messageId = $this->conversationRepository->addMessage(
-                $conversationId,
-                'assistant',
-                $response['content'] ?? '',
-                $response['tool_calls'] ?? null,
-                $pendingConfirmation
+            return $this->toJson(
+                ['conversation_id' => $conversationId] + $this->storedAnswer($conversationId, $response)
             );
-
-            // Display copies for the caller (#97 decision 5); stored copies stay tokenised, and the
-            // canonical tool_calls stay tokenised too so a confirm re-reads them from the store.
-            $toolCallsDisplay = [];
-            foreach (($response['tool_calls'] ?? []) as $tc) {
-                $tc['input'] = $this->privacyService->rehydrateArguments($tc['input'] ?? []);
-                $toolCallsDisplay[] = $this->withDisplayStatus($this->withDisplayImpacts($this->withDisplayCalls($tc)));
-            }
-
-            return $this->toJson([
-                'conversation_id' => $conversationId,
-                'message_id' => $messageId,
-                'content' => $this->privacyService->displayText((string)($response['content'] ?? '')),
-                'tool_calls' => $response['tool_calls'] ?? [],
-                'tool_calls_display' => $toolCallsDisplay,
-                'pending_confirmation' => $pendingConfirmation,
-            ]);
         } catch (\Throwable $e) {
             return $this->toJson(['error' => $this->errorReporter->report('ChatManagement::sendMessage', $e)]);
         }
@@ -297,21 +275,52 @@ class ChatManagement implements ChatManagementInterface
             $formattedMessages = $this->formatMessagesForAi($messages);
             $response = $this->chatService->processMessage($formattedMessages, $conversationId, $adminUserId);
 
-            $responseMessageId = $this->conversationRepository->addMessage(
-                $conversationId,
-                'assistant',
-                $response['content'] ?? ''
+            return $this->toJson(
+                ['success' => true]
+                + $this->storedAnswer($conversationId, $response)
+                + ['tool_results' => $results]
             );
-
-            return $this->toJson([
-                'success' => true,
-                'message_id' => $responseMessageId,
-                'content' => $this->privacyService->displayText((string)($response['content'] ?? '')),
-                'tool_results' => $results,
-            ]);
         } catch (\Throwable $e) {
             return $this->toJson(['error' => $this->errorReporter->report('ChatManagement::confirmAction', $e)]);
         }
+    }
+
+    /**
+     * Store the AI's answer and return it for the caller. The answer to a confirmed action can
+     * propose the next one, so both endpoints need its calls and its pending state (#502).
+     *
+     * @param array<string, mixed> $response
+     * @return array<string, mixed>
+     */
+    private function storedAnswer(int $conversationId, array $response): array
+    {
+        $toolCalls = $response['tool_calls'] ?? [];
+        $pendingConfirmation = !empty($response['pending_confirmation']);
+        $messageId = $this->conversationRepository->addMessage(
+            $conversationId,
+            'assistant',
+            $response['content'] ?? '',
+            $toolCalls,
+            $pendingConfirmation
+        );
+
+        // Display copies for the caller (#97 decision 5); stored copies stay tokenised, and the
+        // canonical tool_calls stay tokenised too so a confirm re-reads them from the store.
+        $toolCallsDisplay = [];
+        foreach ($toolCalls as $toolCall) {
+            $toolCall['input'] = $this->privacyService->rehydrateArguments($toolCall['input'] ?? []);
+            $toolCallsDisplay[] = $this->withDisplayStatus(
+                $this->withDisplayImpacts($this->withDisplayCalls($toolCall))
+            );
+        }
+
+        return [
+            'message_id' => $messageId,
+            'content' => $this->privacyService->displayText((string)($response['content'] ?? '')),
+            'tool_calls' => $toolCalls,
+            'tool_calls_display' => $toolCallsDisplay,
+            'pending_confirmation' => $pendingConfirmation,
+        ];
     }
 
     public function rejectAction(int $messageId): string
