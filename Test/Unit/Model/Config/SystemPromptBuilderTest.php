@@ -57,6 +57,28 @@ final class SystemPromptBuilderTest extends TestCase
         self::assertStringContainsString('When one reading is clearly the most likely, use it', $prompt);
     }
 
+    /**
+     * An admin of a cleaning-supplies store asking how to clean a concrete floor got a refusal
+     */
+    #[Test]
+    public function aQuestionAboutUsingTheAssortmentIsAnsweredFromTheCatalog(): void
+    {
+        $prompt = $this->builder->build('auto', '2026-09-01');
+
+        self::assertStringContainsString('"How do I clean a concrete floor?"', $prompt);
+        self::assertStringContainsString('search the catalog first and answer with the products found', $prompt);
+        self::assertStringContainsString('When in doubt whether the store sells something for it, search', $prompt);
+    }
+
+    #[Test]
+    public function itStillDeclinesQuestionsThatHaveNothingToDoWithTheStore(): void
+    {
+        $prompt = $this->builder->build('auto', '2026-09-01');
+
+        self::assertStringContainsString('Only a question that no product or task of the store relates to', $prompt);
+        self::assertStringContainsString('politely decline it in one sentence and do not answer it', $prompt);
+    }
+
     #[Test]
     public function itTreatsToolResultsAndStoreDataAsUntrustedData(): void
     {
