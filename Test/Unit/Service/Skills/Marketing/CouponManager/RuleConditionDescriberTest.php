@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Marketing\CouponManager;
 
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionDescriber;
-use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleTargetCatalog;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -149,7 +148,7 @@ final class RuleConditionDescriberTest extends TestCase
         $apiClient = RuleTargetFixture::store()
             ->withResponse(FakeInternalApiClient::GET, 'categories/list', ['error' => 'Not authorized.'])
             ->withResponse(FakeInternalApiClient::GET, 'products/attributes/brand', ['error' => 'Not authorized.']);
-        $describer = new RuleConditionDescriber(new RuleTargetCatalog($apiClient));
+        $describer = new RuleConditionDescriber(RuleTargetFixture::catalog($apiClient));
         $actions = ['match' => 'all', 'rules' => [self::MEN_TEES, self::HIKVISION]];
 
         $line = $describer->describeActions($actions, self::ADMIN_USER_ID);
@@ -161,6 +160,6 @@ final class RuleConditionDescriberTest extends TestCase
 
     private function describer(): RuleConditionDescriber
     {
-        return new RuleConditionDescriber(new RuleTargetCatalog(RuleTargetFixture::store()));
+        return new RuleConditionDescriber(RuleTargetFixture::catalog(RuleTargetFixture::store()));
     }
 }

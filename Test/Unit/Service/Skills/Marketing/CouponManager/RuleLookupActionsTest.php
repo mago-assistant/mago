@@ -10,7 +10,6 @@ use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\GetRuleAction;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\ListRulesAction;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionDescriber;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionReader;
-use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleTargetCatalog;
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleState;
 use MagoAssistant\Mago\Service\Time\StoreTime;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
@@ -193,7 +192,7 @@ class RuleLookupActionsTest extends TestCase
             $this->secureAdminUrl(),
             $this->ruleState(),
             new RuleConditionReader(),
-            new RuleConditionDescriber(new RuleTargetCatalog($this->apiClient))
+            new RuleConditionDescriber(RuleTargetFixture::catalog($this->apiClient))
         );
     }
 

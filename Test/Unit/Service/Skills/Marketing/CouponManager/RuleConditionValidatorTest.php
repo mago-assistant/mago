@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Marketing\CouponManager;
 
 use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleConditionValidator;
-use MagoAssistant\Mago\Service\Skills\Marketing\CouponManager\RuleTargetCatalog;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -124,7 +123,7 @@ final class RuleConditionValidatorTest extends TestCase
             'error' => 'The consumer isn\'t authorized to access Magento_Catalog::categories.',
         ]);
 
-        $error = (new RuleConditionValidator(new RuleTargetCatalog($apiClient)))->findTargetError(
+        $error = (new RuleConditionValidator(RuleTargetFixture::catalog($apiClient)))->findTargetError(
             null,
             ['rules' => [['attribute' => 'category_ids', 'operator' => 'in', 'value' => ['16']]]],
             self::ADMIN_USER_ID
@@ -280,6 +279,6 @@ final class RuleConditionValidatorTest extends TestCase
 
     private function validator(): RuleConditionValidator
     {
-        return new RuleConditionValidator(new RuleTargetCatalog(RuleTargetFixture::store()));
+        return new RuleConditionValidator(RuleTargetFixture::catalog(RuleTargetFixture::store()));
     }
 }
