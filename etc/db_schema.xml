@@ -238,7 +238,59 @@
         </index>
     </table>
 
+    <table name="mago_automation" resource="default" engine="innodb" comment="Mago Automations">
+        <column xsi:type="int" name="entity_id" unsigned="true" nullable="false" identity="true" comment="Entity ID"/>
+        <column xsi:type="int" name="admin_user_id" unsigned="true" nullable="false" comment="Admin user who approved it and that it runs as"/>
+        <column xsi:type="varchar" name="name" nullable="false" length="255" comment="Name"/>
+        <column xsi:type="varchar" name="type" nullable="false" length="64" comment="Automation type, the key of its handler"/>
+        <column xsi:type="mediumtext" name="definition" nullable="false" comment="What it does, JSON"/>
+        <column xsi:type="text" name="schedule" nullable="false" comment="When it runs, JSON"/>
+        <column xsi:type="text" name="recipients" nullable="true" comment="Who is notified, JSON"/>
+        <column xsi:type="mediumtext" name="state" nullable="true" comment="What the last run saw, JSON"/>
+        <column xsi:type="varchar" name="status" nullable="false" length="20" default="active" comment="active, paused"/>
+        <column xsi:type="text" name="status_message" nullable="true" comment="Why it is paused"/>
+        <column xsi:type="timestamp" name="next_run_at" nullable="true" comment="Next run, UTC"/>
+        <column xsi:type="timestamp" name="last_run_at" nullable="true" comment="Last run, UTC"/>
+        <column xsi:type="varchar" name="last_run_status" nullable="true" length="20" comment="Outcome of the last run"/>
+        <column xsi:type="timestamp" name="created_at" nullable="false" default="CURRENT_TIMESTAMP" comment="Created At"/>
+        <column xsi:type="timestamp" name="updated_at" nullable="false" default="CURRENT_TIMESTAMP" on_update="true" comment="Updated At"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="entity_id"/>
+        </constraint>
+        <index referenceId="MAGO_AUTOMATION_STATUS_NEXT_RUN" indexType="btree">
+            <column name="status"/>
+            <column name="next_run_at"/>
+        </index>
+        <index referenceId="MAGO_AUTOMATION_ADMIN_USER_ID" indexType="btree">
+            <column name="admin_user_id"/>
+        </index>
+        <index referenceId="MAGO_AUTOMATION_FULLTEXT" indexType="fulltext">
+            <column name="name"/>
+        </index>
+    </table>
 
+    <table name="mago_automation_run" resource="default" engine="innodb" comment="Mago Automation Runs">
+        <column xsi:type="int" name="entity_id" unsigned="true" nullable="false" identity="true" comment="Entity ID"/>
+        <column xsi:type="int" name="automation_id" unsigned="true" nullable="false" comment="Automation ID"/>
+        <column xsi:type="varchar" name="status" nullable="false" length="20" default="running" comment="running, succeeded, nothing_to_do, needs_attention, failed"/>
+        <column xsi:type="text" name="summary" nullable="true" comment="What the run did, one line"/>
+        <column xsi:type="int" name="conversation_id" unsigned="true" nullable="true" comment="Conversation with the answer"/>
+        <column xsi:type="int" name="job_id" unsigned="true" nullable="true" comment="Job with the changes"/>
+        <column xsi:type="int" name="notified_count" unsigned="true" nullable="false" default="0" comment="Notifications sent"/>
+        <column xsi:type="varchar" name="notified_to" nullable="true" length="255" comment="Who was notified, in words"/>
+        <column xsi:type="timestamp" name="started_at" nullable="false" default="CURRENT_TIMESTAMP" comment="Started At"/>
+        <column xsi:type="timestamp" name="finished_at" nullable="true" comment="Finished At"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="entity_id"/>
+        </constraint>
+        <constraint xsi:type="foreign" referenceId="MAGO_AUTOMATION_RUN_AUTOMATION_ID" table="mago_automation_run" column="automation_id" referenceTable="mago_automation" referenceColumn="entity_id" onDelete="CASCADE"/>
+        <constraint xsi:type="foreign" referenceId="MAGO_AUTOMATION_RUN_CONV_ID" table="mago_automation_run" column="conversation_id" referenceTable="mago_conversation" referenceColumn="entity_id" onDelete="SET NULL"/>
+        <constraint xsi:type="foreign" referenceId="MAGO_AUTOMATION_RUN_JOB_ID" table="mago_automation_run" column="job_id" referenceTable="mago_job" referenceColumn="entity_id" onDelete="SET NULL"/>
+        <index referenceId="MAGO_AUTOMATION_RUN_AUTOMATION_STARTED" indexType="btree">
+            <column name="automation_id"/>
+            <column name="started_at"/>
+        </index>
+    </table>
 
     <table name="mago_data_file" resource="default" engine="innodb" comment="Mago Uploaded Data Files">
         <column xsi:type="int" name="entity_id" unsigned="true" nullable="false" identity="true" comment="Entity ID"/>
@@ -261,7 +313,7 @@
 
     <table name="mago_change_log" resource="default" engine="innodb" comment="Mago Change Log">
         <column xsi:type="int" name="entity_id" unsigned="true" nullable="false" identity="true" comment="Entity ID"/>
-        <column xsi:type="varchar" name="source" nullable="false" length="20" comment="Where the change came from, e.g. job"/>
+        <column xsi:type="varchar" name="source" nullable="false" length="20" comment="chat, job or automation"/>
         <column xsi:type="int" name="admin_user_id" unsigned="true" nullable="false" comment="Admin user who approved the change"/>
         <column xsi:type="int" name="conversation_id" unsigned="true" nullable="true" comment="Conversation ID"/>
         <column xsi:type="int" name="job_id" unsigned="true" nullable="true" comment="Job ID"/>

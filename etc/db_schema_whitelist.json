@@ -260,5 +260,55 @@
         "constraint": {
             "PRIMARY": true
         }
+    },
+    "mago_automation": {
+        "column": {
+            "entity_id": true,
+            "admin_user_id": true,
+            "name": true,
+            "type": true,
+            "definition": true,
+            "schedule": true,
+            "recipients": true,
+            "state": true,
+            "status": true,
+            "status_message": true,
+            "next_run_at": true,
+            "last_run_at": true,
+            "last_run_status": true,
+            "created_at": true,
+            "updated_at": true
+        },
+        "index": {
+            "MAGO_AUTOMATION_STATUS_NEXT_RUN_AT": true,
+            "MAGO_AUTOMATION_ADMIN_USER_ID": true,
+            "MAGO_AUTOMATION_NAME": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "mago_automation_run": {
+        "column": {
+            "entity_id": true,
+            "automation_id": true,
+            "status": true,
+            "summary": true,
+            "conversation_id": true,
+            "job_id": true,
+            "notified_count": true,
+            "started_at": true,
+            "finished_at": true,
+            "notified_to": true
+        },
+        "index": {
+            "MAGO_AUTOMATION_RUN_AUTOMATION_ID_STARTED_AT": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "MAGO_AUTOMATION_RUN_AUTOMATION_ID_MAGO_AUTOMATION_ENTITY_ID": true,
+            "MAGO_AUTOMATION_RUN_CONVERSATION_ID_MAGO_CONVERSATION_ENTITY_ID": true,
+            "MAGO_AUTOMATION_RUN_JOB_ID_MAGO_JOB_ENTITY_ID": true
+        }
     }
 }

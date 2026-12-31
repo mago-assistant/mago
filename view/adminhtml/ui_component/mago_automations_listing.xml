@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<listing xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Ui:etc/ui_configuration.xsd">
+
+    <argument name="data" xsi:type="array">
+        <item name="js_config" xsi:type="array">
+            <item name="provider" xsi:type="string">mago_automations_listing.mago_automations_listing_data_source</item>
+        </item>
+    </argument>
+
+    <settings>
+        <spinner>mago_automations_columns</spinner>
+        <deps>
+            <dep>mago_automations_listing.mago_automations_listing_data_source</dep>
+        </deps>
+    </settings>
+
+    <dataSource name="mago_automations_listing_data_source" component="Magento_Ui/js/grid/provider">
+        <settings>
+            <updateUrl path="mui/index/render"/>
+        </settings>
+        <aclResource>MagoAssistant_Mago::automations</aclResource>
+        <dataProvider class="Magento\Framework\View\Element\UiComponent\DataProvider\DataProvider"
+                      name="mago_automations_listing_data_source">
+            <settings>
+                <requestFieldName>id</requestFieldName>
+                <primaryFieldName>entity_id</primaryFieldName>
+            </settings>
+        </dataProvider>
+    </dataSource>
+
+    <listingToolbar name="listing_top">
+        <bookmark name="bookmarks"/>
+        <columnsControls name="columns_controls"/>
+        <filterSearch name="fulltext"/>
+        <filters name="listing_filters"/>
+        <paging name="listing_paging"/>
+    </listingToolbar>
+
+    <columns name="mago_automations_columns">
+        <settings>
+            <!-- A click anywhere on a row opens it, like the order grid -->
+            <childDefaults>
+                <param name="fieldAction" xsi:type="array">
+                    <item name="provider" xsi:type="string">mago_automations_listing.mago_automations_listing.mago_automations_columns.actions</item>
+                    <item name="target" xsi:type="string">applyAction</item>
+                    <item name="params" xsi:type="array">
+                        <item name="0" xsi:type="string">view</item>
+                        <item name="1" xsi:type="string">${ $.$data.rowIndex }</item>
+                    </item>
+                </param>
+            </childDefaults>
+        </settings>
+        <column name="entity_id" sortOrder="10">
+            <settings>
+                <label translate="true">ID</label>
+                <filter>textRange</filter>
+                <sorting>desc</sorting>
+            </settings>
+        </column>
+        <column name="name" sortOrder="20">
+            <settings>
+                <label translate="true">Automation</label>
+                <filter>text</filter>
+            </settings>
+        </column>
+        <column name="type" class="MagoAssistant\Mago\Ui\Component\Listing\Column\AutomationColumns" sortOrder="30">
+            <argument name="data" xsi:type="array">
+                <item name="show" xsi:type="string">type</item>
+            </argument>
+            <settings>
+                <options class="MagoAssistant\Mago\Service\Automation\AutomationTypes"/>
+                <filter>select</filter>
+                <label translate="true">Kind</label>
+            </settings>
+        </column>
+        <column name="schedule" class="MagoAssistant\Mago\Ui\Component\Listing\Column\AutomationColumns" sortOrder="40">
+            <argument name="data" xsi:type="array">
+                <item name="show" xsi:type="string">schedule</item>
+            </argument>
+            <settings>
+                <label translate="true">When</label>
+                <sortable>false</sortable>
+            </settings>
+        </column>
+        <column name="status" class="MagoAssistant\Mago\Ui\Component\Listing\Column\AutomationColumns" sortOrder="50">
+            <argument name="data" xsi:type="array">
+                <item name="show" xsi:type="string">status</item>
+            </argument>
+            <settings>
+                <bodyTmpl>ui/grid/cells/html</bodyTmpl>
+                <label translate="true">Status</label>
+            </settings>
+        </column>
+        <column name="next_run_at" class="MagoAssistant\Mago\Ui\Component\Listing\Column\AutomationNextRunColumn" component="Magento_Ui/js/grid/columns/date" sortOrder="60">
+            <settings>
+                <label translate="true">Next Run</label>
+                <dataType>date</dataType>
+            </settings>
+        </column>
+        <column name="last_run_at" class="Magento\Ui\Component\Listing\Columns\Date" component="Magento_Ui/js/grid/columns/date" sortOrder="70">
+            <settings>
+                <label translate="true">Last Run</label>
+                <dataType>date</dataType>
+            </settings>
+        </column>
+        <column name="last_run_status" class="MagoAssistant\Mago\Ui\Component\Listing\Column\AutomationColumns" sortOrder="80">
+            <argument name="data" xsi:type="array">
+                <item name="show" xsi:type="string">last_result</item>
+            </argument>
+            <settings>
+                <bodyTmpl>ui/grid/cells/html</bodyTmpl>
+                <label translate="true">Last Result</label>
+            </settings>
+        </column>
+        <column name="owner" sortOrder="90">
+            <settings>
+                <label translate="true">Runs As</label>
+                <filter>text</filter>
+            </settings>
+        </column>
+        <actionsColumn name="actions" class="MagoAssistant\Mago\Ui\Component\Listing\Column\AutomationActions" sortOrder="100">
+            <settings>
+                <label translate="true">Actions</label>
+                <indexField>entity_id</indexField>
+            </settings>
+        </actionsColumn>
+    </columns>
+</listing>

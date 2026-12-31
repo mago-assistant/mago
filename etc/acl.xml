@@ -33,6 +33,9 @@
                         <resource id="MagoAssistant_Mago::jobs_manage" title="Pause, Resume, Cancel, Retry and Approve Jobs" sortOrder="10"/>
                     </resource>
                     <resource id="MagoAssistant_Mago::change_log" title="View Change Log" sortOrder="90"/>
+                    <resource id="MagoAssistant_Mago::automations" title="View Automations" sortOrder="100">
+                        <resource id="MagoAssistant_Mago::automations_manage" title="Create, Pause and Delete Automations" sortOrder="10"/>
+                    </resource>
                 </resource>
             </resource>
         </resources>

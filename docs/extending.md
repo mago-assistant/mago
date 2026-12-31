@@ -16,7 +16,7 @@ Today the PHP contracts are the interfaces under `Api/`, including:
 | `Api\ConversationRepositoryInterface` | Read and write conversations and messages, scoped to an admin user |
 | `Api\Tool\*`, `Api\Skill\*` | Add tools and skills, see [building-a-tool.md](building-a-tool.md) and [skills-architecture.md](skills-architecture.md) |
 | `Api\Config\RepositoryInterface`, `Api\Privacy\*`, `Api\Command\*` | Configuration, privacy classes, slash commands |
-| `Api\Job\JobHandlerInterface` | Background jobs, see [jobs-and-automations.md](jobs-and-automations.md) |
+| `Api\Job\JobHandlerInterface`, `Api\Automation\AutomationHandlerInterface` | Background jobs and scheduled automations, see [jobs-and-automations.md](jobs-and-automations.md) |
 
 Some methods on an `@api` interface are marked as the confirmation card's own protocol. They are
 frozen with the rest, but you should not call them from another module. The docblock of the interface

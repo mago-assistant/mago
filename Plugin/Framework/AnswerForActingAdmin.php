@@ -13,7 +13,7 @@ use MagoAssistant\Mago\Service\Acl\ActingAdmin;
 
 /**
  * Magento's permission check for background work. Cron and the queue consumer have no admin session,
- * so while a job runs as an admin, Magento's Authorization answers with that admin's ACL.
+ * so while a job or automation runs as an admin, Magento's Authorization answers with that admin's ACL.
  * Outside that work, which is every normal request, Magento's own check runs unchanged. An admin that
  * is disabled or deleted is allowed nothing.
  */

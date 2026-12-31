@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<include xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_include.xsd">
+    <group id="automations" translate="label comment" sortOrder="37" showInDefault="1" showInWebsite="0" showInStore="0">
+        <label>Automations</label>
+        <comment><![CDATA[Lets admins set up checks and questions that Mago runs on a schedule, such as a daily sales briefing or "tell me when a product sells out". Each one is approved once in the chat and runs as the admin who approved it. Manage them under Stores &gt; Mago Assistant &gt; Automations.]]></comment>
+        <field id="enabled" translate="label comment" type="select" sortOrder="10" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Enable automations</label>
+            <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+            <comment><![CDATA[Needs Magento cron to be running. Automations that change products also need Background Jobs to be enabled.]]></comment>
+        </field>
+        <field id="max_changes_per_run" translate="label comment" type="text" sortOrder="20" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Most products one run may change</label>
+            <validate>required-entry validate-digits validate-greater-than-zero</validate>
+            <comment>When a run would change more products than this (default 50), the changes wait for your approval in a background job instead of being saved. This protects against, for example, a failed stock import that makes every product look sold out.</comment>
+            <depends><field id="enabled">1</field></depends>
+        </field>
+        <field id="email_identity" translate="label comment" type="select" sortOrder="30" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+            <label>Send emails as</label>
+            <source_model>Magento\Config\Model\Config\Source\Email\Identity</source_model>
+            <comment>The sender of the emails automations send.</comment>
+            <depends><field id="enabled">1</field></depends>
+        </field>
+    </group>
+</include>

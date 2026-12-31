@@ -11,7 +11,7 @@ define([
     'use strict';
 
     /**
-     * Posts an action on a job with the form key, after a confirmation whose buttons
+     * Posts an action on a job or an automation with the form key, after a confirmation whose buttons
      * say what they do ("Keep the job" / "Cancel the job") instead of a plain OK and Cancel. An action
      * with ajax set is sent in the background and the page updates in place, so the admin keeps their
      * place in a long list; the others reload the page.
