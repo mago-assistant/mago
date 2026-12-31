@@ -53,7 +53,8 @@ class RecipientResolver implements RecipientResolverInterface
         return new Recipient(
             $admin['email'],
             trim($admin['firstname'] . ' ' . $admin['lastname']),
-            $this->adminAccess->isAllowed((int)$admin['user_id'], self::CUSTOMER_DATA_RESOURCE)
+            $this->adminAccess->isAllowed((int)$admin['user_id'], self::CUSTOMER_DATA_RESOURCE),
+            (int)$admin['user_id']
         );
     }
 }

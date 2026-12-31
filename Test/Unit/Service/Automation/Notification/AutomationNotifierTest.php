@@ -66,6 +66,20 @@ final class AutomationNotifierTest extends TestCase
     }
 
     #[Test]
+    public function onlyTheOwnerGetsALinkToAskMagoAboutTheAnswer(): void
+    {
+        $this->notifier([
+            new Recipient('owner@shop.test', 'Owner', true, 7),
+            new Recipient('manager@shop.test', 'Manager', true, 8),
+            new Recipient('agency@example.com', 'agency@example.com', false),
+        ])->notify($this->automation(), $this->runResult('Sales were up.'));
+
+        self::assertStringEndsWith('mago/automations/view/id/3/follow_up/' . self::CONVERSATION_ID . '/', (string)$this->channel->followUpUrlFor('owner@shop.test'));
+        self::assertSame('', $this->channel->followUpUrlFor('manager@shop.test'));
+        self::assertSame('', $this->channel->followUpUrlFor('agency@example.com'));
+    }
+
+    #[Test]
     public function itPutsOnlyTheSummaryInTheAdminInboxWhenNobodyGetsAnEmail(): void
     {
         $this->notifier([])->notify($this->automation(), $this->runResult('Best customer: ' . $this->token));

@@ -427,9 +427,39 @@ define([
             });
         }
 
+        // "Ask Mago about this" under an automation's answer: opens that run's conversation, so the
+        // admin asks on with the report as context. The email's link does the same on arrival.
+        function openConversation(conversationId) {
+            if (!conversationId) return;
+            if (showingHistory) hideHistory();
+            if (showingLog) hideLog();
+            if (showingProcesses) hideProcesses();
+            core.loadConversation(conversationId);
+            openPanel();
+        }
+
+        document.addEventListener('click', function (event) {
+            var trigger = event.target.closest ? event.target.closest('[data-mago-follow-up]') : null;
+            if (!trigger) return;
+            event.preventDefault();
+            openConversation(parseInt(trigger.getAttribute('data-mago-follow-up'), 10) || null);
+        });
+
+        // The email's "Ask Mago about this" link opens its conversation instead of the one the panel
+        // had, and only once: the address loses the follow_up part, so a reload does not open it again
+        var followUpOnLoad = document.querySelector('[data-mago-follow-up-on-load]');
+        var followUpId = followUpOnLoad ? (parseInt(followUpOnLoad.getAttribute('data-mago-follow-up-on-load'), 10) || null) : null;
+        if (followUpId && window.history && window.history.replaceState) {
+            window.history.replaceState(
+                window.history.state,
+                '',
+                window.location.href.replace(/\/follow_up\/\d+/, '').replace(/([?&])follow_up=\d+&?/, '$1').replace(/[?&]$/, '')
+            );
+        }
+
         // Restore state from sessionStorage on page load
         try {
-            var wasOpen = sessionStorage.getItem(SS_KEY_OPEN) === '1';
+            var wasOpen = sessionStorage.getItem(SS_KEY_OPEN) === '1' && !followUpId;
             var savedConv = sessionStorage.getItem(SS_KEY_CONV);
             var wasFullsize = sessionStorage.getItem(SS_KEY_FULL) === '1';
             if (wasOpen) {
@@ -445,6 +475,11 @@ define([
                 openPanel();
             }
         } catch (e) {}
+
+        if (followUpId) {
+            if (sessionStorage.getItem(SS_KEY_FULL) === '1') setFullsize(true);
+            openConversation(followUpId);
+        }
 
         return {
             open: openPanel,

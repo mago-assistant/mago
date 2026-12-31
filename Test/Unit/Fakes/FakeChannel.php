@@ -22,6 +22,9 @@ final class FakeChannel implements ChannelInterface
 
     private string $unreachable = '';
 
+    /** @var array<string, string> */
+    private array $followUpUrls = [];
+
     public function givenUnreachable(string $email): self
     {
         $this->unreachable = $email;
@@ -29,12 +32,21 @@ final class FakeChannel implements ChannelInterface
         return $this;
     }
 
-    public function email(Recipient $recipient, string $subject, string $html, string $automationUrl, string $jobUrl): void
+    public function email(Recipient $recipient, string $subject, string $html, string $automationUrl, string $jobUrl, string $followUpUrl = ''): void
     {
         if ($recipient->email === $this->unreachable) {
             throw new \RuntimeException('Connection refused');
         }
         $this->emails[] = ['to' => $recipient->email, 'subject' => $subject, 'html' => $html];
+        $this->followUpUrls[$recipient->email] = $followUpUrl;
+    }
+
+    /**
+     * The "Ask Mago about this" link each recipient got; empty when they got none
+     */
+    public function followUpUrlFor(string $email): ?string
+    {
+        return $this->followUpUrls[$email] ?? null;
     }
 
     public function inbox(string $subject, string $summary, string $automationUrl, bool $isProblem): void
