@@ -13,6 +13,7 @@ use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Controller\ResultInterface;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
+use MagoAssistant\Mago\Service\Ai\ChatService;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Flag\FlagRepository;
 use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
@@ -55,7 +56,7 @@ class Load extends Action implements HttpPostActionInterface
             }
 
             $conversation = $this->conversationRepository->getByIdForUser($conversationId, $adminUserId);
-            $messages = $this->conversationRepository->getMessages($conversationId);
+            $messages = $this->withoutStoredReadResults($this->conversationRepository->getMessages($conversationId));
 
             // Stored messages are tokenised and go out that way, with the conversation's own vault
             // values beside them: the panel renders each message first and only then puts the
@@ -81,6 +82,32 @@ class Load extends Action implements HttpPostActionInterface
         } catch (\Throwable $e) {
             return $result->setData(['error' => $this->errorReporter->report('Load Controller', $e)]);
         }
+    }
+
+    /**
+     * The results of a turn's stored lookups are for the AI on the next turns; the panel draws the
+     * lookups from the row of their calls and never shows a result, so the results stay here, and
+     * so do the values behind the tokens in them.
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return list<array<string, mixed>>
+     */
+    private function withoutStoredReadResults(array $messages): array
+    {
+        $readIds = [];
+        foreach ($messages as $message) {
+            foreach ($this->toolCallsOf($message) as $toolCall) {
+                if (($toolCall[ChatService::STORED_READ] ?? false) === true) {
+                    $readIds[(string)($toolCall['id'] ?? '')] = true;
+                }
+            }
+        }
+
+        return array_values(array_filter(
+            $messages,
+            static fn (array $message): bool => ($message['role'] ?? '') !== 'tool'
+                || !isset($readIds[(string)($message['tool_call_id'] ?? '')])
+        ));
     }
 
     /**

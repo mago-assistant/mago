@@ -11,7 +11,7 @@ namespace MagoAssistant\Mago\Api\Skill;
  * allowing it, such as a discount that applies to every cart.
  *
  * The chat panel asks for these with the caution card: the lines this returns and a ticked
- * "I understand what this changes" instead of a plain Allow button, so a write proposed from
+ * "I understand what this does" instead of a plain Allow button, so a write proposed from
  * text the assistant read does not pass on one unread click. The skill-level counterpart of
  * HighImpactToolInterface, as IrreversibleActionInterface is of IrreversibleToolInterface.
  * @api

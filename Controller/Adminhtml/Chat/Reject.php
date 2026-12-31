@@ -16,6 +16,7 @@ use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
+use MagoAssistant\Mago\Service\Conversation\ToolHistoryWriter;
 
 class Reject extends Action implements HttpPostActionInterface
 {
@@ -30,7 +31,8 @@ class Reject extends Action implements HttpPostActionInterface
         private readonly Json $json,
         private readonly ErrorReporter $errorReporter,
         private readonly FormKey $formKey,
-        private readonly ConfirmationClaim $confirmationClaim
+        private readonly ConfirmationClaim $confirmationClaim,
+        private readonly ToolHistoryWriter $toolHistoryWriter
     ) {
         parent::__construct($context);
     }
@@ -63,6 +65,7 @@ class Reject extends Action implements HttpPostActionInterface
             );
 
             $conversationId = (int)$message['conversation_id'];
+            $this->toolHistoryWriter->storeRejection($conversationId, $message);
 
             $this->conversationRepository->addMessage(
                 $conversationId,

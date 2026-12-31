@@ -27,6 +27,9 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeUserContext;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use MagoAssistant\Mago\Service\Ai\ChatService;
+use MagoAssistant\Mago\Service\Conversation\ReplayHistory;
+use MagoAssistant\Mago\Service\Conversation\ToolHistoryWriter;
 
 /**
  * Sending a message through the REST API.
@@ -36,10 +39,41 @@ final class ChatManagementSendTest extends TestCase
     private const ADMIN_USER_ID = 7;
 
     private FakeConversationRepository $repository;
+    private FakeChatService $chatService;
 
     protected function setUp(): void
     {
         $this->repository = new FakeConversationRepository();
+        $this->chatService = new FakeChatService(static fn (array $toolCall): array => ['success' => true]);
+    }
+
+    #[Test]
+    public function theReadsOfATurnAreStoredWithTheirResultsAndGoBackToTheAi(): void
+    {
+        $this->chatService->response = ['content' => 'Two pages.', 'tool_calls' => [], 'stored_reads' => [
+            'tool_calls' => [['id' => 'read_1', 'name' => 'cms_data', 'input' => [], ChatService::STORED_READ => true]],
+            'results' => ['read_1' => '{"count":2}'],
+        ]];
+        $id = $this->send('How many pages?')['conversation_id'];
+
+        $this->send('And which ones?', $id);
+
+        self::assertSame(['user', 'assistant', 'tool', 'assistant', 'user', 'assistant', 'tool', 'assistant'], array_column($this->repository->getMessages($id), 'role'));
+        $replayed = $this->chatService->receivedMessages[1];
+        self::assertSame('read_1', $replayed[1]['tool_calls'][0]['id'] ?? null);
+        self::assertSame(['role' => 'tool', 'content' => '{"count":2}', 'tool_call_id' => 'read_1'], $replayed[2]);
+    }
+
+    #[Test]
+    public function aCallWithoutItsResultIsNotSentToTheAi(): void
+    {
+        $id = $this->repository->create(self::ADMIN_USER_ID, 'Old chat');
+        $this->repository->addMessage($id, 'user', 'Delete page 3');
+        $this->repository->addMessage($id, 'assistant', '', [['id' => 'write_1', 'name' => 'cms_data', 'input' => []]]);
+
+        $this->send('Never mind', $id);
+
+        self::assertSame(['user', 'user'], array_column($this->chatService->receivedMessages[0], 'role'));
     }
 
     #[Test]
@@ -103,7 +137,7 @@ final class ChatManagementSendTest extends TestCase
         $vault = new ConversationVault();
 
         return new ChatManagement(
-            new FakeChatService(static fn (array $toolCall): array => ['success' => true]),
+            $this->chatService,
             $this->repository,
             new FakeUserContext(self::ADMIN_USER_ID),
             new Json(),
@@ -113,7 +147,9 @@ final class ChatManagementSendTest extends TestCase
             new ListedConversations($this->repository, new CompositePolicy($policies)),
             new CompositePolicy($policies),
             new ProposalSuperseder($this->repository, new Json()),
-            new ImageAttachmentValidator(new Json())
+            new ImageAttachmentValidator(new Json()),
+            new ToolHistoryWriter($this->repository),
+            new ReplayHistory()
         );
     }
 }
