@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<listing xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Ui:etc/ui_configuration.xsd">
+
+    <argument name="data" xsi:type="array">
+        <item name="js_config" xsi:type="array">
+            <item name="provider" xsi:type="string">mago_change_log_listing.mago_change_log_listing_data_source</item>
+        </item>
+    </argument>
+
+    <settings>
+        <spinner>mago_change_log_columns</spinner>
+        <deps>
+            <dep>mago_change_log_listing.mago_change_log_listing_data_source</dep>
+        </deps>
+    </settings>
+
+    <dataSource name="mago_change_log_listing_data_source" component="Magento_Ui/js/grid/provider">
+        <settings>
+            <!-- The job page links here with job_id, to show only that job's changes -->
+            <filterUrlParams>
+                <param name="job_id">*</param>
+            </filterUrlParams>
+            <updateUrl path="mui/index/render"/>
+        </settings>
+        <aclResource>MagoAssistant_Mago::change_log</aclResource>
+        <dataProvider class="Magento\Framework\View\Element\UiComponent\DataProvider\DataProvider"
+                      name="mago_change_log_listing_data_source">
+            <settings>
+                <requestFieldName>id</requestFieldName>
+                <primaryFieldName>entity_id</primaryFieldName>
+            </settings>
+        </dataProvider>
+    </dataSource>
+
+    <listingToolbar name="listing_top">
+        <bookmark name="bookmarks"/>
+        <columnsControls name="columns_controls"/>
+        <filters name="listing_filters"/>
+        <exportButton name="export_button"/>
+        <paging name="listing_paging"/>
+    </listingToolbar>
+
+    <columns name="mago_change_log_columns">
+        <column name="entity_id" sortOrder="10">
+            <settings>
+                <label translate="true">ID</label>
+                <filter>textRange</filter>
+                <sorting>desc</sorting>
+            </settings>
+        </column>
+        <column name="created_at" class="Magento\Ui\Component\Listing\Columns\Date" component="Magento_Ui/js/grid/columns/date" sortOrder="20">
+            <settings>
+                <label translate="true">When</label>
+                <filter>dateRange</filter>
+                <dataType>date</dataType>
+            </settings>
+        </column>
+        <column name="entity_label" class="MagoAssistant\Mago\Ui\Component\Listing\Column\ChangeLogLinks" sortOrder="30">
+            <argument name="data" xsi:type="array">
+                <item name="link" xsi:type="string">product</item>
+            </argument>
+            <settings>
+                <label translate="true">Product</label>
+                <filter>text</filter>
+                <bodyTmpl>ui/grid/cells/html</bodyTmpl>
+            </settings>
+        </column>
+        <column name="changes" class="MagoAssistant\Mago\Ui\Component\Listing\Column\ChangeSummaryColumn" sortOrder="40">
+            <settings>
+                <label translate="true">Change</label>
+                <sortable>false</sortable>
+            </settings>
+        </column>
+        <column name="status" component="Magento_Ui/js/grid/columns/select" sortOrder="50">
+            <settings>
+                <options class="MagoAssistant\Mago\Model\Config\Source\ItemStatusOptions"/>
+                <filter>select</filter>
+                <dataType>select</dataType>
+                <label translate="true">Outcome</label>
+            </settings>
+        </column>
+        <column name="message" sortOrder="60">
+            <settings>
+                <label translate="true">Message</label>
+                <sortable>false</sortable>
+            </settings>
+        </column>
+        <column name="job_title" class="MagoAssistant\Mago\Ui\Component\Listing\Column\ChangeLogLinks" sortOrder="70">
+            <argument name="data" xsi:type="array">
+                <item name="link" xsi:type="string">job</item>
+            </argument>
+            <settings>
+                <label translate="true">Job</label>
+                <filter>text</filter>
+                <bodyTmpl>ui/grid/cells/html</bodyTmpl>
+            </settings>
+        </column>
+        <column name="approved_by" sortOrder="80">
+            <settings>
+                <label translate="true">Approved By</label>
+                <filter>text</filter>
+            </settings>
+        </column>
+        <column name="job_id" sortOrder="90">
+            <settings>
+                <label translate="true">Job ID</label>
+                <filter>textRange</filter>
+                <visible>false</visible>
+            </settings>
+        </column>
+        <column name="source" sortOrder="100">
+            <settings>
+                <label translate="true">Source</label>
+                <filter>text</filter>
+                <visible>false</visible>
+            </settings>
+        </column>
+        <column name="entity_type" sortOrder="110">
+            <settings>
+                <label translate="true">Entity Type</label>
+                <filter>text</filter>
+                <visible>false</visible>
+            </settings>
+        </column>
+        <column name="entity_ref" sortOrder="120">
+            <settings>
+                <label translate="true">Entity ID</label>
+                <filter>text</filter>
+                <visible>false</visible>
+            </settings>
+        </column>
+        <column name="store_id" sortOrder="130">
+            <settings>
+                <label translate="true">Store ID</label>
+                <filter>textRange</filter>
+                <visible>false</visible>
+            </settings>
+        </column>
+    </columns>
+</listing>

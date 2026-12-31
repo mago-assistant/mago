@@ -126,6 +126,9 @@ jobs:
         env:
           # The container's var/log is mounted at mage-os-logs (see the compose file).
           MAGO_DEBUG_LOG: ${{ github.workspace }}/mage-os-logs/mago-debug.log
+          # The seed scripts in support/seed run in the shop's container (see ShopScript.ts).
+          MAGO_SHOP_CONTAINER: mage-os-community-edition
+          MAGO_SHOP_ROOT: /data
         run: |
           cd Test/End-2-end
           FORCE_COLOR=true npx playwright test

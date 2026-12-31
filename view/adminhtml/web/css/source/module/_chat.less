@@ -930,6 +930,133 @@ html:has(body.mago-active) {
     flex-shrink: 0;
 }
 
+// A live card under an answer that links a background job
+.mago-job-card {
+    margin-top: @mago-size__8;
+    padding: 12px 14px;
+    border: 1px solid var(--mago-hairline, #E9E5E1);
+    border-radius: 12px;
+    background: var(--mago-surface, #F7F5F3);
+    font-size: @font-size__xs;
+    color: var(--mago-ink, #1A1816);
+
+    &.is-waiting_for_approval,
+    &.is-paused,
+    &.is-completed_with_problems,
+    &.is-failed {
+        border-color: rgba(var(--mago-accent-rgb, 230, 80, 0), 0.45);
+    }
+}
+
+.mago-job-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: @mago-size__8;
+    margin-bottom: @mago-size__8;
+}
+
+.mago-job-card-title {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mago-job-card-bar {
+    position: relative;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--mago-hairline, #E9E5E1);
+    overflow: hidden;
+}
+
+// Done but not saved yet, e.g. texts that wait for approval: behind the saved part, lighter
+.mago-job-card-prepared {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: 0;
+    border-radius: 3px;
+    background: rgba(var(--mago-accent-rgb, 230, 80, 0), 0.3);
+    transition: width 0.4s ease;
+}
+
+.mago-job-card-fill {
+    position: relative;
+    height: 100%;
+    width: 0;
+    border-radius: 3px;
+    background: var(--mago-accent, #E65000);
+    transition: width 0.4s ease;
+
+    .mago-job-card.is-completed & {
+        background: #185b00;
+    }
+
+    .mago-job-card.is-loading & {
+        width: 30% !important;
+        opacity: 0.4;
+        animation: mago-job-card-pulse 1.2s ease-in-out infinite alternate;
+    }
+}
+
+@keyframes mago-job-card-pulse {
+    to { opacity: 0.15; }
+}
+
+.mago-job-card-text {
+    margin-top: 6px;
+    color: var(--mago-ink-muted, #736B65);
+}
+
+.mago-job-card-message {
+    margin-top: 4px;
+}
+
+.mago-job-card-action {
+    display: inline-block;
+    margin-top: 10px;
+    font-weight: 600;
+    color: var(--mago-accent-ink, #B84000);
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: underline;
+    }
+
+    &.is-primary {
+        padding: 6px 12px;
+        border-radius: 8px;
+        background: var(--mago-accent, #E65000);
+        color: var(--mago-accent-text, #FFFFFF);
+
+        &:hover {
+            text-decoration: none;
+            filter: brightness(0.95);
+        }
+    }
+}
+
+// A dropped or pasted file Mago cannot read: one line above the composer, replaced by the next
+.mago-drop-notice {
+    margin: 0 @mago-size__20 @mago-size__8;
+    padding: @mago-size__8 @mago-size__12;
+    border-radius: @mago-size__8;
+    background: var(--mago-accent-light, #FFE9DC);
+    color: var(--mago-accent-ink, #B84000);
+    font-size: @mago-font-size__13;
+
+    &[hidden] {
+        display: none;
+    }
+}
+
+.mago-data-files-preview .mago-attachment-chip {
+    max-width: 360px;
+}
+
 .mago-attachment-thumb {
     width: 34px;
     height: 34px;
@@ -1773,6 +1900,275 @@ body.mago-active.mago-fullsize .page-wrapper {
             letter-spacing: .06em;
             margin-bottom: 4px;
             text-transform: uppercase;
+        }
+    }
+}
+
+// Background jobs: the status badge is shared by the jobs grid and the job page. Magento's own
+// page-section, table-secondary, data-grid and message boxes carry the rest of the layout.
+.mago-job-status,
+.mago-job-item-status {
+    border-radius: 12px;
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 10px;
+    white-space: nowrap;
+
+    &.is-completed,
+    &.is-applied,
+    &.is-checked {
+        background: #e5efe5;
+        color: #185b00;
+    }
+
+    &.is-failed,
+    &.is-unverified,
+    &.is-cancelled,
+    &.is-completed_with_problems {
+        background: #fae5e1;
+        color: #a4321c;
+    }
+
+    &.is-proposed,
+    &.is-waiting_for_approval {
+        background: #e3eefa;
+        color: #1f5b99;
+    }
+
+    &.is-paused,
+    &.is-running,
+    &.is-queued,
+    &.is-approved,
+    &.is-pending {
+        background: #fdf0d5;
+        color: #7a4f00;
+    }
+
+    &.is-skipped,
+    &.is-rejected,
+    &.is-not_started {
+        background: #f1f1f1;
+        color: #4d4d4d;
+    }
+}
+
+.mago-job-status-note {
+    color: #555;
+    display: block;
+    font-size: 12px;
+    margin-top: 4px;
+    white-space: normal;
+}
+
+.mago-toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    z-index: 1000;
+    max-width: 480px;
+    padding: 10px 16px;
+    border-radius: 6px;
+    background: #333;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    transform: translateX(-50%);
+}
+
+.mago-attention-badge {
+    background: #fae5e1;
+    border-radius: 12px;
+    color: #a4321c;
+    display: inline-block;
+    font-weight: 600;
+    min-width: 24px;
+    padding: 2px 8px;
+    text-align: center;
+
+    &.is-approval {
+        background: #e3eefa;
+        color: #1f5b99;
+    }
+}
+
+.mago-jobs-view .page-title {
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+.mago-job-view {
+    // Room for the floating Ask Mago bar, which otherwise covers the last rows of the table
+    padding-bottom: @mago-size__96;
+
+    .mago-job-summary {
+        margin: 0 0 8px 18px;
+
+        li {
+            margin-bottom: 4px;
+        }
+    }
+
+    .mago-job-origin a {
+        margin-left: 6px;
+    }
+
+    .mago-job-progress-text {
+        margin: 0 0 8px;
+
+        .mago-job-status {
+            margin-right: 8px;
+        }
+    }
+
+    .mago-job-progress {
+        @mago-progress-track: #e3e3e3;
+        -webkit-appearance: none;
+        appearance: none;
+        background: @mago-progress-track;
+        border: 0;
+        border-radius: 6px;
+        color: #1979c3;
+        height: 12px;
+        margin: 0 0 16px;
+        overflow: hidden;
+        width: 100%;
+
+        &::-webkit-progress-bar {
+            background: @mago-progress-track;
+            border-radius: 6px;
+        }
+
+        &::-webkit-progress-value {
+            background: currentColor;
+            border-radius: 6px;
+        }
+
+        &::-moz-progress-bar {
+            background: currentColor;
+            border-radius: 6px;
+        }
+
+        &.is-paused,
+        &.is-waiting_for_approval {
+            color: #c07f00;
+        }
+
+        &.is-failed,
+        &.is-cancelled,
+        &.is-completed_with_problems {
+            color: #a4321c;
+        }
+
+        &.is-completed {
+            color: #185b00;
+        }
+    }
+
+    .mago-job-meta {
+        width: 100%;
+
+        th {
+            color: #555;
+            font-weight: 600;
+            text-align: left;
+            white-space: nowrap;
+            width: 220px;
+        }
+    }
+
+    .mago-job-note {
+        color: #555;
+        margin: 0 0 8px;
+
+        a {
+            margin-left: 4px;
+        }
+    }
+
+    .mago-job-items td {
+        vertical-align: top;
+    }
+
+    .mago-job-item-product {
+        min-width: 160px;
+    }
+
+    .mago-job-item-sku {
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .mago-job-item-name,
+    .mago-job-item-message {
+        color: #555;
+        display: block;
+        font-size: 12px;
+        margin-top: 4px;
+    }
+
+    .mago-job-item-time {
+        white-space: nowrap;
+    }
+
+    .mago-job-change {
+        margin: 0 0 8px;
+
+        dt {
+            font-weight: 600;
+        }
+
+        dd {
+            margin: 2px 0 0;
+        }
+
+
+    }
+
+    .mago-job-change-label {
+        color: #555;
+        font-weight: 600;
+    }
+
+    .mago-job-change-length {
+        color: #555;
+        font-size: 12px;
+        margin-left: 6px;
+        white-space: nowrap;
+
+        &.is-too-long {
+            color: #a4321c;
+            font-weight: 600;
+        }
+    }
+
+    .mago-job-change-html {
+        background: #fafafa;
+        border: 1px solid #e3e3e3;
+        border-radius: 3px;
+        margin: 4px 0;
+        padding: 6px 10px;
+
+        p,
+        ul,
+        ol {
+            margin: 0 0 6px;
+        }
+    }
+
+    .mago-job-change.is-not-saved .mago-job-change-new {
+        color: #a4321c;
+
+        .mago-job-change-html {
+            color: #333;
+        }
+    }
+
+    .mago-job-item-actions {
+        white-space: nowrap;
+
+        .mago-job-item-approve {
+            font-weight: 600;
+            margin-right: 8px;
         }
     }
 }

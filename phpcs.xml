@@ -9,8 +9,10 @@
 
     <exclude-pattern>registration.php</exclude-pattern>
 
-    <!-- SSE endpoints require echo/exit by design -->
+    <!-- SSE endpoints require echo/exit by design; the E2E seed scripts hand their result to
+         Playwright on stdout -->
     <rule ref="Magento2.Security.LanguageConstruct.DirectOutput">
+        <exclude-pattern>Test/End-2-end/support/seed/*</exclude-pattern>
         <exclude-pattern>Controller/Adminhtml/Chat/Stream.php</exclude-pattern>
         <exclude-pattern>Controller/Adminhtml/Chat/Confirm.php</exclude-pattern>
         <exclude-pattern>Controller/Adminhtml/Chat/ReleasesSessionLock.php</exclude-pattern>
