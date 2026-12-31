@@ -80,6 +80,8 @@ jobs:
           docker exec mage-os-community-edition /bin/bash ./change-base-url $BASE_URL
           docker exec mage-os-community-edition /bin/bash ./disable-2fa
           docker exec mage-os-community-edition ./retry "bin/magento config:set mago/general/enabled 1"
+          # Background jobs are off by default; the job cards and spreadsheet uploads need them
+          docker exec mage-os-community-edition ./retry "bin/magento config:set mago/jobs/enabled 1"
           # The voice input spec stubs the browser's speech recognition, but needs the button rendered.
           docker exec mage-os-community-edition ./retry "bin/magento config:set mago/voice/enabled 1"
           # The image uploads spec needs the attachment input and button rendered.

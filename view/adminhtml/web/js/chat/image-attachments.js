@@ -18,8 +18,11 @@ define([], function () {
      *   input: ?HTMLElement,
      *   t: Function,
      *   onChange: Function,
-     *   onError: Function
+     *   onError: Function,
+     *   isOtherFile: (Function|undefined)
      * }} options
+     *   isOtherFile  a dropped or pasted file that is not an image: the spreadsheet upload takes it or
+     *                explains what it reads, so it is skipped here without an error
      */
     return function createImageAttachments(options) {
         var button = options.button;
@@ -30,6 +33,7 @@ define([], function () {
         var t = options.t || function (s) { return s; };
         var onChange = options.onChange || function () {};
         var onError = options.onError || function () {};
+        var isOtherFile = options.isOtherFile || function () { return false; };
 
         var items = [];
         var cleanups = [];
@@ -131,7 +135,7 @@ define([], function () {
             var files = Array.prototype.slice.call(fileList);
 
             files.forEach(function (file) {
-                if (!file) return;
+                if (!file || isOtherFile(file)) return;
 
                 if (items.length >= MAX_ATTACHMENTS) {
                     onError(t('You can attach up to %1 images per message.', MAX_ATTACHMENTS));
@@ -235,6 +239,8 @@ define([], function () {
         listen(input, 'paste', function (e) {
             var clip = e.clipboardData;
             if (!clip || !clip.items) return;
+            // Cells copied from a spreadsheet come as text plus a picture of them: keep the text
+            if (clip.types && Array.prototype.indexOf.call(clip.types, 'text/plain') !== -1) return;
             var pastedImages = [];
             for (var i = 0; i < clip.items.length; i++) {
                 var item = clip.items[i];
