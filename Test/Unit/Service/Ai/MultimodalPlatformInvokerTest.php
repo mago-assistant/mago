@@ -214,6 +214,68 @@ final class MultimodalPlatformInvokerTest extends TestCase
     }
 
     #[Test]
+    public function itOmitsAnUnansweredPdfAttachmentWhenALaterUserTurnIsSent(): void
+    {
+        $capturedBag = null;
+        $platform = $this->pdfPlatform([Capability::INPUT_PDF]);
+        $platform->expects(self::once())
+            ->method('invoke')
+            ->willReturnCallback(
+                function (string $model, object|array|string $input) use (&$capturedBag): DeferredResult {
+                    $capturedBag = $input;
+
+                    return $this->deferredFor(new TextResult('The price is 10.'));
+                }
+            );
+
+        $this->invoker->chat($this->platformAwareClient($platform, 'anthropic', 'claude'), [
+            ['role' => 'user', 'content' => 'Check this datasheet', 'attachments' => [self::PDF_ATTACHMENT]],
+            ['role' => 'user', 'content' => 'What is the price of SKU 24-WB04?'],
+        ], [], []);
+
+        self::assertInstanceOf(MessageBag::class, $capturedBag);
+        $bagMessages = $capturedBag->getMessages();
+        self::assertCount(2, $bagMessages);
+        self::assertInstanceOf(UserMessage::class, $bagMessages[0]);
+        $failedTurnParts = $bagMessages[0]->getContent();
+        self::assertCount(1, $failedTurnParts);
+        self::assertInstanceOf(Text::class, $failedTurnParts[0]);
+        self::assertStringContainsString('[Earlier attachment(s) omitted: 1 file(s)]', $failedTurnParts[0]->getText());
+        self::assertInstanceOf(UserMessage::class, $bagMessages[1]);
+        self::assertSame('What is the price of SKU 24-WB04?', $bagMessages[1]->getContent());
+    }
+
+    #[Test]
+    public function itRetainsPdfAttachmentFromAnAnsweredTurnWhenReplayingHistory(): void
+    {
+        $capturedBag = null;
+        $platform = $this->pdfPlatform([Capability::INPUT_PDF]);
+        $platform->expects(self::once())
+            ->method('invoke')
+            ->willReturnCallback(
+                function (string $model, object|array|string $input) use (&$capturedBag): DeferredResult {
+                    $capturedBag = $input;
+
+                    return $this->deferredFor(new TextResult('The price is 10.'));
+                }
+            );
+
+        $this->invoker->chat($this->platformAwareClient($platform, 'anthropic', 'claude'), [
+            ['role' => 'user', 'content' => 'Check this datasheet', 'attachments' => [self::PDF_ATTACHMENT]],
+            ['role' => 'assistant', 'content' => 'The datasheet says the weight is 2 kg.'],
+            ['role' => 'user', 'content' => 'What is the price of SKU 24-WB04?'],
+        ], [], []);
+
+        self::assertInstanceOf(MessageBag::class, $capturedBag);
+        $bagMessages = $capturedBag->getMessages();
+        self::assertCount(4, $bagMessages);
+        self::assertInstanceOf(UserMessage::class, $bagMessages[1]);
+        self::assertInstanceOf(Document::class, $bagMessages[1]->getContent()[1]);
+        self::assertInstanceOf(UserMessage::class, $bagMessages[3]);
+        self::assertSame('What is the price of SKU 24-WB04?', $bagMessages[3]->getContent());
+    }
+
+    #[Test]
     public function itReturnsPartialTextWhenStreamingHitsMaxOutputTokens(): void
     {
         $generator = (static function (): \Generator {

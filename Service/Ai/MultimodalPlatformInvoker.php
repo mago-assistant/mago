@@ -326,7 +326,27 @@ class MultimodalPlatformInvoker
     {
         $indices = [];
         foreach ($messages as $index => $message) {
-            if (($message['role'] ?? 'user') === 'user' && !empty($message['attachments']) && is_array($message['attachments'])) {
+            if (($message['role'] ?? 'user') !== 'user' || empty($message['attachments']) || !is_array($message['attachments'])) {
+                continue;
+            }
+
+            // An attachment from a turn that never received an assistant response
+            // must not be replayed: the provider may reject it on every subsequent turn.
+            $answered = false;
+            $hasLaterUserMessage = false;
+            foreach (array_slice($messages, $index + 1, null, true) as $laterMessage) {
+                $laterRole = (string)($laterMessage['role'] ?? 'user');
+                if ($laterRole === 'user') {
+                    $hasLaterUserMessage = true;
+                    break;
+                }
+                if ($laterRole === 'assistant') {
+                    $answered = true;
+                }
+            }
+
+            // Keep the current/latest attachment turn, even before it has an answer.
+            if ($answered || !$hasLaterUserMessage) {
                 $indices[] = $index;
             }
         }
