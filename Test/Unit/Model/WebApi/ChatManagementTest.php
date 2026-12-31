@@ -268,6 +268,58 @@ final class ChatManagementTest extends TestCase
         self::assertStringContainsString('superseded', (string)$proposal['tool_calls']);
     }
 
+    /**
+     * Issue #502: the provider refused every answer after a confirmed write, as its result named no call
+     */
+    #[Test]
+    public function theResultOfAConfirmedWriteNamesTheCallItAnswers(): void
+    {
+        $this->chatManagement->confirmAction($this->messageId);
+
+        [$proposal, $result] = $this->chatService->messages;
+        self::assertSame(['call_1'], array_column($proposal['tool_calls'], 'id'));
+        self::assertSame(['tool', 'call_1'], [$result['role'], $result['tool_call_id'] ?? null]);
+    }
+
+    /**
+     * Issue #502: the same happened when a new message moved past an open proposal
+     */
+    #[Test]
+    public function theSkippedResultOfAnUnansweredProposalNamesItsCall(): void
+    {
+        $this->chatManagement->sendMessage('Something else instead.', $this->conversationId);
+
+        self::assertSame(['assistant', 'tool', 'user'], array_column($this->chatService->messages, 'role'));
+        self::assertSame('call_1', $this->chatService->messages[1]['tool_call_id'] ?? null);
+    }
+
+    /**
+     * Issue #502: OpenAI models refuse a call without a result, and a rejected proposal has none
+     */
+    #[Test]
+    public function aRejectedProposalKeepsItsTextButNotItsCalls(): void
+    {
+        $this->chatManagement->rejectAction($this->messageId);
+
+        $this->chatManagement->sendMessage('Something else instead.', $this->conversationId);
+
+        self::assertSame('Creating the coupon.', $this->chatService->messages[0]['content']);
+        self::assertSame([], array_column($this->chatService->messages, 'tool_calls'));
+    }
+
+    #[Test]
+    public function aRejectedProposalWithoutTextIsLeftOut(): void
+    {
+        $messageId = $this->repository->addMessage($this->conversationId, 'assistant', '', [
+            ['id' => 'call_2', 'name' => 'cache_manager', 'input' => ['action' => 'flush']],
+        ], true);
+        $this->chatManagement->rejectAction($messageId);
+
+        $this->chatManagement->sendMessage('Something else instead.', $this->conversationId);
+
+        self::assertNotContains('', array_column($this->chatService->messages, 'content'));
+    }
+
     private function twoCallProposal(): int
     {
         return $this->repository->addMessage(

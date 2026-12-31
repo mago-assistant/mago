@@ -352,31 +352,61 @@ class ChatManagement implements ChatManagementInterface
         return $adminUserId;
     }
 
+    /**
+     * The stored conversation as the provider accepts it, by the same rules as the admin panel: a tool
+     * result names the call it answers (#502), and a proposal without results, such as a rejected one, is
+     * sent without its calls, or left out when it holds no text.
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return list<array<string, mixed>>
+     */
     private function formatMessagesForAi(array $messages): array
     {
+        $answeredCallIds = array_flip(array_map(
+            static fn (array $message): string => (string)($message['tool_call_id'] ?? ''),
+            array_filter($messages, static fn (array $message): bool => $message['role'] === 'tool')
+        ));
         $formatted = [];
-        foreach ($messages as $msg) {
+        foreach ($messages as $message) {
             $entry = [
-                'role' => $msg['role'],
-                'content' => $msg['content'] ?? '',
+                'role' => $message['role'],
+                'content' => $message['content'] ?? '',
             ];
 
-            if (!empty($msg['tool_calls'])) {
-                $toolCalls = $msg['tool_calls'];
-                if (is_string($toolCalls)) {
-                    try {
-                        $toolCalls = json_decode($toolCalls, true, 512, JSON_THROW_ON_ERROR);
-                    } catch (\Throwable $e) {
-                        $toolCalls = [];
-                    }
-                }
+            $toolCallId = (string)($message['tool_call_id'] ?? '');
+            if ($toolCallId !== '') {
+                $entry['tool_call_id'] = $toolCallId;
+            }
+
+            $toolCalls = $this->decodedToolCalls($message['tool_calls'] ?? null);
+            $unanswered = array_filter(
+                $toolCalls,
+                static fn (array $toolCall): bool => !isset($answeredCallIds[(string)($toolCall['id'] ?? '')])
+            );
+            if ($toolCalls !== [] && $unanswered === []) {
                 $entry['tool_calls'] = $toolCalls;
+            } elseif ($toolCalls !== [] && trim((string)$entry['content']) === '') {
+                continue;
             }
 
             $formatted[] = $entry;
         }
+
         return $formatted;
     }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function decodedToolCalls(mixed $toolCalls): array
+    {
+        if (is_string($toolCalls) && $toolCalls !== '') {
+            $toolCalls = json_decode($toolCalls, true);
+        }
+
+        return is_array($toolCalls) ? array_filter($toolCalls, 'is_array') : [];
+    }
+
     /**
      * @param array<string, mixed> $payload
      */
