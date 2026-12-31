@@ -53,7 +53,8 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
         private readonly TextJobPlanner $textJobPlanner,
         private readonly PrivacyService $privacyService,
         private readonly UpdateSummary $summary,
-        private readonly SecureAdminUrl $secureAdminUrl
+        private readonly SecureAdminUrl $secureAdminUrl,
+        private readonly DryRunTextsInterface $dryRunTexts
     ) {
     }
 
@@ -185,6 +186,9 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
     private function refusal(PreparedUpdate $update, array $params): ?string
     {
         return match (true) {
+            $update->change->textGeneration !== null && $update->productIds !== [] && !$this->dryRunTexts->has($update->planId) =>
+                'No dry run is kept for this plan: preview_update writes example texts for the admin, and they are kept for '
+                . 'two hours. Run preview_update again and show the admin its texts before queueing.',
             $update->isOverLimit() => sprintf(
                 '%d products match, more than the limit of %d per bulk update. Narrow the selection, or raise the limit under '
                     . 'Stores > Configuration > Mago Assistant > General > Background Jobs.',
@@ -202,6 +206,23 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
     }
 
     /**
+     * An item's own values, and for a product the dry run wrote a text for: that text, which the
+     * admin saw on the card, instead of a new one
+     *
+     * @param array<int, DryRunText> $dryRun The plan's dry-run texts, read once for the whole job
+     * @return array<string, mixed>
+     */
+    private function itemPayload(PreparedUpdate $update, int $productId, array $dryRun): array
+    {
+        $text = $dryRun[$productId] ?? null;
+
+        return array_filter([
+            'values' => $update->valuesFor($productId),
+            TextGenerationStep::DRY_RUN_TEXT => $text !== null && $text->isUsable() ? $text->text : null,
+        ], static fn (mixed $value): bool => $value !== null && $value !== []);
+    }
+
+    /**
      * @param array<string, mixed> $params
      * @param list<string> $summary
      */
@@ -209,6 +230,8 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
     {
         $title = trim((string)($params['title'] ?? ''));
         $labels = $this->catalog->labels($update->productIds);
+
+        $dryRun = $update->change->textGeneration === null ? [] : $this->dryRunTexts->forPlan($update->planId);
 
         return new NewJob(
             ProductUpdateJobHandler::TYPE,
@@ -219,16 +242,16 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
                 JobSummary::KEY => $summary,
             ]) + $update->definition(),
             array_map(
-                static fn (int $productId): NewJobItem => new NewJobItem(
+                fn (int $productId): NewJobItem => new NewJobItem(
                     ProductUpdateJobHandler::ENTITY_TYPE,
                     (string)$productId,
-                    $update->valuesFor($productId) === [] ? [] : ['values' => $update->valuesFor($productId)],
+                    $this->itemPayload($update, $productId, $dryRun),
                     $labels[$productId]['sku'] ?? ''
                 ),
                 $update->productIds
             ),
             $this->privacyService->currentConversationId(),
-            $textPlan?->pauseAfterItems(),
+            null,
             $textPlan?->tokenBudget
         );
     }

@@ -89,7 +89,10 @@ example because `cron_consumers_runner` has a whitelist without it) get their jo
   `mago/jobs/max_items_per_job` (default 100) when the AI writes a text for each. An unattended
   automation run that would change more than `mago/automations/max_changes_per_run` products (default
   50) changes nothing, pauses and tells the recipients. Jobs that call the AI have a token budget
-  (`mago/jobs/ai_token_budget`), a test batch of 10, and stop when more than 10% fail.
+  (`mago/jobs/ai_token_budget`) and stop when more than 10% fail. Before such a job is confirmed, a
+  dry run has the AI write the texts of 5 products for real, without saving them; the preview and the
+  card show them, and the job saves those same texts. `queue_update` refuses a text job whose dry run
+  is missing or older than two hours.
 - **Interruptions are visible.** A job item is marked running before it is processed. An item that was
   still running when the next run starts becomes "Needs checking" and is never retried automatically.
 - **Old values are kept.** Every outcome goes to the Change Log with the value before and after.

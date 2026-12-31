@@ -20,7 +20,8 @@ class PreviewUpdateAction implements ActionInterface
         private readonly PreviewSample $sample,
         private readonly TextJobPlanner $textJobPlanner,
         private readonly ChangeDescriber $describer,
-        private readonly StoreValuesInterface $storeValues
+        private readonly StoreValuesInterface $storeValues,
+        private readonly TextDryRun $dryRun
     ) {
     }
 
@@ -78,6 +79,7 @@ class PreviewUpdateAction implements ActionInterface
             'products' => [PiiClass::PUBLIC],
             'store_view_values_note' => [PiiClass::PUBLIC],
             'store_view_values_of_sample' => [PiiClass::PUBLIC],
+            'dry_run' => [PiiClass::PUBLIC],
             'value' => [PiiClass::PUBLIC],
         ];
     }
@@ -86,7 +88,7 @@ class PreviewUpdateAction implements ActionInterface
     {
         return 'Tell the admin how many products match and show the sample as a short table of SKU, before and '
             . 'after, with the values as the sample gives them (names, not ids); where a change has "change", show that '
-            . 'instead of before and after (e.g. "added to Gear > Bags"). Name categories, never their ids. Mention the store scope. For generate_text, give the ai_writing lines (count, estimate, test batch or review). For a data file, say how many of its SKUs are not in the catalog and how many rows had no value. If the selection is over the limit, ask them to narrow it, and mention that an admin can raise the limit in the configuration (path in the error). Then '
+            . 'instead of before and after (e.g. "added to Gear > Bags"). Name categories, never their ids. Mention the store scope. For generate_text, show the dry run: the real texts in sample, in full, and the ai_writing lines (count, estimate, review). Ask whether the texts are right or the instructions should change (a new preview writes new examples) before proposing queue_update. For a data file, say how many of its SKUs are not in the catalog and how many rows had no value. If the selection is over the limit, ask them to narrow it, and mention that an admin can raise the limit in the configuration (path in the error). Then '
             . 'propose queue_update with the same parameters and the plan_id; the admin confirms on a card.';
     }
 
@@ -105,6 +107,7 @@ class PreviewUpdateAction implements ActionInterface
         try {
             $update = $this->preparer->prepare($params, $adminUserId);
             $textPlan = $update->isOverLimit() ? null : $this->textJobPlanner->plan($update);
+            $dryRun = $textPlan === null ? [] : $this->dryRun->run($update, $adminUserId);
         } catch (BulkUpdateException $exception) {
             return ['error' => $exception->getMessage()];
         }
@@ -136,6 +139,13 @@ class PreviewUpdateAction implements ActionInterface
             'file_skus_not_in_catalog' => array_slice($update->unmatchedSkus, 0, PreviewSample::SIZE * 2),
             'file_rows_without_value' => $update->change->fileValues === null ? null : $update->emptyRows,
             'ai_writing' => $textPlan?->lines(),
+            'dry_run' => $dryRun === [] ? null : sprintf(
+                'Dry run: the AI wrote the texts of %d products in sample for real. Nothing is saved. The job saves these '
+                . 'same texts for them and writes the others the same way. Show these texts to the admin and ask whether '
+                . 'they are right before calling queue_update, also when the admin already said to go ahead: they have not '
+                . 'seen the texts yet.',
+                count($dryRun)
+            ),
             'store_view_values' => $this->storeViewValues($update),
             'store_view_values_of_sample' => $this->storeViewValues($update) === [] ? null : $this->sample->storeViewValues($update),
             'store_view_values_note' => $this->storeViewValues($update) === [] ? null : ($update->change->isClearingStoreValues

@@ -16,19 +16,6 @@ use PHPUnit\Framework\TestCase;
 final class TextJobPlanTest extends TestCase
 {
     #[Test]
-    public function itRunsATestBatchOfTenWhenThereAreMoreTextsThanThat(): void
-    {
-        self::assertSame(10, $this->plan(11, false)->pauseAfterItems());
-        self::assertNull($this->plan(10, false)->pauseAfterItems());
-    }
-
-    #[Test]
-    public function itNeedsNoTestBatchWhenEveryTextIsReviewed(): void
-    {
-        self::assertNull($this->plan(50, true)->pauseAfterItems());
-    }
-
-    #[Test]
     public function itEstimatesTokensAndCostFromTheNumberOfTextsAndTheirLength(): void
     {
         $plan = $this->plan(100, false);

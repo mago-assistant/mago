@@ -49,6 +49,9 @@ use PHPUnit\Framework\TestCase;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\StoreValueClearer;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeStoreValues;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeDryRunTexts;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextDryRun;
+use MagoAssistant\Mago\Service\Automation\ScheduledRunContext;
 
 /**
  * The approval of a bulk update is bound to the preview the admin saw: the same products and the
@@ -65,6 +68,8 @@ final class QueueUpdateActionTest extends TestCase
     private ConversationVault $vault;
     private PreviewUpdateAction $preview;
     private FakeStoreValues $storeValues;
+    private FakeDryRunTexts $dryRunTexts;
+    private ScheduledRunContext $scheduledRun;
     private QueueUpdateAction $queue;
 
     protected function setUp(): void
@@ -72,7 +77,7 @@ final class QueueUpdateActionTest extends TestCase
         $catalog = (new FakeProductCatalog())
             ->withProduct(1, 'BAG-1', ['status' => '1'])
             ->withProduct(2, 'BAG-2', ['status' => '1'])
-            ->withProduct(3, 'BAG-3', ['status' => '1']);
+            ->withProduct(3, 'BAG-3', ['status' => '1', 'meta_description' => 'Our best bag.']);
         $attributeValues = new AttributeValues(new FakeAttributeCatalog());
         $planner = new UpdatePlanner($catalog);
         $config = new JobsConfig(new FakeScopeConfig([
@@ -100,9 +105,11 @@ final class QueueUpdateActionTest extends TestCase
         $textJobPlanner = new TextJobPlanner($textStep, $config);
         $labels = new ChangeLabels(new FakeAttributeCatalog(), new FakeCategoryNames([4 => 'Bags', 42 => 'Mago Test Bestsellers']), new FakeStoreManager());
         $describer = new ChangeDescriber($labels);
-        $sample = new PreviewSample($planner, $catalog, $textStep, $labels, $this->storeValues);
+        $this->dryRunTexts = new FakeDryRunTexts();
+        $this->scheduledRun = new ScheduledRunContext();
+        $sample = new PreviewSample($planner, $catalog, $textStep, $labels, $this->storeValues, $this->dryRunTexts);
 
-        $this->preview = new PreviewUpdateAction($preparer, $sample, $textJobPlanner, $describer, $this->storeValues);
+        $this->preview = new PreviewUpdateAction($preparer, $sample, $textJobPlanner, $describer, $this->storeValues, new TextDryRun($textStep, $this->dryRunTexts, $this->scheduledRun));
         $this->queue = new QueueUpdateAction(
             $preparer,
             $sample,
@@ -119,7 +126,8 @@ final class QueueUpdateActionTest extends TestCase
             $textJobPlanner,
             new PrivacyService(new PrivacyFilter($this->vault, new PiiHeuristic()), $this->vault, new PiiHeuristic()),
             new UpdateSummary($describer, $textJobPlanner),
-            new SecureAdminUrl(new FakeBackendUrl())
+            new SecureAdminUrl(new FakeBackendUrl()),
+            $this->dryRunTexts
         );
     }
 
@@ -205,7 +213,7 @@ final class QueueUpdateActionTest extends TestCase
         $planner = new UpdatePlanner($catalog);
         $textStep = new TextGenerationStep($attributeValues, $catalog, $planner, new FakeProductFacts(), new FakeTextWriter(), new StoreValueClearer(new FakeStoreValues(), $catalog, $labels));
         $jobsOff = new JobsConfig(new FakeScopeConfig(['mago/general/enabled' => '1', JobsConfig::XML_PATH_ENABLED => '0']));
-        $preview = new PreviewUpdateAction($preparer, new PreviewSample($planner, $catalog, $textStep, $labels, $this->storeValues), new TextJobPlanner($textStep, $jobsOff), new ChangeDescriber($labels), $this->storeValues);
+        $preview = new PreviewUpdateAction($preparer, new PreviewSample($planner, $catalog, $textStep, $labels, $this->storeValues, new FakeDryRunTexts()), new TextJobPlanner($textStep, $jobsOff), new ChangeDescriber($labels), $this->storeValues, new TextDryRun($textStep, new FakeDryRunTexts(), $this->scheduledRun));
 
         $result = $preview->execute(self::PARAMS, self::ADMIN_USER_ID);
 
@@ -405,9 +413,11 @@ final class QueueUpdateActionTest extends TestCase
         $preview = $this->preview->execute($params, self::ADMIN_USER_ID);
         $result = $this->queue->execute($params + ['plan_id' => $preview['plan_id'] ?? ''], self::ADMIN_USER_ID);
 
-        self::assertSame('Estimated AI cost at Claude Sonnet prices: about $0.01. Safety limit: the job pauses at 300,000 tokens, about $1.16 at those prices.', $preview['ai_writing'][0]);
-        self::assertSame('The AI writes 2 texts: at most 160 characters, no HTML, in English (United States).', $preview['ai_writing'][1]);
-        self::assertSame('(written by AI when the job runs)', $preview['sample'][0]['changes'][0]['new']);
+        self::assertSame('Each text is saved as soon as it is written. The products from the dry run get exactly the texts it wrote.', $preview['ai_writing'][0]);
+        self::assertSame('Estimated AI cost at Claude Sonnet prices: about $0.01. Safety limit: the job pauses at 300,000 tokens, about $1.16 at those prices.', $preview['ai_writing'][1]);
+        self::assertSame('The AI writes 2 texts: at most 160 characters, no HTML, in English (United States).', $preview['ai_writing'][2]);
+        self::assertSame('A sturdy bag for every day.', $preview['sample'][0]['changes'][0]['new']);
+        self::assertSame('A sturdy bag for every day.', $this->store->itemPayload(1)[TextGenerationStep::DRY_RUN_TEXT] ?? null);
         $job = $this->store->getById($result['job_id'] ?? 0);
         self::assertSame(300000, $job?->aiTokenBudget);
         self::assertSame(0.1, $job->definition['max_failure_ratio']);
@@ -416,7 +426,7 @@ final class QueueUpdateActionTest extends TestCase
     }
 
     #[Test]
-    public function theCardOfATextJobSaysTheAiWritesAndShowsNoEmptyExamples(): void
+    public function theCardOfATextJobSaysTheAiWritesAndShowsTheDryRunTexts(): void
     {
         $params = ['skus' => ['BAG-1', 'BAG-2'], 'generate_text' => ['attribute' => 'meta_description', 'instructions' => 'Short and friendly.']];
         $preview = $this->preview->execute($params, self::ADMIN_USER_ID);
@@ -424,7 +434,53 @@ final class QueueUpdateActionTest extends TestCase
         $cautions = $this->queue->getCautions($params + ['plan_id' => $preview['plan_id'] ?? ''], self::ADMIN_USER_ID);
 
         self::assertStringStartsWith('The AI writes texts for 2 products in the background:', $cautions[0]);
-        self::assertSame([], array_values(array_filter($cautions, static fn (string $line): bool => str_starts_with($line, 'Example'))));
+        self::assertContains('Example BAG-1: Meta Description (empty) → A sturdy bag for every day.', $cautions);
+    }
+
+    #[Test]
+    public function aTextJobCannotBeQueuedWithoutItsDryRun(): void
+    {
+        $params = ['skus' => ['BAG-1', 'BAG-2'], 'generate_text' => ['attribute' => 'meta_description', 'instructions' => 'Short and friendly.']];
+        $planId = $this->preview->execute($params, self::ADMIN_USER_ID)['plan_id'] ?? '';
+        $this->dryRunTexts->forget($planId);
+
+        $result = $this->queue->execute($params + ['plan_id' => $planId], self::ADMIN_USER_ID);
+
+        self::assertStringContainsString('No dry run is kept for this plan', $result['error'] ?? '');
+    }
+
+    #[Test]
+    public function aTextJobForProductsThatAllKeepTheirTextSaysSoInsteadOfAskingForADryRun(): void
+    {
+        $params = ['skus' => ['BAG-3'], 'generate_text' => ['attribute' => 'meta_description', 'instructions' => 'Short and friendly.']];
+        $planId = $this->preview->execute($params, self::ADMIN_USER_ID)['plan_id'] ?? '';
+
+        $result = $this->queue->execute($params + ['plan_id' => $planId], self::ADMIN_USER_ID);
+
+        self::assertSame('Every selected product already has text. Ask to replace existing text to rewrite it.', $result['error'] ?? null);
+    }
+
+    #[Test]
+    public function aScheduledQuestionGetsNoDryRunBecauseNobodyReadsIt(): void
+    {
+        $params = ['skus' => ['BAG-1', 'BAG-2'], 'generate_text' => ['attribute' => 'meta_description', 'instructions' => 'Short and friendly.']];
+
+        $preview = $this->scheduledRun->during(fn (): array => $this->preview->execute($params, self::ADMIN_USER_ID));
+
+        self::assertNull($preview['dry_run'] ?? null);
+        self::assertSame([], $this->dryRunTexts->plans());
+    }
+
+    #[Test]
+    public function previewingTheSameTextJobTwiceAsksTheAiOnce(): void
+    {
+        $params = ['skus' => ['BAG-1', 'BAG-2'], 'generate_text' => ['attribute' => 'meta_description', 'instructions' => 'Short and friendly.']];
+
+        $first = $this->preview->execute($params, self::ADMIN_USER_ID);
+        $second = $this->preview->execute($params, self::ADMIN_USER_ID);
+
+        self::assertSame($first['sample'], $second['sample']);
+        self::assertSame([$first['plan_id']], $this->dryRunTexts->plans());
     }
 
     private function planId(): string
