@@ -257,13 +257,21 @@ html:has(body.mago-active) {
     min-width: 0;
 }
 
+// When the header is too narrow (zoom, a narrow embedded box), the row wraps: the AI disclosure goes
+// to a second line rather than out of sight. Only the name is cut short.
 .mago-title-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: @mago-size__8;
+    gap: @mago-size__2 @mago-size__8;
+    min-width: 0;
 }
 
+// A long assistant name is cut short, never the AI disclosure next to it
 .mago-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: @mago-font-size__15;
     font-weight: 700;
     letter-spacing: -0.02em;
@@ -286,6 +294,7 @@ html:has(body.mago-active) {
 
 // EU AI Act art. 50 disclosure next to the assistant name
 .mago-ai-badge {
+    flex-shrink: 0;
     font-size: @font-size__tiny;
     line-height: 1;
     padding: @mago-size__2 @mago-size__7;
@@ -311,6 +320,18 @@ html:has(body.mago-active) {
 
     .mago-chat-panel.is-busy & {
         display: inline-flex;
+    }
+
+    // The side panel's header has no room for the word next to all its buttons: only the spinner
+    // shows (its tooltip says what it means), the word stays for screen readers. Full size has room
+    // for both.
+    .mago-chat-panel:not(.is-fullsize) & {
+        gap: 0;
+        padding: @mago-size__4;
+
+        .mago-working-label {
+            .mago-sr-only();
+        }
     }
 }
 
@@ -1336,6 +1357,129 @@ html:has(body.mago-active) {
     }
 }
 
+// Processes view: what waits, runs, is planned or finished today; takes the place of the messages
+.mago-processes-view {
+    flex: 1;
+    overflow-y: auto;
+    padding: @mago-size__16 @mago-size__20;
+}
+
+.mago-processes-title {
+    margin: 0 0 @mago-size__12;
+    font-size: @mago-font-size__15;
+    font-weight: 600;
+
+    &:focus {
+        outline: none;
+    }
+}
+
+.mago-process-group {
+    margin: 0 0 @mago-size__16;
+    display: flex;
+    flex-direction: column;
+    gap: @mago-size__6;
+}
+
+.mago-process-group-title {
+    margin: 0;
+    font-size: @mago-font-size__12;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mago-ink-muted, #736B65);
+}
+
+.mago-process-none {
+    margin: 0;
+    font-size: @mago-font-size__13;
+    color: var(--mago-ink-muted, #736B65);
+
+    &.is-error {
+        color: var(--mago-danger, #B8402A);
+    }
+}
+
+.mago-process {
+    .mago-card();
+    display: flex;
+    flex-direction: column;
+    gap: @mago-size__2;
+    padding: @mago-size__10 @mago-size__12;
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 0.15s, background 0.15s;
+
+    &:hover,
+    &:focus-visible {
+        border-color: rgba(var(--mago-accent-rgb, 255, 122, 51), 0.5);
+        background: #FFFBF9;
+        text-decoration: none;
+    }
+
+    &.is-problem .mago-process-line {
+        color: var(--mago-danger, #B8402A);
+    }
+
+    &.is-stopped {
+        border-style: dashed;
+
+        .mago-process-title {
+            color: var(--mago-ink-muted, #736B65);
+        }
+    }
+}
+
+.mago-process-title {
+    font-weight: 600;
+    font-size: @mago-font-size__13;
+}
+
+.mago-process-line {
+    font-size: @mago-font-size__12;
+    color: var(--mago-ink-muted, #736B65);
+}
+
+.mago-process-bar {
+    display: block;
+    height: @mago-size__4;
+    margin-top: @mago-size__4;
+    border-radius: @mago-size__2;
+    background: rgba(0, 0, 0, 0.08);
+    overflow: hidden;
+
+    span {
+        display: block;
+        height: 100%;
+        background: var(--mago-accent, #FF7A33);
+    }
+}
+
+// The Processes button counts what waits for the admin and what runs
+.mago-processes-btn {
+    position: relative;
+}
+
+.mago-processes-badge {
+    position: absolute;
+    top: calc(-1 * @mago-size__4);
+    right: calc(-1 * @mago-size__4);
+    min-width: @mago-size__16;
+    height: @mago-size__16;
+    padding: 0 @mago-size__4;
+    border-radius: @mago-size__8;
+    background: var(--mago-accent, #FF7A33);
+    color: #fff;
+    font-size: @mago-font-size__11;
+    font-weight: 600;
+    line-height: @mago-size__16;
+    text-align: center;
+
+    &[hidden] {
+        display: none;
+    }
+}
+
 // History list
 .mago-history-empty {
     padding: @mago-size__16;
@@ -1715,10 +1859,21 @@ body.mago-active.mago-fullsize .page-wrapper {
     }
 }
 
-// Responsive - full width on small screens
+// Responsive - full width on small screens. The panel already fills the screen, so "Full size" has
+// nothing to add; without it, and with a tighter header, the AI disclosure keeps its room on a phone.
 @media (max-width: @screen__m) {
     .mago-chat-panel {
         width: 100vw;
+
+        .mago-header {
+            gap: @mago-size__8;
+            padding-left: @mago-size__12;
+            padding-right: @mago-size__8;
+        }
+
+        #mago-expand {
+            display: none;
+        }
     }
 }
 

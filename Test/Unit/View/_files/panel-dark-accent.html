@@ -51,8 +51,9 @@
                                         <span class="mago-ai-badge"
                           title="You&#x20;are&#x20;interacting&#x20;with&#x20;an&#x20;AI&#x20;assistant,&#x20;not&#x20;a&#x20;human.">
                         AI assistant                    </span>
-                    <span class="mago-working-pill">
-                        <span class="mago-spinner"></span>Working                    </span>
+                    <span class="mago-working-pill" title="Mago&#x20;is&#x20;working&#x2026;">
+                        <span class="mago-spinner"></span><span class="mago-working-label">Working</span>
+                    </span>
                 </div>
                 <div id="mago-subtitle" class="mago-subtitle"></div>
             </div>
@@ -60,6 +61,10 @@
         <div class="mago-header-actions">
             <button type="button" id="mago-log" class="mago-btn-icon" title="Changes&#x20;this&#x20;session" aria-pressed="false">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>
+            </button>
+            <button type="button" id="mago-processes" class="mago-btn-icon mago-processes-btn" title="Processes" aria-pressed="false" hidden>
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>
+                <span class="mago-processes-badge" hidden></span>
             </button>
             <button type="button" id="mago-history" class="mago-btn-icon" title="Chat&#x20;History" aria-pressed="false">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
@@ -77,6 +82,7 @@
     </div>
     <div id="mago-history-list" class="mago-history-list" style="display:none;"></div>
     <div id="mago-log-view" class="mago-log-view" style="display:none;"></div>
+    <div id="mago-processes-view" class="mago-processes-view" style="display:none;"></div>
     <div id="mago-messages" class="mago-messages" tabindex="0" role="region" aria-label="Conversation">
         <!-- Welcome state: shown while the conversation is empty, hidden via .is-empty as soon as a message lands -->
         <div id="mago-welcome" class="mago-welcome">

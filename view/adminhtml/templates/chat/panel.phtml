@@ -88,8 +88,8 @@ JS;
                           title="<?= $escaper->escapeHtmlAttr(__('You are interacting with an AI assistant, not a human.')) ?>">
                         <?= $escaper->escapeHtml(__('AI assistant')) ?>
                     </span>
-                    <span class="mago-working-pill">
-                        <span class="mago-spinner"></span><?= $escaper->escapeHtml(__('Working')) ?>
+                    <span class="mago-working-pill" title="<?= $escaper->escapeHtmlAttr(__('%1 is working…', $assistantName)) ?>">
+                        <span class="mago-spinner"></span><span class="mago-working-label"><?= $escaper->escapeHtml(__('Working')) ?></span>
                     </span>
                 </div>
                 <div id="mago-subtitle" class="mago-subtitle"></div>
@@ -98,6 +98,10 @@ JS;
         <div class="mago-header-actions">
             <button type="button" id="mago-log" class="mago-btn-icon" title="<?= $escaper->escapeHtmlAttr(__('Changes this session')) ?>" aria-pressed="false">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>
+            </button>
+            <button type="button" id="mago-processes" class="mago-btn-icon mago-processes-btn" title="<?= $escaper->escapeHtmlAttr(__('Processes')) ?>" aria-pressed="false" hidden>
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>
+                <span class="mago-processes-badge" hidden></span>
             </button>
             <button type="button" id="mago-history" class="mago-btn-icon" title="<?= $escaper->escapeHtmlAttr(__('Chat History')) ?>" aria-pressed="false">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
@@ -115,6 +119,7 @@ JS;
     </div>
     <div id="mago-history-list" class="mago-history-list" style="display:none;"></div>
     <div id="mago-log-view" class="mago-log-view" style="display:none;"></div>
+    <div id="mago-processes-view" class="mago-processes-view" style="display:none;"></div>
     <?= /* @noEscape */ $block->getChildHtml('mago.conversation') ?>
 <?php if ($block->isChatBarEnabled()): ?>
     <?php /* Shown when the chat bar sends while a reply is coming in and the panel's field holds a draft */ ?>

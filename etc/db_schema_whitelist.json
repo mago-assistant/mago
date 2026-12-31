@@ -189,7 +189,8 @@
         "index": {
             "MAGO_JOB_STATUS": true,
             "MAGO_JOB_ADMIN_USER_ID": true,
-            "MAGO_JOB_TITLE": true
+            "MAGO_JOB_TITLE": true,
+            "MAGO_JOB_STATUS_FINISHED_AT": true
         },
         "constraint": {
             "PRIMARY": true,

@@ -211,6 +211,7 @@
         <constraint xsi:type="foreign" referenceId="MAGO_JOB_CONV_ID" table="mago_job" column="conversation_id" referenceTable="mago_conversation" referenceColumn="entity_id" onDelete="SET NULL"/>
         <index referenceId="MAGO_JOB_STATUS" indexType="btree">
             <column name="status"/>
+            <column name="finished_at"/>
         </index>
         <index referenceId="MAGO_JOB_ADMIN_USER_ID" indexType="btree">
             <column name="admin_user_id"/>
