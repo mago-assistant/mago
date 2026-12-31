@@ -1,0 +1,215 @@
+<?php
+/**
+ * Copyright © Mago Assistant
+ */
+declare(strict_types=1);
+
+namespace MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate;
+
+use MagoAssistant\Mago\Api\Job\NewJob;
+use MagoAssistant\Mago\Api\Job\NewJobItem;
+use MagoAssistant\Mago\Api\Skill\CautionedActionInterface;
+use MagoAssistant\Mago\Api\Skill\ValidatingActionInterface;
+use MagoAssistant\Mago\Service\Job\JobGuard;
+use MagoAssistant\Mago\Service\Job\JobSummary;
+use MagoAssistant\Mago\Service\Job\JobRejectedException;
+use MagoAssistant\Mago\Service\Job\JobScheduler;
+use MagoAssistant\Mago\Service\Privacy\PiiClass;
+use MagoAssistant\Mago\Service\Privacy\PrivacyService;
+use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
+
+/**
+ * Queues an approved bulk update as a background job. The plan_id from preview_update binds the
+ * approval to the products and change the admin saw: when the selection or the change differs at
+ * confirmation, nothing is queued and the admin is asked to preview again.
+ */
+class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInterface
+{
+    /**
+     * After the confirmation the AI no longer sees its own preview, and the job may already be
+     * changing the products; without this it previews again and reports a change as a mistake
+     */
+    private const APPROVED_NOTE = 'The admin saw the preview on the confirmation card and approved exactly the lines in '
+        . 'approved_by_admin. Describe the change from those lines. The job runs in the background and may already '
+        . 'have changed products, so do not run preview_update again and do not say a preview was skipped.';
+
+    public const LARGE_UPDATE = 50;
+
+    private const MAX_TITLE_LENGTH = 120;
+
+    public function __construct(
+        private readonly UpdatePreparer $preparer,
+        private readonly PreviewSample $sample,
+        private readonly JobScheduler $jobScheduler,
+        private readonly ProductCatalogInterface $catalog,
+        private readonly PrivacyService $privacyService,
+        private readonly UpdateSummary $summary,
+        private readonly SecureAdminUrl $secureAdminUrl
+    ) {
+    }
+
+    public function getName(): string
+    {
+        return 'queue_update';
+    }
+
+    public function getDescription(): string
+    {
+        return 'Run a previewed bulk update in the background. Pass the same parameters as preview_update, its '
+            . 'plan_id, and a short title';
+    }
+
+    public function getParameterSchema(): array
+    {
+        return BulkUpdateParameters::update() + [
+            'plan_id' => ['type' => 'string', 'description' => 'The plan_id preview_update returned'],
+            'title' => ['type' => 'string', 'description' => 'Short title for the job, e.g. "Disable sold-out Open Box products"'],
+        ];
+    }
+
+    public function getAclResource(): ?string
+    {
+        return ProductUpdateJobHandler::ACL_UPDATE_ATTRIBUTES;
+    }
+
+    public function isReadOnly(): bool
+    {
+        return false;
+    }
+
+    public function getFieldClassification(): array
+    {
+        return [
+            'success' => [PiiClass::PUBLIC],
+            'error' => [PiiClass::PUBLIC],
+            'job_id' => [PiiClass::PUBLIC],
+            'job_url' => [PiiClass::TOKENISE, 'url'],
+            'product_count' => [PiiClass::PUBLIC],
+            'message' => [PiiClass::PUBLIC],
+            'approved_by_admin' => [PiiClass::PUBLIC],
+            'note' => [PiiClass::PUBLIC],
+        ];
+    }
+
+    public function getInstructions(): string
+    {
+        return 'Say the update is queued as job #job_id and starts in the background in a moment; the card under the answer follows it. Link the job '
+            . 'as [job #job_id](job_url), where the admin can follow, pause or cancel it.';
+    }
+
+    public function findRefusal(array $params): ?array
+    {
+        if (isset($params['values_from_file']) && !isset($params['_admin_user_id'])) {
+            return null;
+        }
+
+        try {
+            $refusal = $this->refusal($this->preparer->prepare($params, $this->adminUserId($params)), $params);
+        } catch (BulkUpdateException $exception) {
+            $refusal = $exception->getMessage();
+        }
+
+        return $refusal === null ? null : ['error' => $refusal];
+    }
+
+    public function getCautions(array $params, int $adminUserId): array
+    {
+        try {
+            $update = $this->preparer->prepare($params, $adminUserId);
+        } catch (BulkUpdateException) {
+            return [];
+        }
+
+        return array_values(array_merge(
+            $this->summary->lines($update, $params),
+            $this->sample->lines($update),
+            ['Old values are kept in the Change Log. Follow, pause or cancel the job under Stores > Mago Assistant > Background Jobs.']
+        ));
+    }
+
+    public function execute(array $params, int $adminUserId): array
+    {
+        try {
+            $update = $this->preparer->prepare($params, $adminUserId);
+            $refusal = $this->refusal($update, $params);
+            if ($refusal !== null) {
+                return ['error' => $refusal];
+            }
+            $approved = array_merge($this->summary->lines($update, $params), $this->sample->lines($update));
+            $jobId = $this->jobScheduler->queue($this->newJob($update, $params, $adminUserId, $this->summary->lines($update, $params)));
+        } catch (BulkUpdateException|JobRejectedException $exception) {
+            return ['error' => $exception->getMessage()];
+        }
+
+        return [
+            'success' => true,
+            'job_id' => $jobId,
+            'job_url' => $this->secureAdminUrl->getUrl('mago/jobs/view', ['id' => $jobId]),
+            'product_count' => count($update->productIds),
+            'message' => sprintf(
+                count($update->productIds) === 1 ? 'Queued job #%d for 1 product.' : 'Queued job #%d for %d products.',
+                $jobId,
+                count($update->productIds)
+            ),
+            'approved_by_admin' => $approved,
+            'note' => self::APPROVED_NOTE,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     */
+    private function adminUserId(array $params): ?int
+    {
+        return isset($params['_admin_user_id']) ? (int)$params['_admin_user_id'] : null;
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     */
+    private function refusal(PreparedUpdate $update, array $params): ?string
+    {
+        return match (true) {
+            $update->isOverLimit() => sprintf(
+                '%d products match, more than the limit of %d per bulk update. Narrow the selection, or raise the limit under '
+                    . 'Stores > Configuration > Mago Assistant > General > Background Jobs.',
+                $update->matchCount,
+                $update->limit
+            ),
+            $update->productIds === [] => 'No products match this selection, so there is nothing to change.',
+            ($params['plan_id'] ?? '') !== $update->planId => sprintf(
+                'The products or the change differ from the preview (%d products match now). Run preview_update '
+                . 'again and show the admin the new preview before queueing.',
+                $update->matchCount
+            ),
+            default => null,
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     * @param list<string> $summary
+     */
+    private function newJob(PreparedUpdate $update, array $params, int $adminUserId, array $summary): NewJob
+    {
+        $title = trim((string)($params['title'] ?? ''));
+        $labels = $this->catalog->labels($update->productIds);
+
+        return new NewJob(
+            ProductUpdateJobHandler::TYPE,
+            $adminUserId,
+            mb_substr($title === '' ? $this->summary->title($update, $params) : $title, 0, self::MAX_TITLE_LENGTH),
+            [JobSummary::KEY => $summary] + $update->definition(),
+            array_map(
+                static fn (int $productId): NewJobItem => new NewJobItem(
+                    ProductUpdateJobHandler::ENTITY_TYPE,
+                    (string)$productId,
+                    $update->valuesFor($productId) === [] ? [] : ['values' => $update->valuesFor($productId)],
+                    $labels[$productId]['sku'] ?? ''
+                ),
+                $update->productIds
+            ),
+            $this->privacyService->currentConversationId()
+        );
+    }
+}
