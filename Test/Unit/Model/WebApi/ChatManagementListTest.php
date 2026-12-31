@@ -11,6 +11,8 @@ use MagoAssistant\Mago\Api\Conversation\ConversationPolicyInterface;
 use MagoAssistant\Mago\Logger\ErrorLogger;
 use MagoAssistant\Mago\Model\Conversation\CompositePolicy;
 use MagoAssistant\Mago\Model\WebApi\ChatManagement;
+use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
 use MagoAssistant\Mago\Service\Conversation\ListedConversations;
 use MagoAssistant\Mago\Service\Conversation\ProposalSuperseder;
@@ -21,6 +23,7 @@ use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
 use MagoAssistant\Mago\Service\Privacy\PrivacyFilter;
 use MagoAssistant\Mago\Service\Privacy\PrivacyService;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeChatService;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationPolicy;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConversationRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeLogger;
@@ -89,7 +92,9 @@ final class ChatManagementListTest extends TestCase
             new ListedConversations($this->repository, new CompositePolicy($policies)),
             new CompositePolicy($policies),
             new ProposalSuperseder($this->repository, new Json()),
-            new ImageAttachmentValidator(new Json())
+            new ImageAttachmentValidator(new Json()),
+            new ShownFormHistory(),
+            new HistoryFormatter(new ImageAttachmentValidator(new Json()), new FakeConfigRepository())
         );
     }
 }

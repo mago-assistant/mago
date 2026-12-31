@@ -14,7 +14,6 @@ use Magento\Framework\Controller\ResultInterface;
 use Magento\Framework\Data\Form\FormKey;
 use Magento\Framework\Serialize\Serializer\Json;
 use MagoAssistant\Mago\Api\ChatServiceInterface;
-use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
 use MagoAssistant\Mago\Api\ConversationRepositoryInterface;
 use MagoAssistant\Mago\Model\Conversation\ConfirmRequest;
 use MagoAssistant\Mago\Service\Conversation\ConfirmationClaim;
@@ -23,7 +22,8 @@ use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use MagoAssistant\Mago\Service\Http\EventStreamHeaders;
-use MagoAssistant\Mago\Service\Media\ImageAttachmentValidator;
+use MagoAssistant\Mago\Service\Ai\HistoryFormatter;
+use MagoAssistant\Mago\Service\Ai\ShownFormHistory;
 
 class Confirm extends Action implements HttpPostActionInterface
 {
@@ -46,8 +46,8 @@ class Confirm extends Action implements HttpPostActionInterface
         private readonly NavigationNoteInjector $navigationNoteInjector,
         private readonly ConfirmationClaim $confirmationClaim,
         private readonly EventStreamHeaders $eventStreamHeaders,
-        private readonly ImageAttachmentValidator $imageAttachmentValidator,
-        private readonly ConfigRepository $configRepository
+        private readonly ShownFormHistory $shownFormHistory,
+        private readonly HistoryFormatter $historyFormatter
     ) {
         parent::__construct($context);
     }
@@ -141,73 +141,11 @@ class Confirm extends Action implements HttpPostActionInterface
             }
 
             // Stream follow-up AI response
-            $messages = $this->navigationNoteInjector->annotate($this->conversationRepository->getMessages($conversationId));
+            $messages = $this->navigationNoteInjector->annotate(
+                $this->shownFormHistory->restore($this->conversationRepository->getMessages($conversationId))
+            );
 
-            // Collect tool response IDs to validate tool_call chains
-            $toolResponseIds = [];
-            foreach ($messages as $msg) {
-                if (($msg['role'] ?? '') === 'tool' && !empty($msg['tool_call_id'])) {
-                    $toolResponseIds[$msg['tool_call_id']] = true;
-                }
-            }
-
-            $formattedMessages = [];
-            foreach ($messages as $msg) {
-                $role = $msg['role'] ?? 'user';
-                $content = $msg['content'] ?? '';
-
-                if (!empty($msg['tool_calls'])) {
-                    $tc = $msg['tool_calls'];
-                    if (is_string($tc)) {
-                        try {
-                            $tc = json_decode($tc, true, 512, JSON_THROW_ON_ERROR);
-                        } catch (\Throwable $e) {
-                            $tc = [];
-                        }
-                    }
-                    $allResolved = true;
-                    foreach ($tc as $call) {
-                        if (!isset($toolResponseIds[$call['id'] ?? ''])) {
-                            $allResolved = false;
-                            break;
-                        }
-                    }
-                    if ($allResolved && !empty($tc)) {
-                        $entry = ['role' => $role, 'content' => $content, 'tool_calls' => $tc];
-                    } else {
-                        if (empty(trim($content))) {
-                            continue;
-                        }
-                        $entry = ['role' => $role, 'content' => $content];
-                    }
-                } elseif ($role === 'tool') {
-                    $toolCallId = $msg['tool_call_id'] ?? '';
-                    if ($toolCallId && !isset($toolResponseIds[$toolCallId])) {
-                        continue;
-                    }
-                    $entry = ['role' => $role, 'content' => $content];
-                    if ($toolCallId) {
-                        $entry['tool_call_id'] = $toolCallId;
-                    }
-                } else {
-                    $entry = ['role' => $role, 'content' => $content];
-                    if (!empty($msg['tool_call_id'])) {
-                        $entry['tool_call_id'] = $msg['tool_call_id'];
-                    }
-                    if (
-                        $role === 'user'
-                        && !empty($msg['attachments'])
-                        && $this->configRepository->isImageUploadsEnabled()
-                    ) {
-                        $decodedAttachments = $this->imageAttachmentValidator->decodeStored($msg['attachments']);
-                        if ($decodedAttachments !== []) {
-                            $entry['attachments'] = $decodedAttachments;
-                        }
-                    }
-                }
-
-                $formattedMessages[] = $entry;
-            }
+            $formattedMessages = $this->historyFormatter->format($messages, true);
 
             $heldConfirm = null;
             $result = $this->chatService->processMessageStreaming(

@@ -11,6 +11,7 @@ use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeInternalApiClient;
 use PHPUnit\Framework\Attributes\DataProvider;
+use MagoAssistant\Mago\Service\Skills\Catalog\ProductManagement\FormAlreadyShown;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -85,7 +86,7 @@ final class CreateProductActionDownloadableLinkTest extends TestCase
      */
     private function createDownloadableWithLink(string $url): array
     {
-        return (new CreateProductAction($this->apiClient, new SecureAdminUrl(new FakeBackendUrl())))->execute(
+        return (new CreateProductAction($this->apiClient, new SecureAdminUrl(new FakeBackendUrl()), new FormAlreadyShown()))->execute(
             [
                 'sku' => self::SKU,
                 'name' => 'E-book',
