@@ -11,10 +11,11 @@ switches them on under **Stores > Configuration > Mago Assistant > General**: **
 | Bulk product updates | `product_bulk_update`: preview, then a card to approve | Stores > Mago Assistant > Background Jobs |
 | Values from a spreadsheet | The "Attach a spreadsheet" button, or drop the file on the chat panel | The job and the Change Log |
 | Texts written by AI per product | `product_bulk_update` with `generate_text`, optionally reviewed first | Approve or reject each text on the job page |
-| Scheduled questions, health checks | `automations` | Stores > Mago Assistant > Automations |
+| Scheduled questions, product watches, category syncs, health checks | `automations` | Stores > Mago Assistant > Automations |
 | What changed, by whom, before and after | | Stores > Mago Assistant > Change Log |
 | Edit a proposed text before approving it | | Edit on the job page; checked against the job's rules |
 | Store views with their own value | The preview lists them; `clear_store_values` also removes them | |
+| One message a day instead of one per run | `digest: daily` on a product watch that reports | |
 
 A spreadsheet stays in Magento: the AI sees its file name, column names and row count, the values of the
 preview's sample products (at most 5) and the SKUs that are not in the catalog (at most 10), never the

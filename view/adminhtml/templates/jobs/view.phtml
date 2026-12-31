@@ -52,8 +52,20 @@ $job = $block->getJob();
             <?php else: ?>
                 <p class="mago-job-note"><?= $escaper->escapeHtml(__('The details of this job were not kept: it was created by an older version of Mago.')) ?></p>
             <?php endif; ?>
+            <?php $origin = $block->getAutomationOrigin(); ?>
             <p class="mago-job-origin">
-                <?php if ($details['approved_by'] !== ''): ?>
+                <?php if ($origin !== null): ?>
+                    <?= $escaper->escapeHtml(__('Started by the automation')) ?>
+                    <a href="<?= $escaper->escapeUrl($origin['url']) ?>"><?= $escaper->escapeHtml($origin['name']) ?></a>
+                    <?= $escaper->escapeHtml(__(
+                        'on %1. The automation was set up by %2.',
+                        $block->formatMoment($details['created_at']),
+                        $details['approved_by']
+                    )) ?>
+                    <?php if ($block->isWaitingForApproval()): ?>
+                        <strong><?= $escaper->escapeHtml(__('Nobody approved these changes yet: they wait for you.')) ?></strong>
+                    <?php endif; ?>
+                <?php elseif ($details['approved_by'] !== ''): ?>
                     <?= $escaper->escapeHtml(__(
                         'Approved by %1 on %2.',
                         $details['approved_by'],
