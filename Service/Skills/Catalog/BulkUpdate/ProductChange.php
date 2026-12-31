@@ -24,6 +24,7 @@ final class ProductChange
         public readonly ?CategoryChange $categoryChange,
         public readonly int $storeId,
         public readonly ?FileValues $fileValues = null,
+        public readonly ?TextGeneration $textGeneration = null,
         public readonly ?TierPriceChange $tierPriceChange = null,
         public readonly bool $isClearingStoreValues = false
     ) {
@@ -41,6 +42,7 @@ final class ProductChange
             is_array($params['categories'] ?? null) ? CategoryChange::fromArray($params['categories']) : null,
             max(self::STORE_ALL, (int)($params['store_id'] ?? self::STORE_ALL)),
             is_array($params['values_from_file'] ?? null) ? FileValues::fromArray($params['values_from_file']) : null,
+            is_array($params['generate_text'] ?? null) ? TextGeneration::fromArray($params['generate_text']) : null,
             is_array($params['tier_prices'] ?? null) ? TierPriceChange::fromArray($params['tier_prices']) : null,
             ($params['clear_store_values'] ?? false) === true
         );
@@ -50,8 +52,11 @@ final class ProductChange
 
         $hasOtherChanges = $change->values !== [] || $change->priceAdjustment !== null
             || $change->categoryChange !== null || $change->fileValues !== null || $change->tierPriceChange !== null;
-        if (!$hasOtherChanges) {
-            throw BulkUpdateException::because('Say what to change: set_values, adjust_price, categories, tier_prices or values_from_file.');
+        if (!$hasOtherChanges && $change->textGeneration === null) {
+            throw BulkUpdateException::because('Say what to change: set_values, adjust_price, categories, tier_prices, values_from_file or generate_text.');
+        }
+        if ($hasOtherChanges && $change->textGeneration !== null) {
+            throw BulkUpdateException::because('generate_text runs as a job of its own: leave out the other changes.');
         }
         $fileAttribute = $change->fileValues?->attribute;
         if ($fileAttribute !== null && (array_key_exists($fileAttribute, $change->values) || $fileAttribute === $change->priceAdjustment?->attribute)) {
@@ -78,6 +83,7 @@ final class ProductChange
             $this->categoryChange,
             $this->storeId,
             $this->fileValues,
+            $this->textGeneration,
             $this->tierPriceChange,
             $this->isClearingStoreValues
         );
@@ -93,7 +99,8 @@ final class ProductChange
         return array_values(array_unique(array_merge(
             array_keys($this->values),
             $this->priceAdjustment === null ? [] : [$this->priceAdjustment->attribute],
-            $this->fileValues === null ? [] : [$this->fileValues->attribute]
+            $this->fileValues === null ? [] : [$this->fileValues->attribute],
+            $this->textGeneration === null ? [] : [$this->textGeneration->attribute]
         )));
     }
 
@@ -111,6 +118,7 @@ final class ProductChange
             [
                 $this->priceAdjustment?->describe(),
                 $this->fileValues?->describe(),
+                $this->textGeneration?->describe(),
                 $this->tierPriceChange?->describe(),
                 $this->categoryChange === null ? null : sprintf(
                     'categories: %s %s',
@@ -132,6 +140,7 @@ final class ProductChange
             'adjust_price' => $this->priceAdjustment?->toArray(),
             'categories' => $this->categoryChange?->toArray(),
             'values_from_file' => $this->fileValues?->toArray(),
+            'generate_text' => $this->textGeneration?->toArray(),
             'tier_prices' => $this->tierPriceChange?->toArray(),
             'store_id' => $this->storeId,
             'clear_store_values' => $this->isClearingStoreValues ? true : null,

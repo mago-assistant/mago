@@ -15,12 +15,16 @@ use Magento\Framework\App\Config\ScopeConfigInterface;
 class JobsConfig
 {
     public const XML_PATH_ENABLED = 'mago/jobs/enabled';
+    public const XML_PATH_MAX_ITEMS = 'mago/jobs/max_items_per_job';
     public const XML_PATH_MAX_ITEMS_WITHOUT_AI = 'mago/jobs/max_items_without_ai';
     public const XML_PATH_TIME_BUDGET = 'mago/jobs/time_budget_seconds';
+    public const XML_PATH_AI_TOKEN_BUDGET = 'mago/jobs/ai_token_budget';
 
     private const XML_PATH_ASSISTANT_ENABLED = 'mago/general/enabled';
+    private const DEFAULT_MAX_ITEMS = 100;
     private const DEFAULT_MAX_ITEMS_WITHOUT_AI = 1000;
     private const DEFAULT_TIME_BUDGET = 20;
+    private const DEFAULT_AI_TOKEN_BUDGET = 300000;
 
     public function __construct(
         private readonly ScopeConfigInterface $scopeConfig
@@ -34,7 +38,15 @@ class JobsConfig
     }
 
     /**
-     * The most products one job may change
+     * For a job that has the AI write a text per product: every item costs an AI call
+     */
+    public function maxItemsWithAi(): int
+    {
+        return ConfigNumber::positive($this->scopeConfig->getValue(self::XML_PATH_MAX_ITEMS), self::DEFAULT_MAX_ITEMS);
+    }
+
+    /**
+     * For a job that only saves values: cheap per item, so it may cover many more
      */
     public function maxItemsWithoutAi(): int
     {
@@ -44,5 +56,10 @@ class JobsConfig
     public function timeBudgetSeconds(): int
     {
         return ConfigNumber::positive($this->scopeConfig->getValue(self::XML_PATH_TIME_BUDGET), self::DEFAULT_TIME_BUDGET);
+    }
+
+    public function aiTokenBudget(): int
+    {
+        return ConfigNumber::positive($this->scopeConfig->getValue(self::XML_PATH_AI_TOKEN_BUDGET), self::DEFAULT_AI_TOKEN_BUDGET);
     }
 }

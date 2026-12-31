@@ -6,6 +6,9 @@ define([], function () {
 
     var MARKER = '[data-mago-live-refresh]';
 
+    /** While the admin edits a text on the page, a refresh would throw their typing away */
+    var EDITING = '[data-mago-editing]';
+
     /** Magento's script moves the buttons into this wrapper after load; the HTML from the server has them in .page-actions */
     var LIVE_BUTTONS = '.page-actions-buttons';
     var SERVER_BUTTONS = '.page-actions';
@@ -44,7 +47,7 @@ define([], function () {
         var isAsked = !!document.querySelector(root + ' ' + MARKER);
         if (isAsked && timer === null) {
             timer = window.setInterval(function () {
-                if (!document.hidden && !document.querySelector('.modal-popup._show')) {
+                if (!document.hidden && !document.querySelector('.modal-popup._show') && !document.querySelector(EDITING)) {
                     swap();
                 }
             }, seconds * 1000);

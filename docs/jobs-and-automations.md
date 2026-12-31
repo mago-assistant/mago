@@ -9,7 +9,9 @@ under **Stores > Configuration > Mago Assistant > General > Background Jobs**. I
 | --- | --- | --- |
 | Bulk product updates | `product_bulk_update`: preview, then a card to approve | Stores > Mago Assistant > Background Jobs |
 | Values from a spreadsheet | The "Attach a spreadsheet" button, or drop the file on the chat panel | The job and the Change Log |
+| Texts written by AI per product | `product_bulk_update` with `generate_text`, optionally reviewed first | Approve or reject each text on the job page |
 | What changed, by whom, before and after | | Stores > Mago Assistant > Change Log |
+| Edit a proposed text before approving it | | Edit on the job page; checked against the job's rules |
 | Store views with their own value | The preview lists them; `clear_store_values` also removes them | |
 
 A spreadsheet stays in Magento: the AI sees its file name, column names and row count, the values of the
@@ -58,9 +60,9 @@ example because `cron_consumers_runner` has a whitelist without it) get their jo
   batch of a job. A deactivated admin, or a lost permission, pauses the job.
 - **Approval is bound to what the admin saw.** `queue_update` needs the `plan_id` of `preview_update`.
   When the products or the change differ by the time the card is confirmed, nothing is queued.
-- **Limits.** A job covers at most `mago/jobs/max_items_without_ai` products (default 1000). A job type
-  can set a test batch, an AI token budget and a maximum share of failures; the job pauses when it
-  reaches one.
+- **Limits.** A job covers at most `mago/jobs/max_items_without_ai` products (default 1000), or
+  `mago/jobs/max_items_per_job` (default 100) when the AI writes a text for each. Jobs that call the AI have a token budget
+  (`mago/jobs/ai_token_budget`), a test batch of 10, and stop when more than 10% fail.
 - **Interruptions are visible.** A job item is marked running before it is processed. An item that was
   still running when the next run starts becomes "Needs checking" and is never retried automatically.
 - **Old values are kept.** Every outcome goes to the Change Log with the value before and after.

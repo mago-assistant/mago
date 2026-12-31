@@ -21,7 +21,7 @@ class ProductBulkUpdate extends AbstractSkill
     {
         return 'Change many products at once in the background: status, visibility, prices, special prices with '
             . 'dates, cost, any other attribute, or categories, for products selected by SKU, category, attribute, '
-            . 'stock or sales. Also per-product values from an attached CSV.';
+            . 'stock or sales. Also per-product values from an attached CSV, and texts written by AI per product.';
     }
 
     public function getMagentoAcl(array $input = []): string
@@ -37,7 +37,8 @@ class ProductBulkUpdate extends AbstractSkill
             . 'change the parameters between preview and queue. For a percentage discount use adjust_price, for '
             . 'a sale period add special_from_date and special_to_date to set_values. Ask which store view when '
             . 'the request names one; otherwise use store_id 0 and say the change applies to all store views. '
-            . 'A "[Data file #...]" in a message is a CSV the admin attached: use values_from_file '
+            . 'For texts such as meta descriptions, use generate_text with the merchant\'s instructions; do not write the '
+            . 'texts yourself. A "[Data file #...]" in a message is a CSV the admin attached: use values_from_file '
             . 'with its column names, never copy values from it. '
             . 'Look up category ids with category_data and SKUs with product_data; never guess them. Updates of '
             . QueueUpdateAction::LARGE_UPDATE . ' or more products are large: say so.';

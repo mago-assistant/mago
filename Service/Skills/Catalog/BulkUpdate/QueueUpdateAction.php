@@ -42,6 +42,7 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
         private readonly PreviewSample $sample,
         private readonly JobScheduler $jobScheduler,
         private readonly ProductCatalogInterface $catalog,
+        private readonly TextJobPlanner $textJobPlanner,
         private readonly PrivacyService $privacyService,
         private readonly UpdateSummary $summary,
         private readonly SecureAdminUrl $secureAdminUrl
@@ -135,8 +136,12 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
             if ($refusal !== null) {
                 return ['error' => $refusal];
             }
+            $textPlan = $this->textJobPlanner->plan($update);
+            if ($textPlan !== null && $textPlan->productsToWrite === 0) {
+                return ['error' => 'Every selected product already has text. Ask to replace existing text to rewrite it.'];
+            }
             $approved = array_merge($this->summary->lines($update, $params), $this->sample->lines($update));
-            $jobId = $this->jobScheduler->queue($this->newJob($update, $params, $adminUserId, $this->summary->lines($update, $params)));
+            $jobId = $this->jobScheduler->queue($this->newJob($update, $params, $adminUserId, $textPlan, $this->summary->lines($update, $params)));
         } catch (BulkUpdateException|JobRejectedException $exception) {
             return ['error' => $exception->getMessage()];
         }
@@ -190,7 +195,7 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
      * @param array<string, mixed> $params
      * @param list<string> $summary
      */
-    private function newJob(PreparedUpdate $update, array $params, int $adminUserId, array $summary): NewJob
+    private function newJob(PreparedUpdate $update, array $params, int $adminUserId, ?TextJobPlan $textPlan, array $summary): NewJob
     {
         $title = trim((string)($params['title'] ?? ''));
         $labels = $this->catalog->labels($update->productIds);
@@ -199,7 +204,10 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
             ProductUpdateJobHandler::TYPE,
             $adminUserId,
             mb_substr($title === '' ? $this->summary->title($update, $params) : $title, 0, self::MAX_TITLE_LENGTH),
-            [JobSummary::KEY => $summary] + $update->definition(),
+            array_filter([
+                JobGuard::MAX_FAILURE_RATIO => $textPlan === null ? null : TextJobPlan::MAX_FAILURE_RATIO,
+                JobSummary::KEY => $summary,
+            ]) + $update->definition(),
             array_map(
                 static fn (int $productId): NewJobItem => new NewJobItem(
                     ProductUpdateJobHandler::ENTITY_TYPE,
@@ -209,7 +217,9 @@ class QueueUpdateAction implements CautionedActionInterface, ValidatingActionInt
                 ),
                 $update->productIds
             ),
-            $this->privacyService->currentConversationId()
+            $this->privacyService->currentConversationId(),
+            $textPlan?->pauseAfterItems(),
+            $textPlan?->tokenBudget
         );
     }
 }

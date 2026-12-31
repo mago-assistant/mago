@@ -37,6 +37,12 @@ interface JobItemRepositoryInterface
     public function moveItem(int $jobId, int $itemId, ItemStatus $from, ItemStatus $to, string $message): bool;
 
     /**
+     * Replace the proposed value of one field, e.g. with the admin's own edit of a written text. Only
+     * while the item still waits for approval and proposes that field.
+     */
+    public function reviseProposal(int $jobId, int $itemId, string $field, string $value, string $message): bool;
+
+    /**
      * @return array<string, int> status => number of items
      */
     public function countByStatus(int $jobId): array;

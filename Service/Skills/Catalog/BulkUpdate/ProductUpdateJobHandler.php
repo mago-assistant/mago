@@ -31,6 +31,7 @@ class ProductUpdateJobHandler implements JobHandlerInterface
         private readonly AttributeValues $attributeValues,
         private readonly UpdatePlanner $planner,
         private readonly ProductCatalogInterface $catalog,
+        private readonly TextGenerationStep $textGenerationStep,
         private readonly StoreValueClearer $storeValueClearer
     ) {
     }
@@ -48,6 +49,10 @@ class ProductUpdateJobHandler implements JobHandlerInterface
             $change = $this->change($job, $item);
         } catch (BulkUpdateException $exception) {
             return ItemOutcome::failed($exception->getMessage());
+        }
+
+        if ($change->textGeneration !== null) {
+            return $this->textGenerationStep->process($job->adminUserId, $item, $change);
         }
 
         try {

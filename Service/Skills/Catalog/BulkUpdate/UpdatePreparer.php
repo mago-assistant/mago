@@ -57,7 +57,7 @@ class UpdatePreparer
         $selection = ProductSelection::fromParams(
             $fileValues === null ? $params : ['skus' => array_keys($fileValues['values'])] + $params
         );
-        $limit = $this->jobsConfig->maxItemsWithoutAi();
+        $limit = $change->textGeneration === null ? $this->jobsConfig->maxItemsWithoutAi() : $this->jobsConfig->maxItemsWithAi();
         $matchCount = $this->selector->count($selection, $change->storeId);
         $productIds = $matchCount > $limit ? [] : $this->selector->select($selection, $change->storeId, $limit);
         [$itemValues, $unmatched] = $fileValues === null

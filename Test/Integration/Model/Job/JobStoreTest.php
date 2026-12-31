@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Test\Integration\Model\Job;
 
 use Magento\Framework\App\ResourceConnection;
+use MagoAssistant\Mago\Api\Job\FieldChange;
+use MagoAssistant\Mago\Api\Job\ItemOutcome;
 use MagoAssistant\Mago\Api\Job\ItemStatus;
 use MagoAssistant\Mago\Api\Job\JobStatus;
 use MagoAssistant\Mago\Model\Job\JobItemRepositoryInterface;
@@ -90,6 +92,34 @@ final class JobStoreTest extends TestCase
 
         self::assertSame($second, $this->jobs->nextRunnable($first)?->id);
         self::assertLessThanOrEqual($first, $this->jobs->nextRunnable($second)?->id ?? PHP_INT_MAX);
+    }
+
+    #[Test]
+    public function itReplacesTheProposedValueOfAFieldOnlyWhileItWaits(): void
+    {
+        $jobId = $this->fixture->createJob($this->fixture->products(1));
+        $item = $this->items->itemsWithStatus($jobId, ItemStatus::Pending, 1)[0];
+        $this->items->saveOutcome($item->id, ItemOutcome::proposed([new FieldChange('meta_description', 'Old', 'Written by the AI')]));
+
+        $isRevised = $this->items->reviseProposal($jobId, $item->id, 'meta_description', 'Written by michiel', 'Edited by michiel.');
+        $isSavedAgain = $this->items->reviseProposal($jobId, $item->id, 'meta_description', 'Written by michiel', 'Edited by michiel.');
+        $isOtherFieldRevised = $this->items->reviseProposal($jobId, $item->id, 'name', 'Other', '');
+        $this->items->moveItem($jobId, $item->id, ItemStatus::Proposed, ItemStatus::Approved, '');
+        $isRevisedAfterApproval = $this->items->reviseProposal($jobId, $item->id, 'meta_description', 'Too late', '');
+
+        $payload = $this->items->itemsWithStatus($jobId, ItemStatus::Approved, 1)[0]->payload;
+        self::assertSame([true, true, false, false], [$isRevised, $isSavedAgain, $isOtherFieldRevised, $isRevisedAfterApproval]);
+        self::assertSame(['meta_description' => 'Written by michiel'], $payload['proposal']);
+        self::assertSame([['field' => 'meta_description', 'old' => 'Old', 'new' => 'Written by michiel']], $this->sortedChanges($payload['proposed_changes']));
+    }
+
+    /**
+     * @param list<array<string, ?string>> $changes
+     * @return list<array<string, ?string>>
+     */
+    private function sortedChanges(array $changes): array
+    {
+        return array_map(static fn (array $change): array => ['field' => $change['field'], 'old' => $change['old'], 'new' => $change['new']], $changes);
     }
 
     #[Test]

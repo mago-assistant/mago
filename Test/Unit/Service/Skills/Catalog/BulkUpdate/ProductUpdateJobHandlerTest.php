@@ -13,8 +13,11 @@ use MagoAssistant\Mago\Api\Job\JobItem;
 use MagoAssistant\Mago\Api\Job\JobStatus;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\AttributeValues;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\ProductUpdateJobHandler;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextGenerationStep;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TierPrice;
 use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\UpdatePlanner;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeProductFacts;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeTextWriter;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAttributeCatalog;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeProductCatalog;
 use PHPUnit\Framework\Attributes\Test;
@@ -44,6 +47,7 @@ final class ProductUpdateJobHandlerTest extends TestCase
             $attributeValues,
             $planner,
             $this->catalog,
+            new TextGenerationStep($attributeValues, $this->catalog, $planner, new FakeProductFacts(), new FakeTextWriter(), $clearer),
             $clearer
         );
     }

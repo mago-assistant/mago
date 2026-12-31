@@ -39,8 +39,10 @@
             </addons>
             <jobs>
                 <enabled>0</enabled>
+                <max_items_per_job>100</max_items_per_job>
                 <max_items_without_ai>1000</max_items_without_ai>
                 <time_budget_seconds>20</time_budget_seconds>
+                <ai_token_budget>300000</ai_token_budget>
             </jobs>
             <docs>
                 <enabled>0</enabled>

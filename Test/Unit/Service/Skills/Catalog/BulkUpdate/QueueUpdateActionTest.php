@@ -31,6 +31,10 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeCategoryNames;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeStoreManager;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextGenerationStep;
+use MagoAssistant\Mago\Service\Skills\Catalog\BulkUpdate\TextJobPlanner;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeProductFacts;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeTextWriter;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAttributeCatalog;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeDataFileRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeEncryptor;
@@ -73,6 +77,7 @@ final class QueueUpdateActionTest extends TestCase
         $config = new JobsConfig(new FakeScopeConfig([
             'mago/general/enabled' => '1',
             JobsConfig::XML_PATH_ENABLED => '1',
+            JobsConfig::XML_PATH_MAX_ITEMS => '2',
             JobsConfig::XML_PATH_MAX_ITEMS_WITHOUT_AI => '2',
         ]));
         $this->vault = new ConversationVault();
@@ -90,17 +95,19 @@ final class QueueUpdateActionTest extends TestCase
             new FakeAuthorization()
         );
         $this->storeValues = new FakeStoreValues();
+        $textStep = new TextGenerationStep($attributeValues, $catalog, $planner, new FakeProductFacts(), new FakeTextWriter(), new StoreValueClearer(new FakeStoreValues(), $catalog, new ChangeLabels(new FakeAttributeCatalog(), new FakeCategoryNames(), new FakeStoreManager())));
+        $textJobPlanner = new TextJobPlanner($textStep, $config);
         $labels = new ChangeLabels(new FakeAttributeCatalog(), new FakeCategoryNames([4 => 'Bags', 42 => 'Mago Test Bestsellers']), new FakeStoreManager());
         $describer = new ChangeDescriber($labels);
-        $sample = new PreviewSample($planner, $catalog, $labels, $this->storeValues);
+        $sample = new PreviewSample($planner, $catalog, $textStep, $labels, $this->storeValues);
 
-        $this->preview = new PreviewUpdateAction($preparer, $sample, $describer, $this->storeValues);
+        $this->preview = new PreviewUpdateAction($preparer, $sample, $textJobPlanner, $describer, $this->storeValues);
         $this->queue = new QueueUpdateAction(
             $preparer,
             $sample,
             new JobScheduler(
                 $config,
-                new JobHandlerPool([ProductUpdateJobHandler::TYPE => new ProductUpdateJobHandler($attributeValues, $planner, $catalog, new StoreValueClearer(new FakeStoreValues(), $catalog, new ChangeLabels(new FakeAttributeCatalog(), new FakeCategoryNames(), new FakeStoreManager())))]),
+                new JobHandlerPool([ProductUpdateJobHandler::TYPE => new ProductUpdateJobHandler($attributeValues, $planner, $catalog, $textStep, new StoreValueClearer(new FakeStoreValues(), $catalog, new ChangeLabels(new FakeAttributeCatalog(), new FakeCategoryNames(), new FakeStoreManager())))]),
                 new JobPermission(new FakeAdminsAuthorizationFactory([
                     self::ADMIN_USER_ID => [ProductUpdateJobHandler::ACL_PRODUCTS, ProductUpdateJobHandler::ACL_UPDATE_ATTRIBUTES],
                 ])),
@@ -108,8 +115,9 @@ final class QueueUpdateActionTest extends TestCase
             new FakeJobStarter()
             ),
             $catalog,
+            $textJobPlanner,
             new PrivacyService(new PrivacyFilter($this->vault, new PiiHeuristic()), $this->vault, new PiiHeuristic()),
-            new UpdateSummary($describer),
+            new UpdateSummary($describer, $textJobPlanner),
             new SecureAdminUrl(new FakeBackendUrl())
         );
     }
@@ -193,7 +201,10 @@ final class QueueUpdateActionTest extends TestCase
             new FakeAuthorization()
         );
         $labels = new ChangeLabels(new FakeAttributeCatalog(), new FakeCategoryNames([4 => 'Bags', 42 => 'Mago Test Bestsellers']), new FakeStoreManager());
-        $preview = new PreviewUpdateAction($preparer, new PreviewSample(new UpdatePlanner($catalog), $catalog, $labels, $this->storeValues), new ChangeDescriber($labels), $this->storeValues);
+        $planner = new UpdatePlanner($catalog);
+        $textStep = new TextGenerationStep($attributeValues, $catalog, $planner, new FakeProductFacts(), new FakeTextWriter(), new StoreValueClearer(new FakeStoreValues(), $catalog, $labels));
+        $jobsOff = new JobsConfig(new FakeScopeConfig(['mago/general/enabled' => '1', JobsConfig::XML_PATH_ENABLED => '0']));
+        $preview = new PreviewUpdateAction($preparer, new PreviewSample($planner, $catalog, $textStep, $labels, $this->storeValues), new TextJobPlanner($textStep, $jobsOff), new ChangeDescriber($labels), $this->storeValues);
 
         $result = $preview->execute(self::PARAMS, self::ADMIN_USER_ID);
 
@@ -382,6 +393,36 @@ final class QueueUpdateActionTest extends TestCase
         );
 
         self::assertStringContainsString('1 rows have a value that cannot be used for cost', $preview['error']);
+    }
+
+    #[Test]
+    public function itQueuesWrittenTextsWithABudgetAndAFailureLimit(): void
+    {
+        $params = ['skus' => ['BAG-1', 'BAG-2'], 'generate_text' => ['attribute' => 'meta_description', 'instructions' => 'Short and friendly.']];
+
+        $preview = $this->preview->execute($params, self::ADMIN_USER_ID);
+        $result = $this->queue->execute($params + ['plan_id' => $preview['plan_id'] ?? ''], self::ADMIN_USER_ID);
+
+        self::assertSame('Estimated AI cost at Claude Sonnet prices: about $0.01. Safety limit: the job pauses at 300,000 tokens, about $1.16 at those prices.', $preview['ai_writing'][0]);
+        self::assertSame('The AI writes 2 texts: at most 160 characters, no HTML, in English (United States).', $preview['ai_writing'][1]);
+        self::assertSame('(written by AI when the job runs)', $preview['sample'][0]['changes'][0]['new']);
+        $job = $this->store->getById($result['job_id'] ?? 0);
+        self::assertSame(300000, $job?->aiTokenBudget);
+        self::assertSame(0.1, $job->definition['max_failure_ratio']);
+        self::assertNull($job->pauseAfterItems);
+        self::assertStringContainsString('Meta Description written by AI where it is empty', $job->definition['summary'][0]);
+    }
+
+    #[Test]
+    public function theCardOfATextJobSaysTheAiWritesAndShowsNoEmptyExamples(): void
+    {
+        $params = ['skus' => ['BAG-1', 'BAG-2'], 'generate_text' => ['attribute' => 'meta_description', 'instructions' => 'Short and friendly.']];
+        $preview = $this->preview->execute($params, self::ADMIN_USER_ID);
+
+        $cautions = $this->queue->getCautions($params + ['plan_id' => $preview['plan_id'] ?? ''], self::ADMIN_USER_ID);
+
+        self::assertStringStartsWith('The AI writes texts for 2 products in the background:', $cautions[0]);
+        self::assertSame([], array_values(array_filter($cautions, static fn (string $line): bool => str_starts_with($line, 'Example'))));
     }
 
     private function planId(): string

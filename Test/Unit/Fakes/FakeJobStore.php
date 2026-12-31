@@ -180,6 +180,28 @@ final class FakeJobStore implements JobRepositoryInterface, JobItemRepositoryInt
         $this->itemMessages[$itemId] = $outcome->message;
     }
 
+    public function reviseProposal(int $jobId, int $itemId, string $field, string $value, string $message): bool
+    {
+        $item = $this->items[$itemId] ?? null;
+        $proposal = $item?->payload['proposal'] ?? [];
+        if ($item === null || $item->jobId !== $jobId || $item->status !== ItemStatus::Proposed || !array_key_exists($field, $proposal)) {
+            return false;
+        }
+
+        $this->items[$itemId] = new JobItem(
+            $item->id,
+            $item->jobId,
+            $item->entityType,
+            $item->entityRef,
+            ['proposal' => [$field => $value] + $proposal] + $item->payload,
+            $item->status,
+            $item->label
+        );
+        $this->itemMessages[$itemId] = $message;
+
+        return true;
+    }
+
     public function moveAll(int $jobId, ItemStatus $from, ItemStatus $to, string $message): int
     {
         $moved = $this->itemsWithStatus($jobId, $from, PHP_INT_MAX);
