@@ -43,6 +43,14 @@ final class DiscountCapExampleTest extends TestCase
     }
 
     #[Test]
+    public function aRuleWithoutADiscountTypeIsCappedAsThePercentageCreateRuleSavesIt(): void
+    {
+        $arguments = ['name' => 'Spring', 'discount_amount' => 50];
+
+        self::assertFalse($this->decide(self::MARKETING, 'create_rule', $arguments)->allowed);
+    }
+
+    #[Test]
     public function anUpdateOfTheAmountAloneIsCheckedAgainstTheSavedPercentageRule(): void
     {
         $update = static fn (float $amount): array => ['rule_id' => self::RULE_ID, 'discount_amount' => $amount];

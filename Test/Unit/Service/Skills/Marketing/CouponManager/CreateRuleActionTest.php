@@ -81,7 +81,6 @@ class CreateRuleActionTest extends TestCase
             'percent' => ['percent'],
             'fixed' => ['fixed'],
             'free_shipping' => ['free_shipping'],
-            'unknown type' => ['nonsense'],
         ];
     }
 
@@ -109,15 +108,40 @@ class CreateRuleActionTest extends TestCase
     }
 
     /**
-     * An unrecognised discount_type falls through to by_percent, so it has to be bounded too.
+     * Saved as a percentage, an unknown type would slip past a guardrail that checks for "percent"
+     *
+     * @return array<string,array{0:string}>
      */
-    #[Test]
-    public function anUnrecognisedDiscountTypeIsBoundedAsAPercentage(): void
+    public static function unknownDiscountTypes(): array
     {
-        $result = $this->create(['discount_type' => 'nonsense', 'discount_amount' => 500]);
+        return [
+            'Magento action' => ['by_percent'],
+            'synonym' => ['percentage'],
+            'other case' => ['Percent'],
+            'empty' => [''],
+        ];
+    }
 
-        self::assertArrayHasKey('error', $result);
+    #[Test]
+    #[DataProvider('unknownDiscountTypes')]
+    public function anUnknownDiscountTypeIsRefused(string $discountType): void
+    {
+        $result = $this->create(['discount_type' => $discountType, 'discount_amount' => 20]);
+
+        self::assertStringStartsWith('Unknown discount_type', (string)($result['error'] ?? ''));
         $this->assertNoRuleIsCreated();
+    }
+
+    #[Test]
+    public function aRuleWithoutADiscountTypeIsAPercentage(): void
+    {
+        $result = $this->create(['discount_amount' => 500]);
+
+        self::assertSame(
+            'discount_amount must be between 0 and 100 for a percentage discount',
+            $result['error'] ?? null
+        );
+        self::assertSame('percent', $this->create(['discount_amount' => 20])['discount_type']);
     }
 
     #[Test]

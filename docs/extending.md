@@ -56,7 +56,7 @@ exactly this is in [examples/Vendor_MagoDiscountCap](examples/Vendor_MagoDiscoun
 public function evaluate(ActionContext $context): GuardrailDecision
 {
     if ($context->toolName === 'coupon_manager' && $context->action === 'create_rule'
-        && ($context->arguments['discount_type'] ?? '') === 'percent'
+        && ($context->arguments['discount_type'] ?? 'percent') === 'percent'
         && (float)($context->arguments['discount_amount'] ?? 0) > 30
     ) {
         return GuardrailDecision::deny('Your role may create cart price rules with at most 30% off.');
@@ -71,9 +71,14 @@ What Mago does with it:
 - **When**: for every write that needs confirmation, after Mago's own permission checks. Once before
   the card is shown (`ActionContext::PHASE_PROPOSAL`), and again with current rules and store data
   just before the confirmed calls run (`PHASE_CONFIRMATION`). Admin chat, REST and slash commands are
-  checked the same way; a slash command runs without a card, so it only has the second check.
+  checked the same way.
+- **Arguments**: your guardrail sees the arguments as the model or the slash command gave them. Treat
+  a missing value the way the tool does: `create_rule` saves a rule without `discount_type` as a
+  percentage and refuses a type it does not know.
 - **Deny**: the admin and the model get your reason and can revise the request; the write does not
-  happen. When one call of a confirmed selection is denied, none of the selected calls runs. Unticked
+  happen. A denied write never reaches the card: when the model proposes it together with writes you
+  allow, none of them goes to the card and the model proposes the allowed ones again. When one call
+  of a confirmed selection is denied, none of the selected calls runs. Unticked
   calls stay skipped.
 - **Several guardrails**: every one is asked, and any denial wins, whatever the order of
   registration. A guardrail that throws blocks the write; the exception goes to the log and the

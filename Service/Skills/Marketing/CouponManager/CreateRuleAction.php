@@ -297,6 +297,14 @@ class CreateRuleAction implements CautionedActionInterface, ValidatingActionInte
      */
     private function findDiscountError(array $params): ?string
     {
+        // Refused rather than saved as a percentage: a guardrail checking the type would see a different rule
+        $givenType = $params['discount_type'] ?? null;
+        if ($givenType !== null && !isset(self::SIMPLE_ACTIONS[(string)$givenType])) {
+            return sprintf(
+                'Unknown discount_type "%s". Use "percent", "fixed", "free_shipping" or "buy_x_get_y".',
+                (string)$givenType
+            );
+        }
         $discountType = $this->discountType($params);
 
         return $this->discountValidator->findError(
@@ -308,7 +316,7 @@ class CreateRuleAction implements CautionedActionInterface, ValidatingActionInte
     }
 
     /**
-     * Unknown types fall back to a percentage, as they always have.
+     * A rule without a discount type is a percentage; an unknown type is refused before this is read.
      *
      * @param array<string, mixed> $params
      */

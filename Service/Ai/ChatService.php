@@ -61,6 +61,12 @@ class ChatService implements ChatServiceInterface
 
     private const FORM_APPLY_EVENT = 'form_apply';
 
+    /** The answer to a write held back because another write in the same proposal was refused */
+    private const HELD_WRITE = [
+        'error' => 'Not proposed: another action in this request was refused. Tell the administrator why, '
+            . 'then propose this action again without the refused one, or with it corrected.',
+    ];
+
     public function __construct(
         private readonly ConfigRepository $configRepository,
         private readonly Client $client,
@@ -178,6 +184,11 @@ class ChatService implements ChatServiceInterface
             // refused (validation, a merchant guardrail) is answered right away, as in the stream.
             $refusals = $this->findRefusals($response['tool_calls'], $adminUserId);
             $writes = $this->writesToConfirm($response['tool_calls'], $refusals, $adminUserId);
+            $heldWrites = $this->heldWrites($writes, $refusals);
+            if ($heldWrites !== []) {
+                $refusals += $heldWrites;
+                $writes = [];
+            }
             if ($this->injectWriteInstructions($writes, $adminUserId, $messages, $instructedTools)) {
                 continue;
             }
@@ -318,6 +329,11 @@ class ChatService implements ChatServiceInterface
             // Check for permitted write actions needing confirmation (denied ones are
             // executed below and answered with the denial as a tool result)
             $writes = $this->writesToConfirm($response['tool_calls'], $refusals, $adminUserId);
+            $heldWrites = $this->heldWrites($writes, $refusals);
+            if ($heldWrites !== []) {
+                $refusals += $heldWrites;
+                $writes = [];
+            }
             if ($this->injectWriteInstructions($writes, $adminUserId, $messages, $instructedTools)) {
                 // The proposal never reaches the card nor the stored row, so nothing of it may
                 // stay on the panel either: the re-proposal streams into a cleared message.
@@ -354,8 +370,9 @@ class ChatService implements ChatServiceInterface
             ];
 
             foreach ($response['tool_calls'] as $toolCall) {
-                // A denied call never runs, so do not announce it as running
-                $reportStatus = !$this->isToolCallDenied($toolCall, $adminUserId);
+                // A denied or held call never runs, so do not announce it as running
+                $reportStatus = !isset($heldWrites[$toolCall['id']])
+                    && !$this->isToolCallDenied($toolCall, $adminUserId);
                 $runningMessage = $this->getToolStatusMessage(
                     $toolCall['name'],
                     $toolCall['input']['action'] ?? '',
@@ -1403,6 +1420,28 @@ class ChatService implements ChatServiceInterface
             $this->debugLogger->addLog('JIT Instructions', ['tool' => $toolName]);
         }
         $instructedTools[$toolName] = true;
+    }
+
+    /**
+     * A card holds only writes that can run: when a proposal mixes a refused write with writes that may
+     * run, none of it goes to the card. The refused write is answered with its reason and the others are
+     * held, so the model tells the administrator why and proposes the rest again.
+     *
+     * @param list<array<string, mixed>> $writes
+     * @param array<string, array<string, mixed>> $refusals
+     * @return array<string, array<string, mixed>>
+     */
+    private function heldWrites(array $writes, array $refusals): array
+    {
+        if ($writes === [] || $refusals === []) {
+            return [];
+        }
+        $held = [];
+        foreach ($writes as $write) {
+            $held[(string)$write['id']] = self::HELD_WRITE;
+        }
+
+        return $held;
     }
 
     /**

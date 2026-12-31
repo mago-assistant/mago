@@ -61,7 +61,11 @@ class DiscountCapGuardrail implements GuardrailInterface
     {
         $arguments = $context->arguments;
         if ($context->action === 'create_rule') {
-            return [($arguments['discount_type'] ?? '') === 'percent', (float)($arguments['discount_amount'] ?? 0)];
+            // create_rule saves a rule without a type as a percentage, and refuses a type it does not know
+            return [
+                ($arguments['discount_type'] ?? 'percent') === 'percent',
+                (float)($arguments['discount_amount'] ?? 0),
+            ];
         }
 
         // Throws for an unknown rule, which blocks the write: Mago then explains it could not be checked

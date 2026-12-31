@@ -1852,6 +1852,83 @@ final class ChatServiceTest extends TestCase
     }
 
     #[Test]
+    public function aDeniedWriteBesideAnAllowedOneKeepsBothOffTheCardUntilTheModelProposesAgain(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $this->guardrails = new Guardrails(['pages' => $this->guardrailRefusingLongTexts()]);
+        $service = $this->buildChatService();
+        $allowed = ['id' => 'call_3', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'ok']];
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [
+                ['id' => 'call_1', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'ok']],
+                [
+                    'id' => 'call_2',
+                    'name' => 'cms_data',
+                    'input' => ['action' => 'update_page', 'content' => 'too long'],
+                ],
+            ]],
+            ...$this->proposedTwice(['content' => 'The long text is refused.', 'tool_calls' => [$allowed]]),
+        ];
+        $confirms = [];
+        $statuses = [];
+        $service->processMessageStreaming(
+            [$this->userMessage()],
+            static function (string $type, array $data) use (&$confirms, &$statuses): void {
+                if ($type === 'confirm') {
+                    $confirms[] = $data;
+                }
+                if ($type === 'tool_status') {
+                    $statuses[] = $data['tool_call_id'] ?? '';
+                }
+            },
+            null,
+            self::ADMIN_ID
+        );
+
+        $answered = (string)json_encode($this->requests[1]);
+        self::assertStringContainsString('Texts are limited to 5 characters.', $answered);
+        self::assertStringContainsString('Not proposed: another action in this request was refused', $answered);
+        self::assertStringNotContainsString('"executed"', $answered, 'The allowed write did not run');
+        self::assertNotContains('call_1', $statuses, 'A held write is not shown as running');
+        self::assertCount(1, $confirms);
+        self::assertSame(['call_3'], array_column($confirms[0]['tools'], 'id'));
+    }
+
+    #[Test]
+    public function overRestADeniedWriteBesideAnAllowedOneIsAnsweredWithoutACard(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $this->guardrails = new Guardrails(['pages' => $this->guardrailRefusingLongTexts()]);
+        $service = $this->buildChatService();
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [
+                ['id' => 'call_1', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'ok']],
+                [
+                    'id' => 'call_2',
+                    'name' => 'cms_data',
+                    'input' => ['action' => 'update_page', 'content' => 'too long'],
+                ],
+            ]],
+            ['content' => 'The long text is refused.', 'tool_calls' => []],
+        ];
+
+        $response = $service->processMessage([$this->userMessage()], null, self::ADMIN_ID);
+
+        self::assertArrayNotHasKey('pending_confirmation', $response);
+        self::assertStringContainsString('Not proposed', (string)json_encode($this->requests[1]));
+    }
+
+    private function guardrailRefusingLongTexts(): FakeGuardrail
+    {
+        $guardrail = FakeGuardrail::allowing();
+        $guardrail->decide = static fn (ActionContext $context): GuardrailDecision => strlen(
+            (string)($context->arguments['content'] ?? '')
+        ) > 5 ? GuardrailDecision::deny('Texts are limited to 5 characters.') : GuardrailDecision::allow();
+
+        return $guardrail;
+    }
+
+    #[Test]
     public function overRestAWriteAGuardrailDeniesIsAnsweredWithoutACard(): void
     {
         $this->grants['cms_data'] = 'write';
