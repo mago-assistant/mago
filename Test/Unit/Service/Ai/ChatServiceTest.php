@@ -351,10 +351,12 @@ final class ChatServiceTest extends TestCase
             }
         };
 
-        $service->processMessageStreaming([$this->userMessage()], $onChunk, null, self::ADMIN_ID);
+        $result = $service->processMessageStreaming([$this->userMessage()], $onChunk, null, self::ADMIN_ID);
 
         self::assertNotNull($confirm);
-        self::assertSame(['call_1', 'call_2'], array_column($confirm['tools'], 'id'));
+        // The card selects by the id the call is stored under, which Confirm answers
+        self::assertSame(array_column($result['tool_calls'], 'id'), array_column($confirm['tools'], 'id'));
+        self::assertSame(['cms_data', 'order_manager'], array_column($confirm['tools'], 'name'));
         self::assertArrayNotHasKey('irreversible', $confirm['tools'][0]);
         self::assertTrue($confirm['tools'][1]['irreversible']);
         self::assertSame(
@@ -2033,7 +2035,7 @@ final class ChatServiceTest extends TestCase
         }, null, self::ADMIN_ID);
 
         self::assertTrue($result['pending_confirmation']);
-        self::assertSame(['call_2'], array_column($result['tool_calls'], 'id'));
+        self::assertSame(['update_page'], array_column(array_column($result['tool_calls'], 'input'), 'action'));
         $reads = $result['stored_reads'] ?? [];
         self::assertSame(['list_pages'], array_column(array_column($reads['tool_calls'] ?? [], 'input'), 'action'));
         self::assertTrue($reads['tool_calls'][0][ChatService::STORED_READ] ?? false);
@@ -2105,6 +2107,53 @@ final class ChatServiceTest extends TestCase
         $storedId = $result['stored_reads']['tool_calls'][0]['id'] ?? null;
         self::assertNotSame('call_1', $storedId);
         self::assertSame([$storedId, $storedId], $statusIds);
+    }
+
+    /**
+     * Ollama numbers its calls "0" in every response, and Gemini can send none. Stored under that
+     * id, a confirmed write and a later cancelled one shared "0", and Gemini refused every request
+     * that replayed the chat; an empty id dropped the cancelled call and its result from the replay.
+     */
+    #[Test]
+    public function aProposedWriteIsStoredUnderAnIdOfItsOwn(): void
+    {
+        $this->grants = ['cms_data' => 'write'];
+        $ids = [];
+        foreach (['0', '0', ''] as $providerId) {
+            $write = $this->toolCallResponse('update_page', ['content' => 'x']);
+            $write['tool_calls'][0]['id'] = $providerId;
+            $this->responses = $this->proposedTwice($write);
+            $confirmIds = [];
+            $onChunk = static function (string $type, array $data) use (&$confirmIds): void {
+                if ($type === 'confirm') {
+                    $confirmIds = array_column($data['tools'], 'id');
+                }
+            };
+
+            $result = $this->chatService->processMessageStreaming([$this->userMessage()], $onChunk, null, self::ADMIN_ID);
+
+            self::assertTrue($result['pending_confirmation']);
+            $storedId = (string)$result['tool_calls'][0]['id'];
+            self::assertMatchesRegularExpression('/^[a-zA-Z0-9]{9}$/', $storedId);
+            self::assertSame([$storedId], $confirmIds);
+            $ids[] = $storedId;
+        }
+
+        self::assertCount(3, array_unique($ids));
+    }
+
+    #[Test]
+    public function theRestPathStoresAProposedWriteUnderAnIdOfItsOwn(): void
+    {
+        $this->grants = ['cms_data' => 'write'];
+        $write = $this->toolCallResponse('update_page', ['content' => 'x']);
+        $write['tool_calls'][0]['id'] = '0';
+        $this->responses = $this->proposedTwice($write);
+
+        $result = $this->chatService->processMessage([$this->userMessage()], null, self::ADMIN_ID);
+
+        self::assertTrue($result['pending_confirmation']);
+        self::assertMatchesRegularExpression('/^[a-zA-Z0-9]{9}$/', (string)$result['tool_calls'][0]['id']);
     }
 
     #[Test]
