@@ -6,6 +6,10 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Skills\Analytics\ProductData;
 
+use Magento\Eav\Model\Config as EavConfig;
+use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Eav\Model\Entity\Attribute\AbstractAttribute;
+use Magento\Eav\Model\Entity\Attribute\Source\AbstractSource;
 use MagoAssistant\Mago\Service\Skills\Analytics\ProductData\GetBySkuAction;
 use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
@@ -106,6 +110,32 @@ final class GetBySkuActionTest extends TestCase
         self::assertSame(['tokenise', 'url'], $classification['admin_url']);
     }
 
+    #[Test]
+    public function itGivesTheWeightAndTheMerchantsOwnAttributesByLabelForADatasheetCheck(): void
+    {
+        $result = $this->action([
+            'id' => 7,
+            'sku' => '24-WB04',
+            'weight' => 0.9,
+            'custom_attributes' => [
+                ['attribute_code' => 'description', 'value' => '<p>A bag</p>'],
+                ['attribute_code' => 'material', 'value' => '35,36'],
+                ['attribute_code' => 'strap', 'value' => '<b>Adjustable</b> crossbody'],
+                ['attribute_code' => 'eco_collection', 'value' => ''],
+                ['attribute_code' => 'cost', 'value' => '12.50'],
+                ['attribute_code' => 'supplier_contact', 'value' => 'Jane, 0612345678'],
+                ['attribute_code' => 'disposal_fee', 'value' => [['country' => 'NL', 'value' => '1.50']]],
+            ],
+        ])->execute(['query' => '24-WB04'], 1);
+
+        self::assertSame([
+            ['attribute' => 'Weight', 'value' => '0.9 kgs'],
+            ['attribute' => 'Material', 'value' => 'Nylon, Polyester'],
+            ['attribute' => 'Strap', 'value' => 'Adjustable crossbody'],
+        ], $result['attributes']);
+        self::assertSame('<p>A bag</p>', $result['description'], 'Magento\'s own fields keep their place');
+    }
+
     /**
      * @param array<string,mixed> $product
      */
@@ -113,6 +143,44 @@ final class GetBySkuActionTest extends TestCase
     {
         $apiClient = (new FakeInternalApiClient())->withResponseForEvery(FakeInternalApiClient::GET, $product);
 
-        return new GetBySkuAction($apiClient, new SecureAdminUrl(new FakeBackendUrl()));
+        $scopeConfig = $this->createMock(ScopeConfigInterface::class);
+        $scopeConfig->method('getValue')->willReturn('kgs');
+
+        return new GetBySkuAction(
+            $apiClient,
+            new SecureAdminUrl(new FakeBackendUrl()),
+            $this->eavConfig(),
+            $scopeConfig
+        );
+    }
+
+    /**
+     * description is Magento's own attribute, material a multiselect and strap a text attribute the merchant made.
+     * cost and supplier_contact are the merchant's too, but not shown on the storefront; disposal_fee is a fixed
+     * product tax, whose value is a list of rows.
+     */
+    private function eavConfig(): EavConfig
+    {
+        $source = $this->createMock(AbstractSource::class);
+        $source->method('getOptionText')->willReturnCallback(
+            static fn (string $id): string => ['35' => 'Nylon', '36' => 'Polyester'][$id] ?? ''
+        );
+        $config = $this->createMock(EavConfig::class);
+        $config->method('getAttribute')->willReturnCallback(function (string $entity, string $code) use ($source) {
+            $attribute = $this->createMock(AbstractAttribute::class);
+            $attribute->method('getIsUserDefined')->willReturn($code !== 'description');
+            $attribute->method('usesSource')->willReturn($code === 'material');
+            $attribute->method('getSource')->willReturn($source);
+            $attribute->method('getDefaultFrontendLabel')->willReturn(ucfirst(str_replace('_', ' ', $code)));
+            $attribute->method('getData')->willReturnCallback(
+                static fn (string $key): ?bool => $key === 'is_visible_on_front'
+                    ? !in_array($code, ['cost', 'supplier_contact'], true)
+                    : null
+            );
+
+            return $attribute;
+        });
+
+        return $config;
     }
 }

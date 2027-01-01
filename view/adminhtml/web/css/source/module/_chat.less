@@ -940,6 +940,16 @@ html:has(body.mago-active) {
     background: #FFFFFF;
 }
 
+.mago-attachment-thumb.is-pdf {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: @font-size__tiny;
+    font-weight: 600;
+    color: var(--mago-ink-muted, #736B65);
+    border: 1px solid var(--mago-hairline, #E9E5E1);
+}
+
 .mago-attachment-meta {
     display: flex;
     flex-direction: column;
@@ -1044,6 +1054,12 @@ html:has(body.mago-active) {
     flex-wrap: wrap;
     gap: @mago-size__6;
     margin-top: @mago-size__8;
+}
+
+.mago-msg-attachment-file {
+    font-size: @font-size__xs;
+    color: var(--mago-ink, #1A1816);
+    overflow-wrap: anywhere;
 }
 
 .mago-msg-attachment-img {

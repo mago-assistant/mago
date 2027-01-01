@@ -74,7 +74,7 @@ test.describe('Image uploads', () => {
     const summary = toggle.locator('summary.mago-msg-attachments-summary');
     const img = toggle.locator('img.mago-msg-attachment-img');
 
-    await expect(summary).toContainText(/1 image attached \(.*, image\/png\)/);
+    await expect(summary).toContainText(/1 file attached \(.*, image\/png\)/);
     await expect(img).toBeHidden();
 
     await summary.click();
@@ -93,7 +93,7 @@ test.describe('Image uploads', () => {
 
     await expect(previewChips(page)).toHaveCount(0);
     await expect(dangerCallout(page)).toBeVisible();
-    await expect(dangerCallout(page)).toContainText('Unsupported image type');
+    await expect(dangerCallout(page)).toContainText('Unsupported file type');
   });
 
   test('it clears staged images when starting a new chat', async ({page}) => {
@@ -108,5 +108,40 @@ test.describe('Image uploads', () => {
     await expect(previewChips(page)).toHaveCount(0);
     await expect(previewList(page)).toBeHidden();
     await expect(imagePrivacyHint(page)).toBeHidden();
+  });
+
+  test('it sends one PDF datasheet and shows only its name, never the document', async ({page}) => {
+    let postedPayload: Record<string, unknown> | null = null;
+    await openWithMock(page);
+
+    page.on('request', (request) => {
+      if (/\/mago\/chat\/stream/.test(request.url()) && request.method() === 'POST') {
+        postedPayload = request.postDataJSON() as Record<string, unknown>;
+      }
+    });
+
+    const datasheet = {name: 'datasheet.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n')};
+    await fileInput(page).setInputFiles(datasheet);
+    await expect(previewChips(page)).toHaveCount(1);
+    await expect(previewChips(page).first()).toContainText('datasheet.pdf');
+    await expect(previewChips(page).first().locator('img')).toHaveCount(0);
+    await expect(imagePrivacyHint(page)).toBeVisible();
+
+    await fileInput(page).setInputFiles({...datasheet, name: 'second.pdf'});
+    await expect(dangerCallout(page)).toContainText('You can attach one PDF per message.');
+    await expect(previewChips(page)).toHaveCount(1);
+
+    await chatPanel.askAndAwaitReply(page, 'Does this product match the datasheet?');
+
+    const payload = postedPayload as Record<string, unknown> | null;
+    const attachments = payload?.attachments as Array<Record<string, unknown>>;
+    expect(attachments).toHaveLength(1);
+    expect(attachments[0].mime_type).toBe('application/pdf');
+    expect(String(attachments[0].data_url)).toMatch(/^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/);
+
+    const toggle = chatPanel.userMessages(page).first().locator('details.mago-msg-attachments-toggle');
+    await toggle.locator('summary').click();
+    await expect(toggle.locator('.mago-msg-attachment-file')).toContainText('datasheet.pdf');
+    await expect(toggle.locator('img, embed, iframe, object')).toHaveCount(0);
   });
 });
