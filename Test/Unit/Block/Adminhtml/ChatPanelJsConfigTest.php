@@ -67,7 +67,7 @@ class ChatPanelJsConfigTest extends TestCase
             'isStreamingEnabled' => false,
             'imageUploadsEnabled' => false,
             'formFieldCap' => 600,
-            'formValueLengthCap' => 500,
+            'formValueLengthCap' => 10000,
             'formOptionCap' => 50,
             'formByteCap' => 200000,
             'formDenyNamespaces' => (new FormPolicy())->getDeniedNamespacePatterns(),

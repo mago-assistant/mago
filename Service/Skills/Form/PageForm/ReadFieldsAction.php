@@ -6,7 +6,11 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Skills\Form\PageForm;
 
+use MagoAssistant\Mago\Api\Config\RepositoryInterface as ConfigRepository;
 use MagoAssistant\Mago\Model\Form\PageContext;
+use MagoAssistant\Mago\Service\Ai\ChatService;
+use MagoAssistant\Mago\Service\Form\PageAccess;
+use MagoAssistant\Mago\Service\Form\PageContextHolder;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 
 /**
@@ -14,9 +18,23 @@ use MagoAssistant\Mago\Service\Privacy\PiiClass;
  * administrator has made but not yet saved. Field paths come from describe_form; an unknown path is
  * reported explicitly rather than silently returning an empty value, so the model never mistakes
  * "wrong path" for "field is blank".
+ *
+ * A value is never shortened without saying so: the model writes back the complete new value of a
+ * field, so a text it does not know is incomplete loses its end on the page (#500).
  */
 class ReadFieldsAction extends AbstractPageFormReadAction
 {
+    /* The share of the tool result limit the fields may fill; the rest is for the wrapper around them */
+    private const RESULT_SHARE = 0.9;
+
+    public function __construct(
+        PageContextHolder $pageContextHolder,
+        PageAccess $pageAccess,
+        private readonly ConfigRepository $configRepository
+    ) {
+        parent::__construct($pageContextHolder, $pageAccess);
+    }
+
     public function getName(): string
     {
         return 'read_fields';
@@ -59,10 +77,64 @@ class ReadFieldsAction extends AbstractPageFormReadAction
 
         return [
             'namespace' => $pageContext->namespace,
-            'fields' => array_map(
+            'fields' => $this->withinResultLimit(array_map(
                 fn (string $path): array => $this->readField($pageContext, $path),
                 array_values($requestedPaths)
-            ),
+            )),
+        ];
+    }
+
+    /**
+     * ChatService cuts a tool result that is over the configured limit at whatever byte that falls
+     * on, halfway a value if need be. So a value that no longer fits is left out as a whole here,
+     * and the model is told how to get it.
+     *
+     * @param array<int,array<string,mixed>> $fields
+     * @return array<int,array<string,mixed>>
+     */
+    private function withinResultLimit(array $fields): array
+    {
+        $limit = (int)($this->configRepository->getMaxResponseTokens()
+            * ChatService::BYTES_PER_TOKEN_ESTIMATE * self::RESULT_SHARE);
+        $usedBytes = 0;
+        $result = [];
+        foreach ($fields as $field) {
+            $bytes = $this->byteSize($field);
+            if ($usedBytes + $bytes > $limit && isset($field['value'])) {
+                $field = $this->withoutValue($field, $bytes > $limit);
+                $bytes = $this->byteSize($field);
+            }
+            $usedBytes += $bytes;
+            $result[] = $field;
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<string,mixed> $field
+     */
+    private function byteSize(array $field): int
+    {
+        return strlen((string)json_encode($field, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * @param array<string,mixed> $field
+     * @return array<string,mixed>
+     */
+    private function withoutValue(array $field, bool $isTooLongOnItsOwn): array
+    {
+        return [
+            'path' => $field['path'],
+            'label' => $field['label'],
+            'found' => true,
+            'truncated' => true,
+            'message' => $isTooLongOnItsOwn
+                ? 'This value is too long to read from the chat, so it is left out. Do not write to this field: '
+                    . 'ask the administrator to edit it on the page.'
+                : 'This value did not fit in this result, so it is left out. Read this field in a separate call '
+                    . 'before you use or change it.',
         ];
     }
 
@@ -90,6 +162,23 @@ class ReadFieldsAction extends AbstractPageFormReadAction
             'label' => $field['label'],
             'value' => $field['value'],
             'found' => true,
+        ] + $this->truncationNotice($field);
+    }
+
+    /**
+     * @param array<string,mixed> $field
+     * @return array<string,mixed>
+     */
+    private function truncationNotice(array $field): array
+    {
+        if (!($field['valueTruncated'] ?? false)) {
+            return [];
+        }
+
+        return [
+            'truncated' => true,
+            'message' => 'This is only the beginning of the value: the field holds more text than the chat can '
+                . 'read. write_fields refuses to change it. Ask the administrator to edit it on the page.',
         ];
     }
 
@@ -121,6 +210,7 @@ class ReadFieldsAction extends AbstractPageFormReadAction
             'label' => [PiiClass::PUBLIC],
             'message' => [PiiClass::PUBLIC],
             'value' => [PiiClass::PUBLIC],
+            'truncated' => [PiiClass::PUBLIC],
         ] + self::NO_FORM_CLASSIFICATION;
     }
 

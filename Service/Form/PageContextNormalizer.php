@@ -26,6 +26,12 @@ use MagoAssistant\Mago\Model\Form\PageContext;
 class PageContextNormalizer
 {
     private const FIELD_TYPE_PASSWORD = 'password';
+
+    /* What a long value is cut back to when the snapshot as a whole is over its byte cap */
+    private const SHORTENED_VALUE_LENGTH = 500;
+
+    private const LEGACY_VALUE_LENGTH = 500;
+
     private const SECRET_PATH_PATTERN = '/password|secret|token|api_key|apikey|private_key/i';
 
     private readonly \stdClass $unsupportedValue;
@@ -50,7 +56,8 @@ class PageContextNormalizer
             return null;
         }
 
-        $fields = $this->normalizeFields($rawPageContext['fields'] ?? null);
+        $truncated = is_array($rawPageContext['truncated'] ?? null) ? $rawPageContext['truncated'] : [];
+        $fields = $this->normalizeFields($rawPageContext['fields'] ?? null, ($truncated['values'] ?? false) === true);
 
         return new PageContext(
             route: $route,
@@ -61,20 +68,8 @@ class PageContextNormalizer
             storeId: $this->toNullableStringValue($rawPageContext['storeId'] ?? null),
             fields: $fields,
             fieldCount: count($fields),
-            isFieldListTruncated: $this->isFieldListTruncated($rawPageContext)
+            isFieldListTruncated: ($truncated['fields'] ?? false) === true
         );
-    }
-
-    /**
-     * The browser sets truncated.fields when the form had more fields than its cap allowed.
-     *
-     * @param array<string,mixed> $rawPageContext
-     */
-    private function isFieldListTruncated(array $rawPageContext): bool
-    {
-        $truncated = $rawPageContext['truncated'] ?? null;
-
-        return is_array($truncated) && ($truncated['fields'] ?? false) === true;
     }
 
     /**
@@ -137,7 +132,7 @@ class PageContextNormalizer
     /**
      * @return array<int,array<string,mixed>>
      */
-    private function normalizeFields(mixed $rawFields): array
+    private function normalizeFields(mixed $rawFields, bool $valuesTruncated): array
     {
         if (!is_array($rawFields)) {
             return [];
@@ -149,7 +144,7 @@ class PageContextNormalizer
                 break;
             }
 
-            $field = $this->normalizeField($rawField);
+            $field = $this->normalizeField($rawField, $valuesTruncated);
             if ($field !== null) {
                 $fields[] = $field;
             }
@@ -161,7 +156,7 @@ class PageContextNormalizer
     /**
      * @return array<string,mixed>|null
      */
-    private function normalizeField(mixed $rawField): ?array
+    private function normalizeField(mixed $rawField, bool $valuesTruncated): ?array
     {
         if (!is_array($rawField)) {
             return null;
@@ -180,6 +175,12 @@ class PageContextNormalizer
         }
 
         $isHidden = (bool)($rawField['hidden'] ?? false);
+        $capped = $isHidden ? null : $this->capValueLength($value);
+        // The old bridge only flagged the snapshot. It cut strings at 500 UTF-16 code
+        // units and left arrays (such as category IDs) intact.
+        $legacyPrefix = $valuesTruncated && !isset($rawField['valueTruncated']) && is_string($capped)
+            && is_string($rawField['value'] ?? null)
+            && strlen(mb_convert_encoding($capped, 'UTF-16LE', 'UTF-8')) >= 2 * self::LEGACY_VALUE_LENGTH;
 
         return [
             'path' => $path,
@@ -188,7 +189,11 @@ class PageContextNormalizer
             // A hidden field's value is never served: describe_form does not list the field,
             // read_fields answers "not a field", write_fields refuses it. form-bridge.js already
             // sends null for it; this is the server's own check for a client that did not.
-            'value' => $isHidden ? null : $this->capValueLength($value),
+            'value' => $capped,
+            // True when "value" is only the beginning of what the field holds, cut here or already
+            // by the browser: read_fields says so and write_fields leaves such a field alone (#500)
+            'valueTruncated' => !$isHidden
+                && ($capped !== $value || $legacyPrefix || ($rawField['valueTruncated'] ?? false) === true),
             'options' => $this->normalizeOptions($rawField['options'] ?? null),
             'required' => (bool)($rawField['required'] ?? false),
             'disabled' => (bool)($rawField['disabled'] ?? false),
@@ -297,40 +302,65 @@ class PageContextNormalizer
      * So an over-sized snapshot first sheds option lists, largest first, and only drops whole
      * fields once none are left: dropping from the tail straight away silently loses whichever
      * fields happen to register last (category_ids on the product form), which then read as "not
-     * a field on this form".
+     * a field on this form". In between it cuts long values, longest first, flagged as cut. Measured
+     * unescaped, the way the browser measures it: escaped, a Cyrillic text counts three times over.
      *
      * @param array<int,array<string,mixed>> $fields
      * @return array<int,array<string,mixed>>
      */
     private function capToByteSize(array $fields): array
     {
-        while ($fields !== [] && strlen((string)json_encode($fields)) > ChatPanel::FORM_BYTE_CAP) {
-            $index = $this->indexOfLargestOptionList($fields);
-            if ($index === null) {
-                array_pop($fields);
-                continue;
+        $size = $this->byteSize($fields);
+        if ($size <= ChatPanel::FORM_BYTE_CAP) {
+            return $fields;
+        }
+
+        // Rank once, then measure just the changes instead of re-encoding every field
+        // after every cut. Keep the original field order for describe_form and reads.
+        $options = [];
+        $values = [];
+        foreach ($fields as $index => $field) {
+            if (!empty($field['options'])) {
+                $options[$index] = count($field['options']);
             }
+            $length = is_string($field['value']) ? mb_strlen($field['value']) : 0;
+            if ($length > self::SHORTENED_VALUE_LENGTH) {
+                $values[$index] = $length;
+            }
+        }
+
+        arsort($options);
+        foreach (array_keys($options) as $index) {
+            $size -= $this->byteSize($fields[$index]['options']) - 2; // The empty list still takes two bytes.
             $fields[$index]['options'] = [];
+            if ($size <= ChatPanel::FORM_BYTE_CAP) {
+                return $fields;
+            }
+        }
+
+        arsort($values);
+        foreach (array_keys($values) as $index) {
+            $size -= $this->byteSize($fields[$index]);
+            $fields[$index]['value'] = mb_substr($fields[$index]['value'], 0, self::SHORTENED_VALUE_LENGTH);
+            $fields[$index]['valueTruncated'] = true;
+            $size += $this->byteSize($fields[$index]);
+            if ($size <= ChatPanel::FORM_BYTE_CAP) {
+                return $fields;
+            }
+        }
+
+        while ($size > ChatPanel::FORM_BYTE_CAP && $fields !== []) {
+            $size -= $this->byteSize(array_pop($fields)) + ($fields === [] ? 0 : 1);
         }
 
         return $fields;
     }
 
     /**
-     * @param array<int,array<string,mixed>> $fields
+     * @param array<mixed> $data
      */
-    private function indexOfLargestOptionList(array $fields): ?int
+    private function byteSize(array $data): int
     {
-        $largestIndex = null;
-        $largestCount = 0;
-        foreach ($fields as $index => $field) {
-            $count = count($field['options'] ?? []);
-            if ($count > $largestCount) {
-                $largestCount = $count;
-                $largestIndex = $index;
-            }
-        }
-
-        return $largestIndex;
+        return strlen((string)json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     }
 }

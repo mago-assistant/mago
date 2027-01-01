@@ -14,10 +14,14 @@ define(['uiRegistry'], function (registry) {
 
     var DEFAULT_CAPS = {
         maxFields: 600,
-        maxFieldValueLength: 500,
+        maxFieldValueLength: 10000,
         maxFieldOptions: 50,
         maxPayloadBytes: 200000
     };
+
+    /* What a long value is cut back to when the snapshot as a whole is over its byte cap */
+    var SHORTENED_VALUE_LENGTH = 500;
+    var utf8Encoder = new TextEncoder();
 
     var ENTITY_ID_PARAMS = ['id', 'page_id', 'block_id', 'entity_id', 'category_id'];
 
@@ -166,19 +170,34 @@ define(['uiRegistry'], function (registry) {
     }
 
     /**
+     * @param {Object} component
+     * @returns {String}
+     */
+    function readLabel(component) {
+        return typeof component.label === 'function' ? component.label() : (component.label || '');
+    }
+
+    /**
+     * Count code points like PHP's mb_strlen. A UTF-16 slice can split an emoji and
+     * leave the entire chat request undecodable. Stop as soon as the prefix is full.
+     *
      * @param {*} value
      * @param {Number} maxLength
-     * @param {Object} truncated
      * @returns {*}
      */
-    function capValue(value, maxLength, truncated) {
+    function capValue(value, maxLength) {
+        var offset = 0;
+        var count;
+
         if (typeof value !== 'string' || value.length <= maxLength) {
             return value;
         }
 
-        truncated.values = true;
+        for (count = 0; count < maxLength && offset < value.length; count++) {
+            offset += value.codePointAt(offset) > 0xFFFF ? 2 : 1;
+        }
 
-        return value.substring(0, maxLength);
+        return value.slice(0, offset);
     }
 
     /**
@@ -272,13 +291,20 @@ define(['uiRegistry'], function (registry) {
 
         return components.slice(0, caps.maxFields).map(function (component) {
             var isSecret = isSecretField(component),
-                isHidden = isHiddenField(component);
+                isHidden = isHiddenField(component),
+                value = isSecret || isHidden ? null : component.value(),
+                capped = capValue(value, caps.maxFieldValueLength);
+
+            if (capped !== value) {
+                truncated.values = true;
+            }
 
             return {
                 path: component.dataScope,
-                label: typeof component.label === 'function' ? component.label() : (component.label || ''),
+                label: readLabel(component),
                 type: isSecret ? 'password' : (component.formElement || ''),
-                value: isSecret || isHidden ? null : capValue(component.value(), caps.maxFieldValueLength, truncated),
+                value: capped,
+                valueTruncated: capped !== value,
                 redacted: isSecret,
                 options: isSecret ? [] : capOptions(readOptions(component), caps.maxFieldOptions, truncated),
                 required: typeof component.required === 'function' ? !!component.required() : false,
@@ -463,7 +489,8 @@ define(['uiRegistry'], function (registry) {
     }
 
     /**
-     * Drops trailing fields until the serialized snapshot fits the byte cap. The per-field and
+     * Sheds option lists, then cuts long values (flagged, so nothing overwrites them), then drops
+     * trailing fields until the serialized snapshot fits the byte cap. The per-field and
      * per-option caps already bound most of the growth; this is the backstop that keeps a form
      * with many labels and option lists from producing an oversized POST body.
      *
@@ -473,49 +500,75 @@ define(['uiRegistry'], function (registry) {
      * @returns {Object}
      */
     function withinByteCap(snapshotResult, maxBytes, truncated) {
-        var json = JSON.stringify(snapshotResult);
-        var index;
+        var size = jsonBytes(snapshotResult);
+        var fields = snapshotResult.fields;
+        var options;
+        var values;
+        var prefix;
+        var i;
+        var field;
 
-        while (new Blob([json]).size > maxBytes && snapshotResult.fields.length > 0) {
-            index = indexOfLargestOptionList(snapshotResult.fields);
+        if (size <= maxBytes) {
+            return snapshotResult;
+        }
 
-            if (index === -1) {
-                snapshotResult.fields.pop();
-                truncated.bytes = true;
-                snapshotResult.fieldCount = snapshotResult.fields.length;
-            } else {
-                snapshotResult.fields[index].options = [];
+        // Measure only what changed. Re-encoding the full snapshot for each field
+        // blocks the admin UI on products with many long attributes.
+        options = fields.filter(function (item) {
+            return Array.isArray(item.options) && item.options.length;
+        }).sort(function (a, b) { return b.options.length - a.options.length; });
+        for (i = 0; i < options.length && size > maxBytes; i++) {
+            field = options[i];
+            size -= jsonBytes(field.options) - 2; // The empty list still takes two bytes.
+            field.options = [];
+            if (!truncated.options) {
                 truncated.options = true;
+                size--; // "true" is one byte shorter than "false".
             }
+        }
 
-            json = JSON.stringify(snapshotResult);
+        if (size <= maxBytes) {
+            return snapshotResult;
+        }
+
+        values = fields.filter(function (item) {
+            return typeof item.value === 'string' && item.value.length > SHORTENED_VALUE_LENGTH;
+        }).sort(function (a, b) { return b.value.length - a.value.length; });
+        for (i = 0; i < values.length && size > maxBytes; i++) {
+            field = values[i];
+            prefix = capValue(field.value, SHORTENED_VALUE_LENGTH);
+            if (prefix === field.value) {
+                continue;
+            }
+            size -= jsonBytes(field);
+            field.value = prefix;
+            field.valueTruncated = true;
+            size += jsonBytes(field);
+            if (!truncated.values) {
+                truncated.values = true;
+                size--;
+            }
+        }
+
+        while (size > maxBytes && fields.length) {
+            size -= jsonBytes(fields.pop()) + (fields.length ? 1 : 0);
+            size += String(fields.length).length - String(snapshotResult.fieldCount).length;
+            if (!truncated.bytes) {
+                truncated.bytes = true;
+                size--;
+            }
+            snapshotResult.fieldCount = fields.length;
         }
 
         return snapshotResult;
     }
 
     /**
-     * Option lists are what make a snapshot large, while the field paths are what every consumer
-     * needs, so an over-sized snapshot sheds option lists (largest first) before it drops a single
-     * field; see PageContextNormalizer::capToByteSize() for the same rule server-side.
-     *
-     * @param {Array} fields
-     * @returns {Number} index of the field with the most options, or -1 when none has any
+     * @param {*} value
+     * @returns {Number}
      */
-    function indexOfLargestOptionList(fields) {
-        var largestIndex = -1;
-        var largestCount = 0;
-
-        fields.forEach(function (field, index) {
-            var count = Array.isArray(field.options) ? field.options.length : 0;
-
-            if (count > largestCount) {
-                largestCount = count;
-                largestIndex = index;
-            }
-        });
-
-        return largestIndex;
+    function jsonBytes(value) {
+        return utf8Encoder.encode(JSON.stringify(value)).length;
     }
 
     /**
@@ -1099,6 +1152,19 @@ define(['uiRegistry'], function (registry) {
     }
 
     /**
+     * Multi-selects reach the server as a comma-separated value after normalization.
+     *
+     * @param {*} value
+     * @param {Number} limit
+     * @returns {Boolean}
+     */
+    function exceedsValueLimit(value, limit) {
+        var text = Array.isArray(value) ? value.join(',') : value;
+
+        return typeof text === 'string' && capValue(text, limit) !== text;
+    }
+
+    /**
      * Waits for one change's own field (whenFieldReady()) and then writes it (writeChange()), or
      * reports it unwritable if the field never appeared. A write-blocked field (isBlockedField())
      * is reported unwritable without waiting. Every change in a batch waits independently
@@ -1118,9 +1184,31 @@ define(['uiRegistry'], function (registry) {
         }
 
         whenFieldReady(namespace, change.path, FIELD_REGISTRATION_TIMEOUT_MS, function (component) {
-            callback(component && !isHiddenField(component)
-                ? writeChange(component, provider, change)
-                : unwritableChangeResult(change));
+            var limit = getCaps().maxFieldValueLength;
+            var current;
+            var stored;
+            var failure;
+
+            if (!component || isHiddenField(component)) {
+                callback(unwritableChangeResult(change));
+
+                return;
+            }
+
+            // Navigation can deliver a directive before the server has seen this form.
+            // Check both the visible value and the value Save will submit before writing either.
+            current = component.value();
+            stored = typeof provider.get === 'function' ? provider.get(component.dataScope) : current;
+            if (exceedsValueLimit(current, limit) || (stored !== current && exceedsValueLimit(stored, limit))
+                || exceedsValueLimit(change.value, limit)) {
+                failure = unwritableChangeResult(change);
+                failure.label = readLabel(component) || failure.label;
+                failure.tooLong = true;
+                callback(failure);
+
+                return;
+            }
+            callback(writeChange(component, provider, change));
         });
     }
 
@@ -1138,7 +1226,7 @@ define(['uiRegistry'], function (registry) {
                 applied.push({path: result.path, label: result.label});
                 appliedComponents.push(result.component);
             } else {
-                failed.push({path: result.path, label: result.label});
+                failed.push({path: result.path, label: result.label, tooLong: result.tooLong});
             }
         });
 

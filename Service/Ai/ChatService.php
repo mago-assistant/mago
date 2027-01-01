@@ -32,7 +32,7 @@ use MagoAssistant\Mago\Service\Usage\UsageLogger;
 
 class ChatService implements ChatServiceInterface
 {
-    private const BYTES_PER_TOKEN_ESTIMATE = 4;
+    public const BYTES_PER_TOKEN_ESTIMATE = 4;
 
     /** A key name is the model's to choose: the warning keeps a few, short ones */
     private const LOGGED_KEY_COUNT = 10;

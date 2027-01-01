@@ -142,7 +142,8 @@ class WriteFieldsAction extends AbstractPageFormAction implements ValidatingActi
                     'required' => ['path', 'value'],
                 ],
                 'description' => 'One or more field changes to stage, each naming a field path '
-                    . 'returned by describe_form and the new value for it. Pass select and toggle values '
+                    . 'returned by describe_form and the complete new value for it, at most '
+                    . ChatPanel::FORM_VALUE_LENGTH_CAP . ' characters. Pass select and toggle values '
                     . 'as the option value, not the label; dates as YYYY-MM-DD; multi-select fields '
                     . '(category_ids, website_ids) as comma-separated ids. On a New Product form '
                     . 'the main paths are data.product.name, data.product.sku, data.product.price, '
@@ -209,7 +210,7 @@ class WriteFieldsAction extends AbstractPageFormAction implements ValidatingActi
             return $this->missingChangesResult();
         }
 
-        $refusal = $this->findRefusedChange($changes, $pageContext);
+        $refusal = $this->findRefusedChange($changes, $pageContext) ?? $this->findOversizedValue($changes);
 
         return $refusal !== null ? ['error' => $refusal] : null;
     }
@@ -230,7 +231,14 @@ class WriteFieldsAction extends AbstractPageFormAction implements ValidatingActi
             return $accessRefusal;
         }
 
-        return $this->normalizeChanges($params['changes'] ?? null) === [] ? $this->missingChangesResult() : null;
+        $changes = $this->normalizeChanges($params['changes'] ?? null);
+        if ($changes === []) {
+            return $this->missingChangesResult();
+        }
+
+        $refusal = $this->findOversizedValue($changes);
+
+        return $refusal !== null ? ['error' => $refusal] : null;
     }
 
     private function missingChangesResult(): array
@@ -439,19 +447,32 @@ class WriteFieldsAction extends AbstractPageFormAction implements ValidatingActi
             return null;
         }
 
-        return ['path' => $rawChange['path'], 'value' => $this->capValue((string)$rawChange['value'])];
+        return ['path' => $rawChange['path'], 'value' => (string)$rawChange['value']];
     }
 
     /**
-     * A value longer than the field snapshot itself is allowed to carry is a sign something went
-     * wrong upstream (a hallucinated value, or a model echoing back far more than it was asked for),
-     * so it is truncated to the same cap the snapshot already enforces rather than passed through.
+     * A value longer than a field snapshot may carry is refused, never cut to fit: the card shows
+     * a long value folded, so the administrator would confirm a text without its end (#500).
+     *
+     * @param array<int,array{path:string,value:string}> $changes
      */
-    private function capValue(string $value): string
+    private function findOversizedValue(array $changes): ?string
     {
-        return mb_strlen($value) > ChatPanel::FORM_VALUE_LENGTH_CAP
-            ? mb_substr($value, 0, ChatPanel::FORM_VALUE_LENGTH_CAP)
-            : $value;
+        foreach ($changes as $change) {
+            $length = mb_strlen($change['value']);
+            if ($length > ChatPanel::FORM_VALUE_LENGTH_CAP) {
+                return sprintf(
+                    'The new value for "%s" is too long to stage from the chat: %d characters, and the limit is %d. '
+                        . 'Nothing was changed. Propose a shorter value, or ask the administrator to enter it on '
+                        . 'the page.',
+                    $change['path'],
+                    $length,
+                    ChatPanel::FORM_VALUE_LENGTH_CAP
+                );
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -476,6 +497,11 @@ class WriteFieldsAction extends AbstractPageFormAction implements ValidatingActi
                 return 'Changing "' . $change['path'] . '" from the chat is turned off: a wrong value in the '
                     . 'setting it stores can hand the storefront to someone else. Edit the field on the page '
                     . 'yourself, where Magento checks the value.';
+            }
+            if ($field['valueTruncated'] ?? false) {
+                return '"' . $change['path'] . '" holds more text than the chat can read, so a new value could '
+                    . 'drop the part you have not seen. Nothing was changed. Ask the administrator to edit this '
+                    . 'field on the page.';
             }
         }
 

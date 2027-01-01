@@ -35,9 +35,11 @@ class ChatPanel extends Template
     public const FORM_FIELD_CAP = 600;
 
     /**
-     * Maximum character length of a single field's value in a page snapshot.
+     * Maximum character length of a single field's value in a page snapshot, and of a value the chat
+     * stages. Long enough for an ordinary product description or CMS text, short enough for the
+     * model to write back in one answer. A longer value is flagged as cut and never overwritten.
      */
-    public const FORM_VALUE_LENGTH_CAP = 500;
+    public const FORM_VALUE_LENGTH_CAP = 10000;
 
     /**
      * Maximum number of options a single select/multiselect field contributes to a snapshot.

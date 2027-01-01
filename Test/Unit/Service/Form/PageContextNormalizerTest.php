@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Test\Unit\Service\Form;
 
+use MagoAssistant\Mago\Block\Adminhtml\ChatPanel;
 use MagoAssistant\Mago\Service\Form\FormPolicy;
 use MagoAssistant\Mago\Service\Form\PageContextNormalizer;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -131,6 +132,115 @@ final class PageContextNormalizerTest extends TestCase
         ]]);
 
         $this->assertSame('About us', $context->fields[0]['value']);
+    }
+
+    #[Test]
+    public function itCarriesALongTextInFull(): void
+    {
+        $text = str_repeat('é', 10000);
+
+        $context = $this->normalize(['fields' => [$this->textarea('data.description', $text)]]);
+
+        $this->assertSame($text, $context->fields[0]['value']);
+        $this->assertFalse($context->fields[0]['valueTruncated']);
+    }
+
+    /**
+     * A field whose text was cut must never read as complete, or a change to it deletes the rest (#500).
+     */
+    #[Test]
+    public function itFlagsAValueItHadToCut(): void
+    {
+        $context = $this->normalize(['fields' => [$this->textarea('data.description', str_repeat('a', 10001))]]);
+
+        $this->assertSame(10000, mb_strlen($context->fields[0]['value']));
+        $this->assertTrue($context->fields[0]['valueTruncated']);
+    }
+
+    #[Test]
+    public function itRecognizesPrefixesFromAnOlderTabWithoutPerFieldFlags(): void
+    {
+        $prefix = str_repeat('a', 498) . '😀'; // 500 UTF-16 code units in the old browser bridge
+        $plainText = str_repeat('a', 500);
+        $context = $this->normalize([
+            'truncated' => ['values' => true],
+            'fields' => [
+                $this->textarea('description', $prefix),
+                $this->textarea('body', $plainText),
+                $this->textarea('title', 'Summer sale'),
+                ['valueTruncated' => false] + $this->textarea('knownComplete', $plainText),
+                ['path' => 'category_ids', 'value' => range(1, 200)],
+            ],
+        ]);
+
+        $this->assertSame([true, true, false, false, false], array_column($context->fields, 'valueTruncated'));
+        $complete = $this->normalize(['fields' => [$this->textarea('body', $plainText)]]);
+        $this->assertFalse($complete->fields[0]['valueTruncated']);
+    }
+
+    #[Test]
+    public function itKeepsTheFlagOfAValueTheBrowserCut(): void
+    {
+        $field = ['valueTruncated' => true] + $this->textarea('data.description', 'The beginning');
+
+        $context = $this->normalize(['fields' => [$field]]);
+
+        $this->assertTrue($context->fields[0]['valueTruncated']);
+    }
+
+    /**
+     * Thirty long texts are over the byte cap together. Every field has to survive that, and each one
+     * that lost text has to say so.
+     */
+    #[Test]
+    public function itCutsLongValuesBeforeItDropsAFieldFromAnOversizedForm(): void
+    {
+        $fields = array_map(
+            fn (int $number): array => $this->textarea('data.text_' . $number, str_repeat('a', 9000)),
+            range(1, 30)
+        );
+
+        $context = $this->normalize(['fields' => $fields]);
+
+        $this->assertCount(30, $context->fields);
+        foreach ($context->fields as $field) {
+            $this->assertSame($field['valueTruncated'] ? 500 : 9000, mb_strlen($field['value']));
+        }
+        $this->assertContains(true, array_column($context->fields, 'valueTruncated'));
+        $this->assertContains(false, array_column($context->fields, 'valueTruncated'));
+    }
+
+    #[Test]
+    public function itKeepsAsManyMultibyteFieldsAsFitAfterRemovingOptionsAndShorteningText(): void
+    {
+        $text = str_repeat('😀', 501);
+        $fields = array_map(
+            fn (int $number): array => $this->textarea('text_' . $number, $text) + [
+                'options' => [['value' => '1', 'label' => 'Été']],
+            ],
+            range(1, 100)
+        );
+
+        $kept = $this->normalize(['fields' => $fields])->fields;
+
+        $this->assertNotEmpty($kept);
+        $this->assertLessThan(count($fields), count($kept));
+        $this->assertSame([], $kept[0]['options']);
+        $this->assertSame(str_repeat('😀', 500), $kept[0]['value']);
+        $this->assertTrue($kept[0]['valueTruncated']);
+        $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
+        $this->assertLessThanOrEqual(ChatPanel::FORM_BYTE_CAP, strlen(json_encode($kept, $flags)));
+        $next = $kept[0];
+        $next['path'] = 'text_' . (count($kept) + 1);
+        $this->assertGreaterThan(ChatPanel::FORM_BYTE_CAP, strlen(json_encode([...$kept, $next], $flags)));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function textarea(string $path, string $value): array
+    {
+        return ['path' => $path, 'label' => 'Text', 'type' => 'textarea', 'value' => $value];
     }
 
     private function normalize(array $extra): \MagoAssistant\Mago\Model\Form\PageContext

@@ -352,17 +352,33 @@ Four caps bound what `form-bridge.js#snapshot()` collects, all defined once as c
 
 | Constant | Value | Bounds |
 |---|---|---|
-| `FORM_FIELD_CAP` | 200 | Fields per snapshot |
-| `FORM_VALUE_LENGTH_CAP` | 500 | Characters per field value |
+| `FORM_FIELD_CAP` | 600 | Fields per snapshot |
+| `FORM_VALUE_LENGTH_CAP` | 10,000 | Characters per field value, read or staged |
 | `FORM_OPTION_CAP` | 50 | Options per select/multiselect field |
 | `FORM_BYTE_CAP` | 200,000 | Serialized snapshot size in bytes |
 
-The client applies the per-field and per-option caps while it walks `uiRegistry`, then trims whole
-fields from the end of the snapshot until the serialized payload is back under the byte cap. The
+The client applies the per-field and per-option caps while it walks `uiRegistry`. When the
+serialized payload is still over the byte cap it drops option lists first, then cuts the longest
+values back to 500 characters, and only then drops whole fields from the end of the snapshot. The
 caps cross a trust boundary on the way to the server, so `PageContextNormalizer` re-applies every
 one of them independently against the raw posted payload rather than trusting the client to have
 already done so — a forged request, a tampered console, or a future bridge bug are all still
 bounded by the same limits.
+
+A text is never shortened silently (#500), because the model writes back the complete new value of a
+field and would otherwise delete the part it never saw:
+
+- A field whose value was cut carries `valueTruncated`. `read_fields` returns the beginning with
+  `truncated: true` and says so, and `write_fields` refuses to change the field.
+- Both limits count Unicode code points. A tab still running the older bridge only tells the
+  server that some value was cut. When that happens, the server treats unmarked text at the
+  old cutoff as incomplete until the administrator reloads the page.
+- `write_fields` refuses a new value over `FORM_VALUE_LENGTH_CAP` instead of cutting it, for the open
+  form and for navigate-then-act. The browser checks the live value again before applying a
+  change, including on a form that only opened after confirmation.
+- `read_fields` keeps its result under the configured tool output limit
+  (`mago/tools/max_response_tokens`). A value that does not fit is left out as a whole, and the model
+  is told to read that field in a separate call or ask for a manual edit if it cannot fit alone.
 
 ### The tool contract
 

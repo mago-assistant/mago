@@ -180,7 +180,9 @@ define([], function () {
     }
 
     function failedLabels(result) {
-        return result.failed.map(function (f) { return String(f.label); }).join(', ');
+        return result.failed.map(function (f) {
+            return f.tooLong ? t('%1 (too long to edit in chat)', f.label) : String(f.label);
+        }).join(', ');
     }
 
     function formatApplyOutcomeMessage(result) {

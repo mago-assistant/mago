@@ -22,6 +22,7 @@ use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAclAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminRouteAcl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeDesignConfigMetadata;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -183,7 +184,11 @@ final class PageFormPageAccessTest extends TestCase
      */
     private function read(string $path, array $allowedResources): ReadFieldsAction
     {
-        return new ReadFieldsAction($this->holder($this->productForm($path)), $this->pageAccess($allowedResources));
+        return new ReadFieldsAction(
+            $this->holder($this->productForm($path)),
+            $this->pageAccess($allowedResources),
+            (new FakeConfigRepository())->withMaxResponseTokens(4000)
+        );
     }
 
     /**

@@ -140,6 +140,42 @@ test.describe('Navigate then act on the product form', () => {
       .toHaveClass(/mago-field-changed/, {timeout: PROVIDER_ROUND_TRIP_TIMEOUT});
   });
 
+  test('it refuses to replace an oversized description on the newly opened product', async ({page, request}) => {
+    test.setTimeout(40000);
+
+    const description = 'a'.repeat(10500);
+    const product = await magentoApi.createProduct(request, {
+      custom_attributes: [{attribute_code: 'description', value: description}],
+    });
+
+    try {
+      const targetUrl = await chatPanel.keyedUrlFor(page, 'catalog/product/edit/id/' + product.id);
+      await chatPanel.openOnDashboard(page);
+      await proposeNavigateAndConfirm(page, {
+        type: 'form_navigate',
+        target: {entity_type: 'product', entity_id: String(product.id), store_id: ''},
+        url: targetUrl,
+        changes: [{path: 'data.product.description', value: 'Winter offer'}],
+      });
+
+      await page.waitForURL(targetUrl, {timeout: PROVIDER_ROUND_TRIP_TIMEOUT});
+      await chatPanel.waitForFormRegistered(page);
+      await expect(page.locator('#mago-messages')).toContainText('too long to edit in chat', {
+        timeout: PROVIDER_ROUND_TRIP_TIMEOUT,
+      });
+      const unchanged = await page.evaluate(original => {
+        const registry = (window as any).require('uiRegistry');
+        const path = 'data.product.description';
+        const field = registry.filter((c: any) => c?.dataScope === path && typeof c.value === 'function')[0];
+
+        return field.value() === original && registry.get(field.provider).get(path) === original;
+      }, description);
+      expect(unchanged).toBe(true);
+    } finally {
+      await magentoApi.deleteProduct(request, product.sku);
+    }
+  });
+
   test('it leaves the navigated form unsaved', async ({page, request}) => {
     test.setTimeout(40000);
 

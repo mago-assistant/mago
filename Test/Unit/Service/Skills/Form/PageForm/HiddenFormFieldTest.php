@@ -22,6 +22,7 @@ use MagoAssistant\Mago\Service\Url\SecureAdminUrl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAclAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminRouteAcl;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeBackendUrl;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeDesignConfigMetadata;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -72,7 +73,7 @@ final class HiddenFormFieldTest extends TestCase
     #[Test]
     public function readFieldsDoesNotReturnTheValueOfAHiddenField(): void
     {
-        $result = (new ReadFieldsAction($this->holder(), $this->pageAccess()))
+        $result = (new ReadFieldsAction($this->holder(), $this->pageAccess(), $this->config()))
             ->execute(['field_paths' => ['page_id']], 1);
 
         self::assertNull(
@@ -89,7 +90,7 @@ final class HiddenFormFieldTest extends TestCase
     #[Test]
     public function readFieldsStillReturnsTheValueOfAFieldTheAdministratorCanSee(): void
     {
-        $result = (new ReadFieldsAction($this->holder(), $this->pageAccess()))
+        $result = (new ReadFieldsAction($this->holder(), $this->pageAccess(), $this->config()))
             ->execute(['field_paths' => ['title']], 1);
 
         self::assertSame('3', $result['fields'][0]['value']);
@@ -119,6 +120,11 @@ final class HiddenFormFieldTest extends TestCase
             new BlockedFormFields(new BlockedConfigPaths(), new FakeDesignConfigMetadata()),
             $this->pageAccess()
         );
+    }
+
+    private function config(): FakeConfigRepository
+    {
+        return (new FakeConfigRepository())->withMaxResponseTokens(4000);
     }
 
     private function pageAccess(): PageAccess
