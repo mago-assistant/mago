@@ -87,6 +87,31 @@
         </index>
     </table>
 
+    <!-- One row per admin whose memory changed; no row means off and never changed -->
+    <table name="mago_memory" resource="default" engine="innodb" comment="Admin Assistant Memory Opt-in">
+        <column xsi:type="int" name="admin_user_id" unsigned="true" nullable="false" comment="Admin User ID"/>
+        <column xsi:type="smallint" name="is_enabled" unsigned="true" nullable="false" default="0" comment="Memory On"/>
+        <column xsi:type="int" name="version" unsigned="true" nullable="false" default="0" comment="Raised on every change, so an older card or page cannot save"/>
+        <column xsi:type="timestamp" name="updated_at" nullable="false" default="CURRENT_TIMESTAMP" on_update="true" comment="Updated At"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="admin_user_id"/>
+        </constraint>
+        <constraint xsi:type="foreign" referenceId="MAGO_MEMORY_ADMIN_USER_ID_ADMIN_USER_USER_ID" table="mago_memory" column="admin_user_id" referenceTable="admin_user" referenceColumn="user_id" onDelete="CASCADE"/>
+    </table>
+
+    <!-- The report defaults an admin approved; only values a preference definition validated end up here -->
+    <table name="mago_memory_preference" resource="default" engine="innodb" comment="Admin Assistant Saved Preferences">
+        <column xsi:type="int" name="admin_user_id" unsigned="true" nullable="false" comment="Admin User ID"/>
+        <column xsi:type="varchar" name="preference_key" nullable="false" length="100" comment="Preference Key"/>
+        <column xsi:type="int" name="value" nullable="false" comment="Saved Value"/>
+        <column xsi:type="timestamp" name="updated_at" nullable="false" default="CURRENT_TIMESTAMP" on_update="true" comment="Updated At"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="admin_user_id"/>
+            <column name="preference_key"/>
+        </constraint>
+        <constraint xsi:type="foreign" referenceId="MAGO_MEMORY_PREFERENCE_ADMIN_USER_ID_ADMIN_USER_USER_ID" table="mago_memory_preference" column="admin_user_id" referenceTable="admin_user" referenceColumn="user_id" onDelete="CASCADE"/>
+    </table>
+
     <table name="mago_skill_permission" resource="default" engine="innodb" comment="Admin Assistant Skill Permissions">
         <column xsi:type="int" name="entity_id" unsigned="true" nullable="false" identity="true" comment="Entity ID"/>
         <column xsi:type="int" name="admin_user_id" unsigned="true" nullable="false" comment="Admin User ID"/>

@@ -38,7 +38,9 @@ class LowStockAction implements ExportableActionInterface
         return [
             'threshold' => [
                 'type' => 'integer',
-                'description' => 'Stock threshold for low_stock action (default: ' . self::DEFAULT_THRESHOLD . ')',
+                'description' => 'Stock threshold for low_stock action. Set it only when the administrator names '
+                    . 'one; left out, the report uses the threshold they saved in My Memory, or '
+                    . self::DEFAULT_THRESHOLD . '.',
             ],
             'limit' => [
                 'type' => 'integer',
@@ -70,7 +72,9 @@ class LowStockAction implements ExportableActionInterface
 
     public function getInstructions(): string
     {
-        return '';
+        return 'Always name the threshold the report used (the threshold field). To make a threshold the '
+            . 'default for future reports, the administrator must ask to remember it: then call memory '
+            . 'save_preference. Never save one on your own.';
     }
 
     public function execute(array $params, int $adminUserId): array
