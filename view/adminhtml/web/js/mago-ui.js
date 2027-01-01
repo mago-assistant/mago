@@ -1613,9 +1613,17 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
         return el('div', 'mago-download-row', [el('span', 'mago-download-title', opts.title), group]);
     }
 
+    function openDetails(label, body) {
+        var details = el('details', 'mago-bulk-details', [el('summary', 'mago-bulk-details-toggle', label), body]);
+        details.open = true;
+        return details;
+    }
+
     // S07 Irreversible: impact list and a ticked acknowledgement before the button arms.
-    // With detailsLabel the params fold away under that label, after the impacts: for a write whose
-    // impact lines already say what it does, the raw arguments are for checking, not for reading.
+    // With detailsLabel the params go under that label, after the impacts: for a write whose impact
+    // lines say what it does, those lead. The params start open: impact lines can name only part of
+    // what is approved (a page going offline, not its new title and content), so every argument stays
+    // in sight until the admin folds it away.
     // {title, tool, text, params, detailsLabel, impacts: [...], ackLabel, confirmLabel, onConfirm, onCancel, classes: {actions, confirm, cancel}}
     function skillIrreversible(opts) {
         var L = labels(opts);
@@ -1644,10 +1652,7 @@ define(['MagoAssistant_Mago/js/safe-url'], function (safeUrl) {
                 opts.impacts && opts.impacts.length ? el('div', 'mago-impacts', opts.impacts.map(function (i) {
                     return el('div', 'mago-impact', [el('span', 'mago-impact-mark', '−'), content(i)]);
                 })) : null,
-                opts.detailsLabel && opts.params && opts.params.length ? el('details', 'mago-bulk-details', [
-                    el('summary', 'mago-bulk-details-toggle', opts.detailsLabel),
-                    paramTable(opts.params)
-                ]) : null,
+                opts.detailsLabel && opts.params && opts.params.length ? openDetails(opts.detailsLabel, paramTable(opts.params)) : null,
                 ack,
                 el('div', 'mago-actions is-tight' + (classes.actions ? ' ' + classes.actions : ''), [confirm, cancel])
             ])

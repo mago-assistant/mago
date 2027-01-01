@@ -8,6 +8,7 @@ import ChatMock from 'Actions/backend/ChatMock';
 import {
   CHAINED_MESSAGE_ID,
   batchWritesWithCaution,
+  cautionedPageUpdate,
   chainedIrreversibleWrite,
   irreversibleWrite,
 } from 'Fixtures/scenarios';
@@ -34,6 +35,22 @@ test.describe('Confirmation acknowledgement', () => {
 
     expect(JSON.parse((await confirmRequest).postData() ?? '{}')).toMatchObject({acknowledged: true});
     await expect(chatPanel.lastAssistantMessage(page)).toContainText('Order 000000100 is canceled.');
+  });
+
+  test('Keeps every argument of a cautioned write in sight under its impact lines', async ({page}) => {
+    await chatMock.install(page, cautionedPageUpdate);
+
+    await chatPanel.openOnDashboard(page);
+    await chatPanel.ask(page, 'Rename About us, rewrite it and take it offline');
+
+    const card = chatPanel.lastAssistantMessage(page);
+    await expect(card).toContainText('The page "About us" goes off the storefront.');
+    // The impact line names one of three changes; the title and content are approved too
+    await expect(card.locator('details.mago-bulk-details')).toHaveAttribute('open', '');
+    await expect(card.getByText('About Mago')).toBeVisible();
+    await expect(card.getByText('Written by', {exact: false})).toBeVisible();
+    await expect(card).toContainText('masked for privacy');
+    await expect(chatPanel.confirmButton(page)).toBeDisabled();
   });
 
   test('Asks for the acknowledgement once a cautioned write in a batch is ticked', async ({page}) => {
