@@ -908,6 +908,12 @@ define([
                         replayTools(msgEl, pendingTools);
                         pendingTools = [];
                     }
+                } else if (m.role === 'assistant' && pendingTools.length) {
+                    // The answer after the lookups came back empty. Live, their lines stood in a bubble
+                    // of their own; carried on, they would land under the next, unrelated answer.
+                    addDateSep(m.created_at);
+                    replayTools(addMsg('assistant', ''), pendingTools);
+                    pendingTools = [];
                 }
             });
             saveState();
@@ -2083,8 +2089,9 @@ define([
         } else if (first && (first.irreversible || first.caution)) {
             // S07: the write has no undo, or changes something to weigh first (#245), so it asks with
             // its impact list and a ticked acknowledgement. A cautioned write whose impact lines say
-            // what it does leads with them: its tool description is written for the AI, and its
-            // arguments fold away under "Technical details".
+            // what it does leads with them: its tool description is written for the AI. Its arguments
+            // follow under "Technical details", open, because the impact lines may name only part of
+            // what is approved and a masked value has to be checked before Allow.
             var isDescribedByImpacts = !first.irreversible && !!(first.impacts && first.impacts.length);
             card = UI.skillIrreversible({
                 title: title,
