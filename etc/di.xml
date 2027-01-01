@@ -54,6 +54,20 @@
         </arguments>
     </type>
 
+    <!-- Guardrails: merchant rules that may deny a write before the card and again before it runs.
+         Other modules add MagoAssistant\Mago\Api\Guardrail\GuardrailInterface items here. -->
+    <type name="MagoAssistant\Mago\Service\Guardrail\Guardrails">
+        <arguments>
+            <argument name="guardrails" xsi:type="array"/>
+            <argument name="logger" xsi:type="object">MagoAssistantMagoErrorLogger</argument>
+        </arguments>
+    </type>
+    <type name="MagoAssistant\Mago\Service\Tool\ToolCallGate">
+        <arguments>
+            <argument name="guardrails" xsi:type="object">MagoAssistant\Mago\Service\Guardrail\Guardrails</argument>
+        </arguments>
+    </type>
+
     <!-- WebApi -->
     <preference for="MagoAssistant\Mago\Api\WebApi\ChatManagementInterface" type="MagoAssistant\Mago\Model\WebApi\ChatManagement"/>
     <preference for="MagoAssistant\Mago\Api\WebApi\IndexerManagementInterface" type="MagoAssistant\Mago\Model\WebApi\IndexerManagement"/>

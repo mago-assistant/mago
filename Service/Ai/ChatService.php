@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Ai;
 
 use MageOS\AiBase\Api\AiClientInterface;
+use MagoAssistant\Mago\Api\Guardrail\ActionContext;
 use MagoAssistant\Mago\Api\Tool\AdminAwareValidatingToolInterface;
 use MagoAssistant\Mago\Api\Tool\OptInToolInterface;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
@@ -59,6 +60,12 @@ class ChatService implements ChatServiceInterface
     private const CLIENT_DIRECTIVE_KEY = 'client_directive';
 
     private const FORM_APPLY_EVENT = 'form_apply';
+
+    /** The answer to a write held back because another write in the same proposal was refused */
+    private const HELD_WRITE = [
+        'error' => 'Not proposed: another action in this request was refused. Tell the administrator why, '
+            . 'then propose this action again without the refused one, or with it corrected.',
+    ];
 
     public function __construct(
         private readonly ConfigRepository $configRepository,
@@ -173,8 +180,15 @@ class ChatService implements ChatServiceInterface
 
             // Check if any tool call requires confirmation (permitted write action).
             // Denied write actions skip the confirm round-trip: they fall through to
-            // executeTool(), which returns the denial as a tool result.
-            $writes = $this->writesToConfirm($response['tool_calls'], [], $adminUserId);
+            // executeTool(), which returns the denial as a tool result. A write that would be
+            // refused (validation, a merchant guardrail) is answered right away, as in the stream.
+            $refusals = $this->findRefusals($response['tool_calls'], $adminUserId);
+            $writes = $this->writesToConfirm($response['tool_calls'], $refusals, $adminUserId);
+            $heldWrites = $this->heldWrites($writes, $refusals);
+            if ($heldWrites !== []) {
+                $refusals += $heldWrites;
+                $writes = [];
+            }
             if ($this->injectWriteInstructions($writes, $adminUserId, $messages, $instructedTools)) {
                 continue;
             }
@@ -197,7 +211,7 @@ class ChatService implements ChatServiceInterface
             ];
 
             foreach ($response['tool_calls'] as $toolCall) {
-                $result = $this->executeTool($toolCall, $adminUserId);
+                $result = $refusals[$toolCall['id']] ?? $this->executeTool($toolCall, $adminUserId);
                 $messages[] = [
                     'role' => 'tool',
                     'tool_call_id' => $toolCall['id'],
@@ -315,6 +329,11 @@ class ChatService implements ChatServiceInterface
             // Check for permitted write actions needing confirmation (denied ones are
             // executed below and answered with the denial as a tool result)
             $writes = $this->writesToConfirm($response['tool_calls'], $refusals, $adminUserId);
+            $heldWrites = $this->heldWrites($writes, $refusals);
+            if ($heldWrites !== []) {
+                $refusals += $heldWrites;
+                $writes = [];
+            }
             if ($this->injectWriteInstructions($writes, $adminUserId, $messages, $instructedTools)) {
                 // The proposal never reaches the card nor the stored row, so nothing of it may
                 // stay on the panel either: the re-proposal streams into a cleared message.
@@ -351,8 +370,9 @@ class ChatService implements ChatServiceInterface
             ];
 
             foreach ($response['tool_calls'] as $toolCall) {
-                // A denied call never runs, so do not announce it as running
-                $reportStatus = !$this->isToolCallDenied($toolCall, $adminUserId);
+                // A denied or held call never runs, so do not announce it as running
+                $reportStatus = !isset($heldWrites[$toolCall['id']])
+                    && !$this->isToolCallDenied($toolCall, $adminUserId);
                 $runningMessage = $this->getToolStatusMessage(
                     $toolCall['name'],
                     $toolCall['input']['action'] ?? '',
@@ -553,15 +573,68 @@ class ChatService implements ChatServiceInterface
                 $refusals[$toolCall['id']] = $this->toolCallGate->controlCharacterRefusal($controlCharacter);
                 continue;
             }
+            $refusal = null;
             if ($tool instanceof AdminAwareValidatingToolInterface && $adminUserId) {
                 $refusal = $tool->findRefusalFor($toolCall['input'] ?? [], $adminUserId);
             } elseif ($tool instanceof ValidatingToolInterface) {
                 $refusal = $tool->findRefusal($toolCall['input'] ?? []);
-            } else {
-                continue;
             }
+            $refusal ??= $this->guardrailRefusal($tool, $toolCall, $adminUserId, ActionContext::PHASE_PROPOSAL);
             if ($refusal !== null) {
                 $refusals[$toolCall['id']] = $refusal;
+            }
+        }
+
+        return $refusals;
+    }
+
+    /**
+     * A merchant guardrail's denial of a write as a tool result, or null when it may go ahead
+     *
+     * @param array<string, mixed> $toolCall
+     * @return array{error: string}|null
+     */
+    private function guardrailRefusal(ToolInterface $tool, array $toolCall, ?int $adminUserId, string $phase): ?array
+    {
+        if (!$adminUserId) {
+            return null;
+        }
+        $denial = $this->toolCallGate->guardrailDenial(
+            $tool,
+            $this->privacyService->rehydrateArguments($toolCall['input'] ?? []),
+            $adminUserId,
+            $phase
+        );
+
+        return $denial === null ? null : ['error' => $denial];
+    }
+
+    /**
+     * Each selected write's guardrail denial, keyed by call id, rechecked with current rules and data just
+     * before the first one runs
+     *
+     * @param array<int, array<string, mixed>> $toolCalls
+     * @param string[]|null $selectedIds
+     * @return array<string, array{error: string}>
+     */
+    private function guardrailRefusals(array $toolCalls, ?int $adminUserId, ?array $selectedIds): array
+    {
+        $refusals = [];
+        foreach ($toolCalls as $toolCall) {
+            $id = (string)($toolCall['id'] ?? '');
+            if ($selectedIds !== null && !in_array($id, $selectedIds, true)) {
+                continue;
+            }
+            $tool = $this->toolRegistry->getTool((string)($toolCall['name'] ?? ''), $adminUserId);
+            // A denied call is refused when it runs, as before; a guardrail is asked after the permissions
+            if ($tool === null || $tool->isReadOnlyAction($toolCall['input'] ?? [])
+                || $this->isToolCallDenied($toolCall, $adminUserId)
+            ) {
+                continue;
+            }
+            $refusal = $this->guardrailRefusal($tool, $toolCall, $adminUserId, ActionContext::PHASE_CONFIRMATION);
+            if ($refusal !== null) {
+                $refusals[$id] = $refusal;
             }
         }
 
@@ -593,6 +666,8 @@ class ChatService implements ChatServiceInterface
         if ($conversationId !== null) {
             $this->privacyService->beginConversation($conversationId);
         }
+        // A selection is run whole or not at all: when a guardrail now denies one call, none of them runs
+        $guardrailRefusals = $this->guardrailRefusals($toolCalls, $adminUserId, $selectedIds);
         $results = [];
         foreach ($toolCalls as $toolCall) {
             if ($selectedIds !== null && !in_array((string)($toolCall['id'] ?? ''), $selectedIds, true)) {
@@ -600,6 +675,21 @@ class ChatService implements ChatServiceInterface
                     'skipped' => true,
                     'reason' => 'The user chose not to run this action.',
                 ];
+                continue;
+            }
+
+            if ($guardrailRefusals !== []) {
+                $results[$toolCall['id']] = $guardrailRefusals[(string)$toolCall['id']] ?? [
+                    'error' => 'Not run: a business rule refused another action in this confirmation, so none of '
+                        . 'them ran. Revise that action and propose them again.',
+                ];
+                // Without a status the panel would mark the confirmed call as done
+                if ($onChunk !== null) {
+                    $this->reportToolStatus(
+                        $onChunk,
+                        $this->statusAfter($toolCall['name'], $results[$toolCall['id']], 0)
+                    );
+                }
                 continue;
             }
 
@@ -1338,6 +1428,28 @@ class ChatService implements ChatServiceInterface
             $this->debugLogger->addLog('JIT Instructions', ['tool' => $toolName]);
         }
         $instructedTools[$toolName] = true;
+    }
+
+    /**
+     * A card holds only writes that can run: when a proposal mixes a refused write with writes that may
+     * run, none of it goes to the card. The refused write is answered with its reason and the others are
+     * held, so the model tells the administrator why and proposes the rest again.
+     *
+     * @param list<array<string, mixed>> $writes
+     * @param array<string, array<string, mixed>> $refusals
+     * @return array<string, array<string, mixed>>
+     */
+    private function heldWrites(array $writes, array $refusals): array
+    {
+        if ($writes === [] || $refusals === []) {
+            return [];
+        }
+        $held = [];
+        foreach ($writes as $write) {
+            $held[(string)$write['id']] = self::HELD_WRITE;
+        }
+
+        return $held;
     }
 
     /**

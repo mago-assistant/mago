@@ -14,6 +14,8 @@ use Magento\Store\Model\StoreManagerInterface;
 use MagoAssistant\Mago\Api\Ai\PromptContributorInterface;
 use MagoAssistant\Mago\Api\Acl;
 use MagoAssistant\Mago\Api\Config\RepositoryInterface;
+use MagoAssistant\Mago\Api\Guardrail\ActionContext;
+use MagoAssistant\Mago\Api\Guardrail\GuardrailDecision;
 use MagoAssistant\Mago\Api\Skill\ActionInterface;
 use MagoAssistant\Mago\Logger\DebugLogger;
 use MagoAssistant\Mago\Logger\ErrorLogger;
@@ -24,6 +26,7 @@ use MagoAssistant\Mago\Service\Ai\ChatService;
 use MagoAssistant\Mago\Service\Ai\Client;
 use MagoAssistant\Mago\Service\Error\ErrorReporter;
 use MagoAssistant\Mago\Service\Form\PageContextHolder;
+use MagoAssistant\Mago\Service\Guardrail\Guardrails;
 use MagoAssistant\Mago\Service\Privacy\ConversationVault;
 use MagoAssistant\Mago\Service\Privacy\PiiClass;
 use MagoAssistant\Mago\Service\Privacy\PiiHeuristic;
@@ -40,6 +43,7 @@ use MagoAssistant\Mago\Test\Unit\Fakes\FakeAdminAwareAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeExportableAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCautionedAction;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeConfigRepository;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeGuardrail;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeHighImpactTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCallPreviewTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeIrreversibleAction;
@@ -84,6 +88,8 @@ final class ChatServiceTest extends TestCase
     private FakeUsageLogger $usageLogger;
 
     private ChatService $chatService;
+
+    private ?Guardrails $guardrails = null;
 
     private FakeLogger $debugLog;
 
@@ -170,7 +176,11 @@ final class ChatServiceTest extends TestCase
             new AnswerWidgets(new ErrorLogger(new FakeLogger(), new Json())),
             new PageContextHolder(),
             $privacy ?? $this->privacyService(),
-            new ToolCallGate($toolRegistry, new ToolAccess($authorization, $checker)),
+            new ToolCallGate(
+                $toolRegistry,
+                new ToolAccess($authorization, $checker),
+                $this->guardrails ?? new Guardrails()
+            ),
             new ErrorLogger($this->errorLog, $json),
             $promptContributor ?? new CompositePromptContributor()
         );
@@ -1836,6 +1846,180 @@ final class ChatServiceTest extends TestCase
         self::assertStringContainsString('control character', (string)($results['call_1']['error'] ?? ''));
         self::assertStringContainsString('"content"', (string)$results['call_1']['error']);
         self::assertArrayNotHasKey('error', $results['call_2'], 'tab and line breaks are ordinary text');
+    }
+
+    #[Test]
+    public function aWriteAGuardrailDeniesNeverReachesTheCardAndTheModelHearsWhy(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $guardrail = FakeGuardrail::denying('Your role may not change pages.');
+        $this->guardrails = new Guardrails(['pages' => $guardrail]);
+        $service = $this->buildChatService();
+        $this->responses = [
+            $this->toolCallResponse('update_page', ['content' => 'New text']),
+            ['content' => 'Your role may not change pages.', 'tool_calls' => []],
+        ];
+        $events = [];
+
+        $service->processMessageStreaming([$this->userMessage()], static function (string $type) use (&$events): void {
+            $events[] = $type;
+        }, null, self::ADMIN_ID);
+
+        self::assertNotContains('confirm', $events);
+        self::assertStringContainsString('Your role may not change pages.', (string)json_encode($this->requests[1]));
+        $context = $guardrail->asked[0];
+        self::assertSame(
+            [self::ADMIN_ID, 'cms_data', 'update_page', 'New text', ActionContext::PHASE_PROPOSAL],
+            [
+                $context->adminUserId,
+                $context->toolName,
+                $context->action,
+                $context->arguments['content'],
+                $context->phase,
+            ]
+        );
+    }
+
+    #[Test]
+    public function aDeniedWriteBesideAnAllowedOneKeepsBothOffTheCardUntilTheModelProposesAgain(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $this->guardrails = new Guardrails(['pages' => $this->guardrailRefusingLongTexts()]);
+        $service = $this->buildChatService();
+        $allowed = ['id' => 'call_3', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'ok']];
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [
+                ['id' => 'call_1', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'ok']],
+                [
+                    'id' => 'call_2',
+                    'name' => 'cms_data',
+                    'input' => ['action' => 'update_page', 'content' => 'too long'],
+                ],
+            ]],
+            ...$this->proposedTwice(['content' => 'The long text is refused.', 'tool_calls' => [$allowed]]),
+        ];
+        $confirms = [];
+        $statuses = [];
+        $service->processMessageStreaming(
+            [$this->userMessage()],
+            static function (string $type, array $data) use (&$confirms, &$statuses): void {
+                if ($type === 'confirm') {
+                    $confirms[] = $data;
+                }
+                if ($type === 'tool_status') {
+                    $statuses[] = $data['tool_call_id'] ?? '';
+                }
+            },
+            null,
+            self::ADMIN_ID
+        );
+
+        $answered = (string)json_encode($this->requests[1]);
+        self::assertStringContainsString('Texts are limited to 5 characters.', $answered);
+        self::assertStringContainsString('Not proposed: another action in this request was refused', $answered);
+        self::assertStringNotContainsString('"executed"', $answered, 'The allowed write did not run');
+        self::assertNotContains('call_1', $statuses, 'A held write is not shown as running');
+        self::assertCount(1, $confirms);
+        self::assertSame(['call_3'], array_column($confirms[0]['tools'], 'id'));
+    }
+
+    #[Test]
+    public function overRestADeniedWriteBesideAnAllowedOneIsAnsweredWithoutACard(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $this->guardrails = new Guardrails(['pages' => $this->guardrailRefusingLongTexts()]);
+        $service = $this->buildChatService();
+        $this->responses = [
+            ['content' => '', 'tool_calls' => [
+                ['id' => 'call_1', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'ok']],
+                [
+                    'id' => 'call_2',
+                    'name' => 'cms_data',
+                    'input' => ['action' => 'update_page', 'content' => 'too long'],
+                ],
+            ]],
+            ['content' => 'The long text is refused.', 'tool_calls' => []],
+        ];
+
+        $response = $service->processMessage([$this->userMessage()], null, self::ADMIN_ID);
+
+        self::assertArrayNotHasKey('pending_confirmation', $response);
+        self::assertStringContainsString('Not proposed', (string)json_encode($this->requests[1]));
+    }
+
+    private function guardrailRefusingLongTexts(): FakeGuardrail
+    {
+        $guardrail = FakeGuardrail::allowing();
+        $guardrail->decide = static fn (ActionContext $context): GuardrailDecision => strlen(
+            (string)($context->arguments['content'] ?? '')
+        ) > 5 ? GuardrailDecision::deny('Texts are limited to 5 characters.') : GuardrailDecision::allow();
+
+        return $guardrail;
+    }
+
+    #[Test]
+    public function overRestAWriteAGuardrailDeniesIsAnsweredWithoutACard(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $this->guardrails = new Guardrails(['pages' => FakeGuardrail::denying('Your role may not change pages.')]);
+        $service = $this->buildChatService();
+        $this->responses = [
+            $this->toolCallResponse('update_page', ['content' => 'New text']),
+            ['content' => 'Your role may not change pages.', 'tool_calls' => []],
+        ];
+
+        $response = $service->processMessage([$this->userMessage()], null, self::ADMIN_ID);
+
+        self::assertArrayNotHasKey('pending_confirmation', $response);
+        self::assertStringContainsString('Your role may not change pages.', (string)json_encode($this->requests[1]));
+    }
+
+    #[Test]
+    public function aGuardrailTightenedWhileTheCardIsOpenRunsNoneOfTheSelection(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $guardrail = FakeGuardrail::allowing();
+        $this->guardrails = new Guardrails(['pages' => $guardrail]);
+        $service = $this->buildChatService();
+        // The rule changes after the card was shown: long texts are no longer allowed
+        $guardrail->decide = static fn (ActionContext $context): GuardrailDecision => strlen(
+            (string)($context->arguments['content'] ?? '')
+        ) > 5 ? GuardrailDecision::deny('Texts are limited to 5 characters.') : GuardrailDecision::allow();
+
+        $statuses = [];
+        $onChunk = static function (string $type, array $data) use (&$statuses): void {
+            $statuses[] = $type . ':' . ($data['status'] ?? '');
+        };
+
+        $results = $service->executeConfirmedTools([
+            ['id' => 'call_1', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'ok']],
+            ['id' => 'call_2', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'too long']],
+            ['id' => 'call_3', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'x']],
+        ], self::ADMIN_ID, $onChunk, ['call_1', 'call_2']);
+
+        self::assertStringStartsWith('Not run: a business rule refused another action', $results['call_1']['error']);
+        self::assertSame(['error' => 'Texts are limited to 5 characters.'], $results['call_2']);
+        self::assertTrue($results['call_3']['skipped']);
+        self::assertSame(['tool_status:failed', 'tool_status:failed'], $statuses, 'The panel shows them as failed');
+        self::assertSame(
+            [ActionContext::PHASE_CONFIRMATION, ActionContext::PHASE_CONFIRMATION],
+            array_map(static fn (ActionContext $context): string => $context->phase, $guardrail->asked),
+            'Only the selected calls are rechecked'
+        );
+    }
+
+    #[Test]
+    public function aWriteEveryGuardrailAllowsGoesThroughTheNormalConfirmation(): void
+    {
+        $this->grants['cms_data'] = 'write';
+        $this->guardrails = new Guardrails(['pages' => FakeGuardrail::allowing()]);
+        $service = $this->buildChatService();
+
+        $results = $service->executeConfirmedTools([
+            ['id' => 'call_1', 'name' => 'cms_data', 'input' => ['action' => 'update_page', 'content' => 'ok']],
+        ], self::ADMIN_ID);
+
+        self::assertSame('update_page', $results['call_1']['executed']);
     }
 
     #[Test]

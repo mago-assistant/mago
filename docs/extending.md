@@ -16,6 +16,7 @@ Today the PHP contracts are the interfaces under `Api/`, including:
 | `Api\ConversationRepositoryInterface` | Read and write conversations and messages, scoped to an admin user |
 | `Api\Tool\*`, `Api\Skill\*` | Add tools and skills, see [building-a-tool.md](building-a-tool.md) and [skills-architecture.md](skills-architecture.md) |
 | `Api\Config\RepositoryInterface`, `Api\Privacy\*`, `Api\Command\*` | Configuration, privacy classes, slash commands |
+| `Api\Guardrail\*` | Allow or deny a write through Mago with a merchant rule, see [Guardrails](#guardrails) |
 
 Some methods on an `@api` interface are marked as the confirmation card's own protocol. They are
 frozen with the rest, but you should not call them from another module. The docblock of the interface
@@ -43,6 +44,54 @@ Mago follows semantic versioning for `@api` code:
 
 If the behaviour you need has no seam, open an issue instead of plugging an internal class: a plugin
 on a private detail breaks silently, a seam breaks loudly and is covered by a test.
+
+## Guardrails
+
+A guardrail enforces a merchant rule on writes through Mago, such as "Marketing may create cart price
+rules with at most 30% off". Implement `Api\Guardrail\GuardrailInterface` and register it on
+`MagoAssistant\Mago\Service\Guardrail\Guardrails` in `di.xml`. A complete example module that does
+exactly this is in [examples/Vendor_MagoDiscountCap](examples/Vendor_MagoDiscountCap).
+
+```php
+public function evaluate(ActionContext $context): GuardrailDecision
+{
+    if ($context->toolName === 'coupon_manager' && $context->action === 'create_rule'
+        && ($context->arguments['discount_type'] ?? 'percent') === 'percent'
+        && (float)($context->arguments['discount_amount'] ?? 0) > 30
+    ) {
+        return GuardrailDecision::deny('Your role may create cart price rules with at most 30% off.');
+    }
+
+    return GuardrailDecision::allow();
+}
+```
+
+What Mago does with it:
+
+- **When**: for every write that needs confirmation, after Mago's own permission checks. Once before
+  the card is shown (`ActionContext::PHASE_PROPOSAL`), and again with current rules and store data
+  just before the confirmed calls run (`PHASE_CONFIRMATION`). Admin chat, REST and slash commands are
+  checked the same way.
+- **Arguments**: your guardrail sees the arguments as the model or the slash command gave them. Treat
+  a missing value the way the tool does: `create_rule` saves a rule without `discount_type` as a
+  percentage and refuses a type it does not know.
+- **Deny**: the admin and the model get your reason and can revise the request; the write does not
+  happen. A denied write never reaches the card: when the model proposes it together with writes you
+  allow, none of them goes to the card and the model proposes the allowed ones again. When one call
+  of a confirmed selection is denied, none of the selected calls runs. Unticked
+  calls stay skipped.
+- **Several guardrails**: every one is asked, and any denial wins, whatever the order of
+  registration. A guardrail that throws blocks the write; the exception goes to the log and the
+  admin is told the rule could not be checked.
+- **Allow**: changes nothing. Permissions, skill access and the confirmation card stay in force: a
+  guardrail can only take away.
+- **No guardrails**: every write behaves as before.
+
+`ActionContext` holds the acting admin, the tool, the action, the arguments the action takes (with real
+values instead of privacy tokens) and the phase. An update only holds what changes, so look up the
+saved record for the rest: in the example, an update of the amount alone is checked against the rule's
+saved percentage type. Never change anything in `evaluate()`, and keep personal data and secrets out of
+the reason.
 
 ## The JavaScript contract
 

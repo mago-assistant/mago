@@ -8,8 +8,10 @@ namespace MagoAssistant\Mago\Service\Command;
 
 use Magento\Framework\AuthorizationInterface;
 use MagoAssistant\Mago\Api\Command\CommandInterface;
+use MagoAssistant\Mago\Api\Guardrail\ActionContext;
 use MagoAssistant\Mago\Api\Tool\ValidatingToolInterface;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
+use MagoAssistant\Mago\Service\Tool\ToolCallGate;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 
 /**
@@ -25,7 +27,8 @@ class CommandRunner
         private readonly CommandRegistry $registry,
         private readonly AuthorizationInterface $authorization,
         private readonly ToolRegistry $toolRegistry,
-        private readonly ToolAccess $toolAccess
+        private readonly ToolAccess $toolAccess,
+        private readonly ToolCallGate $toolCallGate
     ) {
     }
 
@@ -256,7 +259,7 @@ class CommandRunner
     }
 
     /**
-     * The error for one tool call its tool refuses, or null when the tool accepts it
+     * The error for one tool call its tool or a merchant guardrail refuses, or null when it may go to the card
      *
      * @param array $toolCall
      * @param int $adminUserId
@@ -265,7 +268,7 @@ class CommandRunner
     private function findRefusalError(array $toolCall, int $adminUserId): ?string
     {
         $tool = $this->toolRegistry->getTool($toolCall['name'], $adminUserId);
-        if (!$tool instanceof ValidatingToolInterface) {
+        if ($tool === null) {
             return null;
         }
         // Denied before validation: it may already reach the service the admin was not granted
@@ -273,13 +276,22 @@ class CommandRunner
         if ($denial !== null) {
             return '**Error:** ' . $denial;
         }
-        $refusal = $tool->findRefusal($toolCall['input']);
-        if ($refusal === null) {
+        $refusal = $tool instanceof ValidatingToolInterface ? $tool->findRefusal($toolCall['input']) : null;
+        if ($refusal !== null) {
+            return '**Error:** ' . (string)($refusal['error'] ?? 'The tool refused this call.')
+                . $this->renderValidIds($refusal);
+        }
+        if ($tool->isReadOnlyAction($toolCall['input'])) {
             return null;
         }
+        $guardrail = $this->toolCallGate->guardrailDenial(
+            $tool,
+            $toolCall['input'],
+            $adminUserId,
+            ActionContext::PHASE_PROPOSAL
+        );
 
-        return '**Error:** ' . (string)($refusal['error'] ?? 'The tool refused this call.')
-            . $this->renderValidIds($refusal);
+        return $guardrail === null ? null : '**Error:** ' . $guardrail;
     }
 
     /**

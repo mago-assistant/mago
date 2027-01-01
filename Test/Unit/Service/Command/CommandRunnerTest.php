@@ -8,12 +8,16 @@ namespace MagoAssistant\Mago\Test\Unit\Service\Command;
 
 use Magento\Framework\AuthorizationInterface;
 use MagoAssistant\Mago\Api\Acl;
+use MagoAssistant\Mago\Api\Guardrail\ActionContext;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
 use MagoAssistant\Mago\Service\Command\CommandRegistry;
 use MagoAssistant\Mago\Service\Command\CommandRunner;
+use MagoAssistant\Mago\Service\Guardrail\Guardrails;
+use MagoAssistant\Mago\Service\Tool\ToolCallGate;
 use MagoAssistant\Mago\Service\Tool\ToolRegistry;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeAuthorization;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeCommand;
+use MagoAssistant\Mago\Test\Unit\Fakes\FakeGuardrail;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakePermissionChecker;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeTool;
 use MagoAssistant\Mago\Test\Unit\Fakes\FakeValidatingTool;
@@ -117,7 +121,13 @@ final class CommandRunnerTest extends TestCase
     {
         $readOnlyCache = new FakeCommand('cache', true, false);
 
-        $withAcl = new CommandRunner(new CommandRegistry([$readOnlyCache]), $this->authorization(true), new ToolRegistry(), $this->toolAccess());
+        $withAcl = new CommandRunner(
+            new CommandRegistry([$readOnlyCache]),
+            $this->authorization(true),
+            new ToolRegistry(),
+            $this->toolAccess(),
+            $this->gate(new ToolRegistry())
+        );
         self::assertSame(['show'], array_keys($withAcl->getAvailableSubcommands($readOnlyCache, self::ADMIN_ID)));
 
         self::assertSame(
@@ -134,7 +144,13 @@ final class CommandRunnerTest extends TestCase
     public function skillPermissionDenialOnTheSubcommandIsReported(): void
     {
         $readOnlyCache = new FakeCommand('cache', true, false);
-        $runner = new CommandRunner(new CommandRegistry([$readOnlyCache]), $this->authorization(true), new ToolRegistry(), $this->toolAccess());
+        $runner = new CommandRunner(
+            new CommandRegistry([$readOnlyCache]),
+            $this->authorization(true),
+            new ToolRegistry(),
+            $this->toolAccess(),
+            $this->gate(new ToolRegistry())
+        );
 
         $reply = $runner->run('/cache apply config', self::ADMIN_ID, $this->noopChunk());
 
@@ -185,7 +201,13 @@ final class CommandRunnerTest extends TestCase
     public function confirmableToolCallsIsEmptyWhenTheSkillGrantForbidsTheWrite(): void
     {
         $readOnlyCache = new FakeCommand('cache', true, false);
-        $runner = new CommandRunner(new CommandRegistry([$readOnlyCache]), $this->authorization(true), new ToolRegistry(), $this->toolAccess());
+        $runner = new CommandRunner(
+            new CommandRegistry([$readOnlyCache]),
+            $this->authorization(true),
+            new ToolRegistry(),
+            $this->toolAccess(),
+            $this->gate(new ToolRegistry())
+        );
 
         $calls = $runner->confirmableToolCalls('/cache apply config', self::ADMIN_ID);
 
@@ -256,21 +278,30 @@ final class CommandRunnerTest extends TestCase
             new CommandRegistry([$this->cache, $this->hidden]),
             $this->authorization($canWrite),
             new ToolRegistry(),
-            $this->toolAccess()
+            $this->toolAccess(),
+            $this->gate(new ToolRegistry())
         );
     }
 
     /**
      * @param \MagoAssistant\Mago\Api\Tool\ToolInterface[] $tools
      */
-    private function runnerWithTools(array $tools): CommandRunner
+    private function runnerWithTools(array $tools, ?Guardrails $guardrails = null): CommandRunner
     {
+        $registry = new ToolRegistry(null, $tools);
+
         return new CommandRunner(
             new CommandRegistry([$this->cache, $this->hidden]),
             $this->authorization(true),
-            new ToolRegistry(null, $tools),
-            $this->toolAccess()
+            $registry,
+            $this->toolAccess(),
+            $this->gate($registry, $guardrails)
         );
+    }
+
+    private function gate(ToolRegistry $registry, ?Guardrails $guardrails = null): ToolCallGate
+    {
+        return new ToolCallGate($registry, $this->toolAccess(), $guardrails ?? new Guardrails());
     }
 
     private function toolAccess(?FakePermissionChecker $permissions = null): ToolAccess
@@ -282,6 +313,24 @@ final class CommandRunnerTest extends TestCase
      * Validation can reach the external service of a per-user tool (a project list, say), so a call
      * the admin was not granted gets its denial and the tool is never asked.
      */
+    #[Test]
+    public function aSlashCommandAGuardrailDeniesIsRefusedBeforeTheCard(): void
+    {
+        $guardrail = FakeGuardrail::denying('Your role may not clean caches.');
+        $runner = $this->runnerWithTools(
+            [new FakeValidatingTool('fake_tool', ['config'])],
+            new Guardrails(['caches' => $guardrail])
+        );
+
+        $refusal = $runner->findRefusal(
+            [['id' => 'slash_apply_0', 'name' => 'fake_tool', 'input' => ['args' => ['config']]]],
+            self::ADMIN_ID
+        );
+
+        self::assertSame('**Error:** Your role may not clean caches.', $refusal);
+        self::assertSame(ActionContext::PHASE_PROPOSAL, $guardrail->asked[0]->phase);
+    }
+
     #[Test]
     public function anUngrantedPerUserToolIsDeniedBeforeItValidates(): void
     {

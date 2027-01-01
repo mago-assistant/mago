@@ -6,8 +6,10 @@ declare(strict_types=1);
 
 namespace MagoAssistant\Mago\Service\Tool;
 
+use MagoAssistant\Mago\Api\Guardrail\ActionContext;
 use MagoAssistant\Mago\Api\Tool\ToolInterface;
 use MagoAssistant\Mago\Service\Acl\ToolAccess;
+use MagoAssistant\Mago\Service\Guardrail\Guardrails;
 
 /**
  * Decides whether an admin may make a tool call, on the arguments the call will actually run with.
@@ -23,8 +25,26 @@ class ToolCallGate
 
     public function __construct(
         private readonly ToolRegistry $toolRegistry,
-        private readonly ToolAccess $toolAccess
+        private readonly ToolAccess $toolAccess,
+        private readonly Guardrails $guardrails = new Guardrails()
     ) {
+    }
+
+    /**
+     * Why a merchant's guardrail denies this write, or null when none does. Ask it only after
+     * denialReason() allowed the call, with the arguments rehydrated to their real values.
+     *
+     * @param array<string, mixed> $input
+     * @param string $phase ActionContext::PHASE_PROPOSAL or ActionContext::PHASE_CONFIRMATION
+     */
+    public function guardrailDenial(ToolInterface $tool, array $input, int $adminUserId, string $phase): ?string
+    {
+        $input = $this->inputForAction($tool, $input);
+        $action = $input['action'] ?? '';
+
+        return $this->guardrails->denialReason(
+            new ActionContext($adminUserId, $tool->getName(), is_string($action) ? $action : '', $input, $phase)
+        );
     }
 
     /**
