@@ -1,0 +1,10 @@
+data: {"id":"chatcmpl-e2e-fa-rule-1","object":"chat.completion.chunk","created":1797000000,"model":"gemma-3-4b-it-qat","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-e2e-fa-rule-1","object":"chat.completion.chunk","created":1797000000,"model":"gemma-3-4b-it-qat","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_e2e_fa_rule_1","type":"function","function":{"name":"field_assist","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-e2e-fa-rule-1","object":"chat.completion.chunk","created":1797000000,"model":"gemma-3-4b-it-qat","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"action\": \"propose_values\", \"note\": \"All websites and customer groups, no coupon\", \"changes\": [{\"path\": \"data.name\", \"value\": \"E2E Field Assist Rule\"}, {\"path\": \"data.discount_amount\", \"value\": \"10\"}, {\"path\": \"data.website_ids\", \"value\": \"1\"}, {\"path\": \"data.customer_group_ids\", \"value\": \"0,1,2,3\"}], \"rule_conditions\": {\"match\": \"all\", \"rules\": [{\"field\": \"subtotal\", \"operator\": \">\", \"value\": 50}]}, \"rule_actions\": {\"match\": \"all\", \"rules\": [{\"attribute\": \"category_ids\", \"operator\": \"is\", \"value\": 2}]}}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-e2e-fa-rule-1","object":"chat.completion.chunk","created":1797000000,"model":"gemma-3-4b-it-qat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1000,"completion_tokens":60,"total_tokens":1060}}
+
+data: [DONE]
+

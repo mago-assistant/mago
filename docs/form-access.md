@@ -153,8 +153,9 @@ Any tool result may carry a `client_directive` key. `ChatService` (`Service/Ai/C
 treats it as opaque transport: it does not know or care what the value means, it only forwards it,
 untouched, as a `form_apply` SSE event on both the streaming (`Stream.php`) and confirmation
 (`Confirm.php`) request paths, and strips the key before the value ever reaches the AI provider or
-gets persisted to `mago_message`. `page_form` is the first, and so far only, tool that uses this
-channel.
+gets persisted to `mago_message`. `page_form` uses this channel for its writes, and `field_assist`
+for the previews of [field assist](field-assist.md) (an `inline_proposal` directive, which only the
+field assist popover reads).
 
 `page_form.write_fields` (`Service/Skills/Form/PageForm/WriteFieldsAction.php`) puts two different
 directive shapes there, depending on whether a form is open:

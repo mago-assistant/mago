@@ -408,10 +408,19 @@ define([
             }
         } catch (e) {}
 
+        // Field assist's "Open in chat": the conversation it started, continued in the panel
+        function openConversation(conversationId) {
+            if (showingHistory) hideHistory();
+            if (showingLog) hideLog();
+            core.loadConversation(conversationId);
+            openPanel();
+        }
+
         return {
             open: openPanel,
             close: closePanel,
-            setFullsize: setFullsize
+            setFullsize: setFullsize,
+            openConversation: openConversation
         };
     };
 });

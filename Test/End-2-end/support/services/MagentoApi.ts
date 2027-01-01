@@ -214,6 +214,34 @@ export default class MagentoApi {
     });
   }
 
+  async findCartPriceRule(request: APIRequestContext, name: string) {
+    const response = await request.get('/rest/V1/salesRules/search', {
+      headers: {Authorization: 'Bearer ' + await this.getToken(request)},
+      params: {
+        'searchCriteria[filter_groups][0][filters][0][field]': 'name',
+        'searchCriteria[filter_groups][0][filters][0][value]': name,
+      },
+    });
+
+    if (!response.ok()) {
+      throw new Error('Failed to search cart price rules: ' + await response.text());
+    }
+
+    return ((await response.json()).items || [])[0] ?? null;
+  }
+
+  async deleteCartPriceRule(request: APIRequestContext, name: string) {
+    const rule = await this.findCartPriceRule(request, name);
+
+    if (rule === null) {
+      return;
+    }
+
+    await request.delete('/rest/V1/salesRules/' + rule.rule_id, {
+      headers: {Authorization: 'Bearer ' + await this.getToken(request)},
+    });
+  }
+
   async createCategory(request: APIRequestContext, overrides: Record<string, unknown> = {}) {
     const response = await request.post('/rest/V1/categories', {
       headers: {Authorization: 'Bearer ' + await this.getToken(request)},

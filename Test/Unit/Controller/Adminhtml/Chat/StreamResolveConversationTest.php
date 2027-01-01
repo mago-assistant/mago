@@ -112,7 +112,8 @@ final class StreamResolveConversationTest extends TestCase
             new CompositePolicy($policies),
             new ProposalSuperseder($this->repository, new Json()),
             new PromptRequestContext(),
-            new \MagoAssistant\Mago\Service\Media\ImageAttachmentValidator(new Json())
+            new \MagoAssistant\Mago\Service\Media\ImageAttachmentValidator(new Json()),
+            $this->createStub(\MagoAssistant\Mago\Service\Inline\InlineTurnStarter::class)
         );
 
         return (new \ReflectionMethod($stream, 'resolveConversation'))->invoke($stream, $conversationId, self::ADMIN_USER_ID);

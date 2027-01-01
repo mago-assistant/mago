@@ -1,0 +1,442 @@
+// Field assist: the assistant icon next to a form field's label, the popover by the field and the
+// line left under a field after a proposal was used. Same neutral chrome as the panel; the accent
+// only on the icon, the primary button and the "new" side of a diff.
+
+@mago-inline-danger: #B3261E;
+
+.mago-inline-trigger {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: @mago-radius__pill;
+    cursor: pointer;
+    display: inline-flex;
+    height: @mago-size__22;
+    justify-content: center;
+    padding: 0;
+    position: absolute;
+    width: @mago-size__22;
+    // Below Magento's sticky page actions, so a field scrolled under them takes its icon along
+    z-index: @page-actions__fixed__z-index - 1;
+
+    &[hidden] {
+        display: none;
+    }
+
+    &:hover,
+    &.is-active {
+        background: var(--mago-tint, #FFE9DC);
+    }
+
+    &.is-active {
+        box-shadow: inset 0 0 0 @mago-size__1 var(--mago-accent, #F26322);
+    }
+}
+
+.mago-inline-trigger-mark {
+    background: url('MagoAssistant_Mago::images/mago-icon.svg') center / contain no-repeat;
+    display: block;
+    flex: none;
+    height: @mago-size__16;
+    width: @mago-size__16;
+}
+
+// The shortcut shows when the field was reached with the keyboard: then it is the only way to the
+// icon. It goes on the side of the icon away from the label text, where there is empty room.
+.mago-inline-trigger-key {
+    display: none;
+    pointer-events: none;
+    position: absolute;
+    right: calc(100% + @mago-size__4);
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+
+    .mago-inline-trigger.is-after-label & {
+        left: calc(100% + @mago-size__4);
+        right: auto;
+    }
+
+    .mago-inline-trigger.is-from-keyboard:not(.is-active) & {
+        display: block;
+    }
+}
+
+.mago-inline-trigger-key,
+.mago-inline-header-key {
+    background: var(--mago-surface, #F7F5F3);
+    border: @mago-size__1 solid var(--mago-hairline, #E9E5E1);
+    border-radius: @mago-size__3;
+    color: var(--mago-ink-soft, #6B645F);
+    font-family: var(--mago-font);
+    font-size: @mago-font-size__11;
+    line-height: 1.4;
+    padding: 0 @mago-size__4;
+}
+
+.mago-inline-popover {
+    background: var(--mago-panel, #FFFFFF);
+    border: @mago-size__1 solid var(--mago-hairline, #E9E5E1);
+    border-radius: @mago-size__8;
+    box-shadow: 0 @mago-size__8 @mago-size__24 rgba(42, 38, 36, .18);
+    box-sizing: border-box;
+    color: var(--mago-ink, #373330);
+    display: flex;
+    flex-direction: column;
+    font-family: var(--mago-font);
+    font-size: @mago-font-size__13;
+    letter-spacing: var(--mago-tracking, -0.01em);
+    padding: @mago-size__10 @mago-size__12 @mago-size__12;
+    position: absolute;
+    z-index: @page-actions__fixed__z-index - 1;
+}
+
+.mago-inline-header {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: @mago-size__6;
+    margin-bottom: @mago-size__8;
+}
+
+.mago-inline-title {
+    flex: 1;
+    font-size: @mago-font-size__12;
+    font-weight: 600;
+}
+
+.mago-inline-button.mago-inline-close {
+    background: transparent;
+    border: 0;
+    color: var(--mago-ink-soft, #6B645F);
+    font-size: @mago-font-size__19;
+    font-weight: 400;
+    line-height: 1;
+    padding: 0 @mago-size__4;
+}
+
+.mago-inline-form {
+    align-items: flex-end;
+    display: flex;
+    flex: none;
+    gap: @mago-size__8;
+}
+
+.mago-inline-input {
+    border: @mago-size__1 solid var(--mago-control-border, #928983);
+    border-radius: @mago-size__6;
+    box-sizing: border-box;
+    flex: 1;
+    font: inherit;
+    min-height: @mago-size__34;
+    padding: @mago-size__6 @mago-size__8;
+    resize: vertical;
+
+    &[readonly] {
+        background: var(--mago-surface, #F7F5F3);
+    }
+}
+
+.mago-inline-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+
+    // There is more below: a soft edge says so
+    &.is-scrollable {
+        -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+        mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+    }
+}
+
+.mago-inline-content:empty {
+    display: none;
+}
+
+.mago-inline-button {
+    background: var(--mago-surface, #F7F5F3);
+    border: @mago-size__1 solid var(--mago-hairline, #E9E5E1);
+    border-radius: @mago-size__6;
+    color: var(--mago-ink, #373330);
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+    padding: @mago-size__6 @mago-size__12;
+
+    &:disabled {
+        cursor: default;
+        opacity: .5;
+    }
+
+    &:focus-visible {
+        outline: @mago-size__2 solid var(--mago-accent, #F26322);
+        outline-offset: @mago-size__1;
+    }
+}
+
+.mago-inline-send,
+.mago-inline-primary {
+    background: var(--mago-accent, #F26322);
+    border-color: var(--mago-accent, #F26322);
+    color: var(--mago-accent-text, #FFFFFF);
+}
+
+.mago-inline-send.is-stop {
+    background: var(--mago-surface, #F7F5F3);
+    border-color: var(--mago-control-border, #928983);
+    color: var(--mago-ink, #373330);
+}
+
+.mago-inline-asked {
+    color: var(--mago-ink-soft, #6B645F);
+    margin: @mago-size__10 0 0;
+    overflow-wrap: anywhere;
+}
+
+.mago-inline-status {
+    color: var(--mago-ink-muted, #736B65);
+    font-size: @mago-font-size__12;
+    margin-top: @mago-size__6;
+
+    &:empty {
+        display: none;
+    }
+
+    .is-busy &::before {
+        animation: mago-inline-pulse 1s ease-in-out infinite;
+        background: var(--mago-accent, #F26322);
+        border-radius: 50%;
+        content: '';
+        display: inline-block;
+        height: @mago-size__6;
+        margin-right: @mago-size__6;
+        vertical-align: middle;
+        width: @mago-size__6;
+    }
+}
+
+.mago-inline-skeleton {
+    margin-top: @mago-size__8;
+
+    &[hidden] {
+        display: none;
+    }
+
+    span {
+        animation: mago-inline-pulse 1.2s ease-in-out infinite;
+        background: var(--mago-surface, #F7F5F3);
+        border-radius: @mago-size__4;
+        display: block;
+        height: @mago-size__10;
+        margin-bottom: @mago-size__6;
+
+        &:last-child {
+            width: 60%;
+        }
+    }
+}
+
+@keyframes mago-inline-pulse {
+    50% {
+        opacity: .35;
+    }
+}
+
+.mago-inline-reply {
+    margin-top: @mago-size__8;
+    white-space: pre-wrap;
+
+    &:empty {
+        display: none;
+    }
+
+    &.is-error {
+        background: #FBE7E4;
+        border-radius: @mago-size__6;
+        color: @mago-inline-danger;
+        padding: @mago-size__6 @mago-size__8;
+    }
+}
+
+.mago-inline-result:empty,
+.mago-inline-actions:empty {
+    display: none;
+}
+
+.mago-inline-preview {
+    border-top: @mago-size__1 solid var(--mago-hairline, #E9E5E1);
+    margin-top: @mago-size__10;
+    padding-top: @mago-size__10;
+}
+
+.mago-inline-change + .mago-inline-change {
+    margin-top: @mago-size__10;
+}
+
+.mago-inline-change-label {
+    font-size: @mago-font-size__12;
+    font-weight: 600;
+    margin-bottom: @mago-size__4;
+}
+
+.mago-inline-tag {
+    color: var(--mago-ink-muted, #736B65);
+    display: inline-block;
+    font-size: @mago-font-size__11;
+    min-width: @mago-size__42;
+    text-transform: uppercase;
+}
+
+.mago-inline-diff,
+.mago-inline-done {
+    del {
+        background: #FBE7E4;
+        color: #8A2A1E;
+    }
+
+    ins {
+        background: var(--mago-tint, #FFE9DC);
+        color: var(--mago-ink, #373330);
+        text-decoration: none;
+    }
+}
+
+.mago-inline-empty {
+    color: var(--mago-ink-muted, #736B65);
+}
+
+.mago-inline-old,
+.mago-inline-new,
+.mago-inline-added,
+.mago-inline-removed,
+.mago-inline-done-line {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.mago-inline-done-line {
+    margin: 0 0 @mago-size__4;
+}
+
+.mago-inline-chip {
+    background: var(--mago-surface, #F7F5F3);
+    border: @mago-size__1 solid var(--mago-hairline, #E9E5E1);
+    border-radius: @mago-radius__pill;
+    display: inline-block;
+    margin: 0 @mago-size__4 @mago-size__4 0;
+    padding: 0 @mago-size__8;
+}
+
+.mago-inline-added .mago-inline-chip {
+    border-color: var(--mago-accent, #F26322);
+}
+
+.mago-inline-removed .mago-inline-chip {
+    text-decoration: line-through;
+}
+
+.mago-inline-text {
+    background: var(--mago-surface, #F7F5F3);
+    border-radius: @mago-size__6;
+    padding: @mago-size__8;
+    white-space: pre-wrap;
+
+    &[hidden] {
+        display: none;
+    }
+
+    // A removed word right before its replacement needs air, or "withmade" reads as one word
+    del + ins,
+    ins + del {
+        margin-left: .3em;
+    }
+}
+
+.mago-inline-toggle {
+    background: transparent;
+    border: 0;
+    color: var(--mago-accent-ink, #B84000);
+    cursor: pointer;
+    font: inherit;
+    font-size: @mago-font-size__12;
+    margin-top: @mago-size__4;
+    padding: 0;
+    text-decoration: underline;
+}
+
+.mago-inline-length {
+    color: var(--mago-ink-muted, #736B65);
+    font-size: @mago-font-size__12;
+    margin-top: @mago-size__4;
+
+    &.is-out-of-range {
+        color: #8A5A00;
+    }
+
+    &.is-too-long {
+        color: @mago-inline-danger;
+        font-weight: 600;
+    }
+}
+
+.mago-inline-note {
+    color: var(--mago-ink-soft, #6B645F);
+    font-size: @mago-font-size__12;
+    font-style: italic;
+    margin: 0 0 @mago-size__8;
+}
+
+.mago-inline-scope,
+.mago-inline-unchanged,
+.mago-inline-hint {
+    color: var(--mago-ink-soft, #6B645F);
+    font-size: @mago-font-size__12;
+    margin: @mago-size__6 0 0;
+
+    &.is-error {
+        color: @mago-inline-danger;
+    }
+}
+
+.mago-inline-actions {
+    align-items: center;
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: @mago-size__8;
+    margin-top: @mago-size__10;
+}
+
+.mago-inline-button.mago-inline-open-chat {
+    background: transparent;
+    border-color: transparent;
+    color: var(--mago-accent-ink, #B84000);
+    margin-left: auto;
+}
+
+.mago-inline-sr {
+    clip: rect(0, 0, 0, 0);
+    height: @mago-size__1;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: @mago-size__1;
+}
+
+// Left under a field after a proposal was used, with its own Undo
+.mago-inline-applied {
+    color: var(--mago-accent-ink, #B84000);
+    font-size: @mago-font-size__12;
+    margin-top: @mago-size__4;
+}
+
+.mago-inline-applied-undo {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+    padding: 0;
+    text-decoration: underline;
+}
