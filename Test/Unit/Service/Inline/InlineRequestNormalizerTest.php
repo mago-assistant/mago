@@ -38,14 +38,37 @@ final class InlineRequestNormalizerTest extends TestCase
     }
 
     #[Test]
-    public function itCapsTheFullValue(): void
+    public function itKeepsAValueOfExactlyTheCap(): void
     {
+        $value = str_repeat('ä', InlineRequestNormalizer::FULL_VALUE_CAP);
+
         $field = (new InlineRequestNormalizer())->normalize(
-            ['path' => 'product.description', 'value' => str_repeat('a', InlineRequestNormalizer::FULL_VALUE_CAP + 10)],
+            ['path' => 'product.description', 'value' => $value],
             self::pageContext()
         );
 
-        self::assertSame(InlineRequestNormalizer::FULL_VALUE_CAP, mb_strlen((string)$field->value));
+        self::assertSame($value, $field->value);
+    }
+
+    #[Test]
+    public function itRefusesAValueOverTheCapInsteadOfCuttingIt(): void
+    {
+        $this->expectException(InlineFieldUnavailableException::class);
+        $this->expectExceptionMessage('more than 20000 characters');
+
+        (new InlineRequestNormalizer())->normalize(
+            ['path' => 'product.description', 'value' => str_repeat('a', InlineRequestNormalizer::FULL_VALUE_CAP + 1)],
+            self::pageContext()
+        );
+    }
+
+    #[Test]
+    public function itRefusesARichTextField(): void
+    {
+        $this->expectException(InlineFieldUnavailableException::class);
+        $this->expectExceptionMessage('rich text');
+
+        (new InlineRequestNormalizer())->normalize(['path' => 'product.short_description'], self::pageContext());
     }
 
     #[Test]
@@ -154,6 +177,7 @@ final class InlineRequestNormalizerTest extends TestCase
             self::field('product.api_key', 'API key', null, ['redacted' => true, 'type' => 'password']),
             self::field('product.sku', 'SKU', 'MH01', ['disabled' => true]),
             self::field('product.meta_title', 'Meta Title', 'Jacket', ['disabled' => true, 'usesDefaultValue' => true]),
+            self::field('product.short_description', 'Short Description', '<p>Bag</p>', ['type' => 'wysiwyg']),
             self::field('product.special_from_date', 'Special Price From', '', ['type' => 'date']),
             self::field('product.visibility', 'Visibility', '4', ['type' => 'select', 'options' => [
                 ['value' => '1', 'label' => 'Not Visible Individually'],

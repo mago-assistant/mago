@@ -576,6 +576,11 @@ define([
             state.field = field;
             state.lastMessage = message;
             startAnswer(state, message);
+            if (field.isTooLong) {
+                showTooLong(state);
+
+                return;
+            }
             setBusy(state, true);
             state.controller = typeof window.AbortController === 'function' ? new window.AbortController() : null;
 
@@ -661,6 +666,19 @@ define([
                 ask(state, state.lastMessage);
             }));
             appendOpenInChat(state);
+            focusInputIfStillHere(state);
+        }
+
+        /*
+         * Refused before anything is sent: the model would only see part of the value, and its
+         * proposal would replace the whole field with it
+         */
+        function showTooLong(state) {
+            state.status.textContent = '';
+            state.skeleton.hidden = true;
+            state.reply.classList.add('is-error');
+            state.reply.setAttribute('role', 'alert');
+            state.reply.textContent = t('This field holds more than %1 characters, too long for field assist. Ask in the chat instead.', settings.valueCap);
             focusInputIfStillHere(state);
         }
 

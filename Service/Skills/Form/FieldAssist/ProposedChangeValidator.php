@@ -19,11 +19,14 @@ use MagoAssistant\Mago\Service\Tool\ToolCallGate;
  * write-blocked), plus the ones that only a preview makes cheap to check up front: a select or
  * multiselect value must be one of the field's options, a value carries no invisible control
  * character, and no privacy token is left that the vault could not turn back into a real value.
+ * Rich text fields are refused too: the browser gives them no icon, and a proposal on another field
+ * must not stage HTML into them either.
  */
 class ProposedChangeValidator
 {
     private const MULTI_VALUE_SEPARATOR = ',';
     private const DATE_TYPE = 'date';
+    public const RICH_TEXT_TYPE = 'wysiwyg';
     private const ISO_DATE = '/^(\d{4})-(\d{2})-(\d{2})( \d{2}:\d{2}(:\d{2})?)?$/';
 
     public function __construct(
@@ -69,6 +72,7 @@ class ProposedChangeValidator
         return match (true) {
             (bool)($field['hidden'] ?? false), (bool)($field['redacted'] ?? false) => sprintf('"%s" is a hidden or secret field and is never filled in by the assistant.', $path),
             (bool)($field['disabled'] ?? false) && !($field['usesDefaultValue'] ?? false) => sprintf('"%s" is disabled on this form.', $path),
+            ($field['type'] ?? '') === self::RICH_TEXT_TYPE => sprintf('"%s" is a rich text field, which field assist does not fill in. The chat can write it.', $path),
             $this->blockedFormFields->isBlocked($pageContext->namespace, $path) => sprintf('Changing "%s" from the assistant is turned off. The administrator has to edit it on the page.', $path),
             default => null,
         };
@@ -131,6 +135,26 @@ class ProposedChangeValidator
             array_map('trim', explode(self::MULTI_VALUE_SEPARATOR, $value)),
             static fn (string $part): bool => $part !== ''
         ));
+    }
+
+    /**
+     * The same two checks for the rest of a proposal (the condition trees and the note), which end
+     * up on the form or in front of the administrator just like a field value.
+     *
+     * @param array<string, mixed> $values
+     */
+    public function findOtherValueRefusal(array $values): ?string
+    {
+        $path = $this->toolCallGate->findControlCharacter($values);
+        if ($path !== null) {
+            return sprintf('"%s" contains an invisible control character. Write the character out and propose it again.', $path);
+        }
+
+        if ($this->privacyService->containsToken($values)) {
+            return 'The conditions or the note refer to a value masked for privacy. Ask the administrator to type it in themselves.';
+        }
+
+        return null;
     }
 
     /**

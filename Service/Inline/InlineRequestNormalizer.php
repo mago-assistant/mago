@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace MagoAssistant\Mago\Service\Inline;
 
 use MagoAssistant\Mago\Model\Form\PageContext;
+use MagoAssistant\Mago\Service\Skills\Form\FieldAssist\ProposedChangeValidator;
 
 /**
  * Turns the "inline" part of a chat request into the FocusedField of a field assist turn.
@@ -15,7 +16,9 @@ use MagoAssistant\Mago\Model\Form\PageContext;
  * against FormPolicy and the snapshot caps, so a field the snapshot left out or redacted can never
  * become the subject of a turn. Two things come from the inline payload only: the field's full
  * value (the snapshot cuts every value at 500 characters, too short to rewrite a description) and
- * the field's validation rules. Both are client input, so both are bounded here.
+ * the field's validation rules. Both are client input, so both are bounded here. A value over the
+ * cap is refused rather than cut: the model would rewrite the part it saw as "the complete new
+ * value", and applying that would drop the rest of the field.
  */
 class InlineRequestNormalizer
 {
@@ -44,7 +47,7 @@ class InlineRequestNormalizer
             path: (string)$field['path'],
             label: (string)($field['label'] ?? ''),
             type: (string)($field['type'] ?? ''),
-            value: $this->fullValue($rawInline['value'] ?? null, $field['value'] ?? null),
+            value: $this->boundedValue($this->fullValue($rawInline['value'] ?? null, $field['value'] ?? null)),
             options: is_array($field['options'] ?? null) && $field['options'] !== [] ? $field['options'] : null,
             validation: $this->validationRules($rawInline['validation'] ?? null),
             isRequired: (bool)($field['required'] ?? false),
@@ -78,6 +81,10 @@ class InlineRequestNormalizer
             throw new InlineFieldUnavailableException('The assistant does not work on hidden or secret fields.');
         }
 
+        if (($field['type'] ?? '') === ProposedChangeValidator::RICH_TEXT_TYPE) {
+            throw new InlineFieldUnavailableException('Field assist does not work on rich text fields yet. Ask in the chat instead.');
+        }
+
         // A store view field that follows the default value is disabled only until "Use Default
         // Value" is unticked, which applying a proposal does
         if (($field['disabled'] ?? false) && !($field['usesDefaultValue'] ?? false)) {
@@ -101,7 +108,22 @@ class InlineRequestNormalizer
             return null;
         }
 
-        return mb_substr(is_bool($value) ? ($value ? '1' : '0') : (string)$value, 0, self::FULL_VALUE_CAP);
+        return is_bool($value) ? ($value ? '1' : '0') : (string)$value;
+    }
+
+    /**
+     * @throws InlineFieldUnavailableException
+     */
+    private function boundedValue(?string $value): ?string
+    {
+        if ($value !== null && mb_strlen($value) > self::FULL_VALUE_CAP) {
+            throw new InlineFieldUnavailableException(sprintf(
+                'This field holds more than %d characters, too long for field assist. Ask in the chat instead.',
+                self::FULL_VALUE_CAP
+            ));
+        }
+
+        return $value;
     }
 
     private function proposalState(mixed $rawState): string

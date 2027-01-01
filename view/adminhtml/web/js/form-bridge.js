@@ -1588,11 +1588,13 @@ define(['uiRegistry'], function (registry) {
 
     /**
      * What field assist sends about the field it is asked about: its path, its full value (the
-     * snapshot cuts values at its own cap) and its validation rules.
+     * snapshot cuts values at its own cap) and its validation rules. The value is never cut: a value
+     * over valueCap is flagged instead, so field assist refuses it rather than let the model rewrite
+     * only the first part and the preview drop the rest.
      *
      * @param {Object} component
      * @param {Number} valueCap
-     * @returns {{path: String, label: String, kind: String, value: *, validation: Object, options: Array|null}}
+     * @returns {{path: String, label: String, kind: String, value: *, isTooLong: Boolean, validation: Object, options: Array|null}}
      */
     function describeField(component, valueCap) {
         var value = component.value();
@@ -1601,10 +1603,22 @@ define(['uiRegistry'], function (registry) {
             path: component.dataScope,
             label: typeof component.label === 'function' ? component.label() : (component.label || ''),
             kind: fieldKind(component),
-            value: typeof value === 'string' && valueCap ? value.substring(0, valueCap) : value,
+            value: value,
+            isTooLong: isLongerThan(value, valueCap),
             validation: validationRules(component),
             options: readOptions(component)
         };
+    }
+
+    /**
+     * Counted in characters (code points), as the server counts them, not in UTF-16 units
+     *
+     * @param {*} value
+     * @param {Number} cap
+     * @returns {Boolean}
+     */
+    function isLongerThan(value, cap) {
+        return typeof value === 'string' && !!cap && value.length > cap && Array.from(value).length > cap;
     }
 
     /**

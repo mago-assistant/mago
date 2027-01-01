@@ -14,6 +14,7 @@ const magentoApi = new MagentoApi();
 const CONVERSATION_ID = 9101;
 const PRICE_PATH = 'data.product.price';
 const META_DESCRIPTION_PATH = 'data.product.meta_description';
+const VALUE_CAP = 20000;
 
 const trigger = (page: Page) => page.locator('.mago-inline-trigger');
 const popover = (page: Page) => page.locator('.mago-inline-popover');
@@ -231,6 +232,40 @@ test.describe('Field assist on the product form', () => {
     await askAbout(page, priceInput(page), 'Add 15%');
 
     await expect(popover(page).locator('.mago-inline-reply')).toHaveText('That field is disabled on this form.');
+  });
+
+  test('it refuses a field over the value cap without asking anyone', async ({page}) => {
+    test.setTimeout(40000);
+    await openProduct(page, productId);
+    await page.locator('[data-index="search-engine-optimization"] .fieldset-wrapper-title').click();
+    let requests = 0;
+    await page.route(/\/mago\/chat\/stream/, async (route) => {
+      requests++;
+      await route.abort();
+    });
+    await metaDescriptionInput(page).fill('x'.repeat(VALUE_CAP) + ' Final clause: honor warranty.');
+
+    await askAbout(page, metaDescriptionInput(page), 'Make it more formal');
+
+    await expect(popover(page).locator('.mago-inline-reply')).toHaveText(
+      'This field holds more than 20000 characters, too long for field assist. Ask in the chat instead.'
+    );
+    expect(requests).toBe(0);
+    await expect(metaDescriptionInput(page)).toHaveValue(/Final clause: honor warranty\.$/);
+  });
+
+  test('it sends a value of exactly the cap whole', async ({page}) => {
+    test.setTimeout(40000);
+    await openProduct(page, productId);
+    await page.locator('[data-index="search-engine-optimization"] .fieldset-wrapper-title').click();
+    const value = 'x'.repeat(VALUE_CAP - 29) + 'Final clause: honor warranty.';
+    await metaDescriptionInput(page).fill(value);
+    await chatMock.install(page, {stream: [...textDeltas('Done.'), {event: 'done', data: {}}]});
+    const sent = page.waitForRequest(/\/mago\/chat\/stream/);
+
+    await askAbout(page, metaDescriptionInput(page), 'Make it more formal');
+
+    expect((await sent).postDataJSON().inline.value).toBe(value);
   });
 
   test('it opens with Ctrl+I and closes with Escape, back on the field', async ({page}) => {

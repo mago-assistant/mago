@@ -228,6 +228,82 @@ final class ProposeValuesActionTest extends TestCase
     }
 
     #[Test]
+    public function itRefusesAProposedValueOverTheCapInsteadOfCuttingIt(): void
+    {
+        $original = str_repeat('Item. ', 3326) . 'Final clause: honor warranty.';
+        $proposal = 'An introduction of forty characters.....' . $original;
+
+        $result = $this->action(focusedPath: 'product.description', focusedValue: $original)
+            ->execute($this->propose(['product.description' => $proposal]), 1);
+
+        self::assertArrayNotHasKey('client_directive', $result);
+        self::assertStringContainsString(sprintf('has %d characters; field assist takes at most 20000', mb_strlen($proposal)), $result['error']);
+    }
+
+    #[Test]
+    public function itShowsAProposedValueOfExactlyTheCapWhole(): void
+    {
+        $proposal = str_repeat('a', InlineRequestNormalizer::FULL_VALUE_CAP);
+
+        $result = $this->action(focusedPath: 'product.description')->execute($this->propose(['product.description' => $proposal]), 1);
+
+        self::assertSame($proposal, $result['client_directive']['changes'][0]['value']);
+    }
+
+    #[Test]
+    public function itRefusesMoreChangesThanItCanShow(): void
+    {
+        $changes = array_fill(0, 21, ['path' => 'product.price', 'value' => '22.99']);
+
+        $result = $this->action()->execute(['action' => 'propose_values', 'changes' => $changes], 1);
+
+        self::assertArrayNotHasKey('client_directive', $result);
+        self::assertStringContainsString('at most 20 changes, this one has 21', $result['error']);
+    }
+
+    #[Test]
+    public function itRefusesAChangeWhoseValueIsAList(): void
+    {
+        $result = $this->action()->execute(['action' => 'propose_values', 'changes' => [
+            ['path' => 'product.price', 'value' => '22.99'],
+            ['path' => 'product.category_ids', 'value' => ['3', '4']],
+        ]], 1);
+
+        self::assertArrayNotHasKey('client_directive', $result);
+        self::assertStringContainsString('"product.category_ids" must be a single string', $result['error']);
+    }
+
+    #[Test]
+    public function itRefusesARichTextFieldEvenWhenAskedOnAnotherField(): void
+    {
+        $result = $this->action()->execute($this->propose(['product.price' => '22.99', 'product.short_description' => '<p>New</p>']), 1);
+
+        self::assertArrayNotHasKey('client_directive', $result);
+        self::assertStringContainsString('"product.short_description" is a rich text field', $result['error']);
+    }
+
+    #[Test]
+    public function itRefusesAPrivacyTokenTheVaultCouldNotResolveInTheConditions(): void
+    {
+        $result = $this->action()->execute([
+            'action' => 'propose_values',
+            'changes' => [['path' => 'product.price', 'value' => '22.99']],
+            'rule_conditions' => ['match' => 'all', 'rules' => [['attribute' => 'sku', 'operator' => 'is', 'value' => '[sku_9]']]],
+        ], 1);
+
+        self::assertArrayNotHasKey('client_directive', $result);
+        self::assertStringContainsString('masked for privacy', $result['error']);
+    }
+
+    #[Test]
+    public function itRefusesAnInvisibleControlCharacterInTheNote(): void
+    {
+        $result = $this->action()->execute($this->propose(['product.price' => '22.99'], "plus \u{1b}15%"), 1);
+
+        self::assertStringContainsString('"note" contains an invisible control character', $result['error']);
+    }
+
+    #[Test]
     public function itNeverWritesAnything(): void
     {
         self::assertTrue($this->action()->isReadOnly());

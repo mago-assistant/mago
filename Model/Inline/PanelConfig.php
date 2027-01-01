@@ -128,6 +128,7 @@ class PanelConfig implements PanelConfigProviderInterface
             'Could not use it: the form on screen changed. Ask again.',
             'Could not set: %1.',
             'Something went wrong. Try again, or ask in the chat.',
+            'This field holds more than %1 characters, too long for field assist. Ask in the chat instead.',
         ];
 
         return array_combine(

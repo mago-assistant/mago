@@ -69,7 +69,11 @@ cart and catalog price rules, and any third-party form built the same way), exce
 - disabled fields, and the design configuration fields `config_writer` never changes. A store view
   field that follows the default value does get the icon: using a proposal there unticks "Use
   Default Value", which the preview says, and Undo ticks it again;
-- rich text fields (TinyMCE and Page Builder), for now. The chat can still write them.
+- rich text fields (TinyMCE and Page Builder), for now: no icon, and a proposal made on another
+  field is refused when it touches one. The chat can still write them;
+- a field holding more than 20,000 characters keeps its icon, but a question on it is refused
+  before anything is sent: the model would only see part of the value, and its proposal would
+  replace the whole field.
 
 Stores > Configuration (system configuration) is not a UI component form and has no icon yet.
 
@@ -126,9 +130,9 @@ The popover posts to the chat's own stream endpoint (`mago/chat/stream`) with th
 `InlineTurnStarter` turns that into a `FocusedField` through `InlineRequestNormalizer`. The field is
 looked up in the page context, which `PageContextNormalizer` already checked against `FormPolicy`
 and the snapshot caps, so a field the snapshot left out or redacted can never be the subject of a
-turn. Only the full value (capped at 20,000 characters) and the validation rules come from the
-`inline` part itself. A request naming a hidden, secret, disabled or unknown field is refused
-before anything is stored. Slash commands are not run in a field assist turn.
+turn. Only the full value and the validation rules come from the `inline` part itself. A request
+naming a hidden, secret, disabled, rich text or unknown field, or one whose value is over 20,000
+characters, is refused before anything is stored. Slash commands are not run in a field assist turn.
 
 ### What changes during a field assist turn
 
@@ -142,6 +146,9 @@ before anything is stored. Slash commands are not run in a field assist turn.
 | Prompt | No answer widget guide | `Plugin\Inline\SkipAnswerWidgetsDuringInlineTurn` |
 | AI service | The Field Assist AI service, when one is picked | `Plugin\Inline\UseInlineAiService` |
 | Conversation | A new conversation is tagged `source = inline` | `Model\Conversation\ConversationSource` |
+
+The source is stored on the conversation, once, so the usage statistics split by where a
+conversation started: turns sent after "Open in chat" still count as field assist.
 
 Add a read tool to field assist through di.xml:
 
@@ -182,8 +189,9 @@ old tree is kept, with its script object, for Undo. Magento's form re-reads ever
 `field_assist` (`Service/Skills/Form/FieldAssist.php`) has one action, `propose_values`. It is not in
 the `ToolRegistry` list, so the chat, the Skills grid and the slash legend never see it. It is
 read-only on purpose: it checks every change through `ProposedChangeValidator` (the field is on the
-form, visible, enabled and not write-blocked; a select value is one of its options; no control
-character; no privacy token the vault could not resolve) and the page's own ACL resource through
+form, visible, enabled, not rich text and not write-blocked; a select value is one of its options;
+a value is at most 20,000 characters; no control character and no privacy token the vault could not
+resolve, in the values, the condition trees or the note) and the page's own ACL resource through
 `PageAccess`, then hands the browser an `inline_proposal` directive through the same
 `client_directive` channel `write_fields` uses:
 
@@ -198,6 +206,10 @@ character; no privacy token the vault could not resolve) and the page's own ACL 
   ]
 }
 ```
+
+A proposal is shown whole or refused, never cut short: one with more than 20 changes, a value over
+20,000 characters, or a change whose value is not a single string is refused with a reason the model
+can act on.
 
 The model is only told `{"proposed": true, "field_count": 1}`. "Use this value" hands the changes to
 `form-bridge.js`'s `apply()` as an ordinary `form_write` directive, so the target check, the

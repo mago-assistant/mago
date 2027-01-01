@@ -164,25 +164,92 @@ class ProposeValuesAction extends AbstractPageFormAction
     }
 
     /**
+     * Every change the model sent is either shown or refused: a change that is cut short or left out
+     * would make the preview, and the model's own sentence about it, describe something else than
+     * what Apply puts in the form.
+     *
      * @param array<string, mixed> $params
      * @return array<string, string>|null
      */
     private function findChangesRefusal(array $params, PageContext $pageContext): ?array
     {
-        $changes = $this->normalizeChanges($params['changes'] ?? null);
-        if ($changes === [] && !$this->ruleTreeProposal->hasTrees($params)) {
+        $rawChanges = $params['changes'] ?? null;
+        $changes = $this->normalizeChanges($rawChanges);
+        if ($changes === [] && $this->malformedChangeRefusals($rawChanges) === [] && !$this->ruleTreeProposal->hasTrees($params)) {
             return ['error' => 'changes is required, with at least one {path, value} entry.'];
         }
 
-        $refusals = array_filter(array_map(
-            fn (array $change): ?string => $this->validator->findRefusal($change, $pageContext),
-            $changes
+        if (is_array($rawChanges) && count($rawChanges) > self::MAX_CHANGES) {
+            return ['error' => sprintf(
+                'A proposal holds at most %d changes, this one has %d. Propose the most important fields first.',
+                self::MAX_CHANGES,
+                count($rawChanges)
+            )];
+        }
+
+        $refusals = array_merge(
+            $this->malformedChangeRefusals($rawChanges),
+            array_filter(array_map(
+                fn (array $change): ?string => $this->findValueLengthRefusal($change)
+                    ?? $this->validator->findRefusal($change, $pageContext),
+                $changes
+            ))
+        );
+        $refusals[] = $this->validator->findOtherValueRefusal(array_intersect_key(
+            $params,
+            array_flip([RuleTreeProposal::PARAM_CONDITIONS, RuleTreeProposal::PARAM_ACTIONS, 'note'])
         ));
+        $refusals = array_filter($refusals);
 
         return $refusals === [] ? null : ['error' => implode(' ', $refusals)];
     }
 
     /**
+     * @return string[]
+     */
+    private function malformedChangeRefusals(mixed $rawChanges): array
+    {
+        if (!is_array($rawChanges)) {
+            return [];
+        }
+
+        return array_values(array_map(
+            static fn (mixed $change): string => is_array($change) && is_string($change['path'] ?? null)
+                ? sprintf(
+                    'The value for "%s" must be a single string; send a multiselect as comma-separated option values.',
+                    $change['path']
+                )
+                : 'Every change needs a string path and a string value.',
+            array_filter($rawChanges, fn (mixed $change): bool => !$this->isWellFormedChange($change))
+        ));
+    }
+
+    private function isWellFormedChange(mixed $change): bool
+    {
+        return is_array($change) && is_string($change['path'] ?? null) && is_scalar($change['value'] ?? null);
+    }
+
+    /**
+     * @param array{path: string, value: string} $change
+     */
+    private function findValueLengthRefusal(array $change): ?string
+    {
+        $length = mb_strlen($change['value']);
+
+        return $length <= InlineRequestNormalizer::FULL_VALUE_CAP
+            ? null
+            : sprintf(
+                'The value for "%s" has %d characters; field assist takes at most %d. Propose a shorter value, '
+                    . 'or suggest the administrator asks in the chat.',
+                $change['path'],
+                $length,
+                InlineRequestNormalizer::FULL_VALUE_CAP
+            );
+    }
+
+    /**
+     * Only called on changes findChangesRefusal() accepted, so nothing is cut or left out here.
+     *
      * @return array<int, array{path: string, value: string}>
      */
     private function normalizeChanges(mixed $rawChanges): array
@@ -194,14 +261,9 @@ class ProposeValuesAction extends AbstractPageFormAction
         return array_values(array_map(
             static fn (array $change): array => [
                 'path' => $change['path'],
-                'value' => mb_substr((string)$change['value'], 0, InlineRequestNormalizer::FULL_VALUE_CAP),
+                'value' => is_bool($change['value']) ? ($change['value'] ? '1' : '0') : (string)$change['value'],
             ],
-            array_filter(
-                array_slice($rawChanges, 0, self::MAX_CHANGES),
-                static fn (mixed $change): bool => is_array($change)
-                    && is_string($change['path'] ?? null)
-                    && is_scalar($change['value'] ?? null)
-            )
+            array_filter($rawChanges, fn (mixed $change): bool => $this->isWellFormedChange($change))
         ));
     }
 
