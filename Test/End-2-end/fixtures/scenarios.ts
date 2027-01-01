@@ -512,6 +512,45 @@ export const batchWritesWithCaution: ChatScenario = {
     }),
 }
 
+/* A cautioned page update whose impact line names only one of its three changes, with a masked value:
+   the card must keep every argument in sight, not only the line about the page going offline. */
+const cautionedPageCall = {
+    id: 'aB3dE5gH7',
+    name: 'cms_data',
+    input: { action: 'update_page', page_id: 4, title: 'About Mago', content: 'Written by mago://name_1', is_active: false },
+};
+
+export const cautionedPageUpdate: ChatScenario = {
+    stream: [
+        { event: 'conversation', data: { conversation_id: CONVERSATION_ID, admin_user: 'Tester' } },
+        ...textDeltas('I will update the About us page. '),
+        { event: 'tool_call', data: cautionedPageCall },
+        {
+            event: 'confirm',
+            data: {
+                message_id: MESSAGE_ID,
+                tools: [{
+                    ...cautionedPageCall,
+                    description: 'Manage CMS pages and blocks',
+                    caution: true,
+                    sensitive: true,
+                    impacts: ['The page "About us" goes off the storefront.'],
+                }],
+            },
+        },
+        {
+            event: 'done',
+            data: { message_id: MESSAGE_ID, conversation_id: CONVERSATION_ID, pending_confirmation: true },
+        },
+    ],
+    status: { message_id: MESSAGE_ID },
+    confirm: [
+        ...textDeltas('The About us page is updated.'),
+        { event: 'done', data: { conversation_id: CONVERSATION_ID } },
+    ],
+    reject: { success: true },
+}
+
 /* A form write with more fields than the card used to list, one of them longer than its fold. */
 export const LONG_FIELD_VALUE = 'A long description that keeps going well past the point where the card folds it, '
     + 'and ends with <b>markup</b> the admin must still be able to read in full.';
