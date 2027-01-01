@@ -55,7 +55,9 @@ class ListDocumentsAction implements ActionInterface
 
     public function getDescription(): string
     {
-        return 'List orders, invoices, shipments or credit memos';
+        return 'List orders, invoices, shipments or credit memos, at most 50. For a customer\'s revenue, order '
+            . 'count or average order value, and for customers who stopped or spend less, use customer_data '
+            . 'customer_summary, inactive_customers or declining_customers: they add up all orders';
     }
 
     public function getParameterSchema(): array
