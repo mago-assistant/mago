@@ -40,17 +40,30 @@ class ReplayHistory
     }
 
     /**
+     * One pass from the end counts the admin messages after each row and finds the nearest write,
+     * so a long conversation is read once and not once per lookup in it.
+     *
      * @param array<int, array<string, mixed>> $messages
      * @return list<string>
      */
     private function outdatedReadIds(array $messages): array
     {
         $messages = array_values($messages);
+        $count = count($messages);
+        /** @var array<int, int> $usersFrom admin messages at this index or after it */
+        $usersFrom = [$count => 0];
+        /** @var array<int, int|null> $writeFrom the first write at this index or after it */
+        $writeFrom = [$count => null];
+        for ($index = $count - 1; $index >= 0; $index--) {
+            $usersFrom[$index] = $usersFrom[$index + 1] + (($messages[$index]['role'] ?? '') === 'user' ? 1 : 0);
+            $writeFrom[$index] = $this->hasWrite($messages[$index]) ? $index : $writeFrom[$index + 1];
+        }
+
         $outdated = [];
         foreach ($messages as $index => $message) {
             $readIds = $this->storedReadIds($message);
-            if ($readIds !== [] && $this->userMessagesAfter($messages, $this->ageFrom($messages, $index)) > self::READ_TURNS_KEPT) {
-                $outdated = array_merge($outdated, $readIds);
+            if ($readIds !== [] && $usersFrom[$this->ageFrom($index, $usersFrom, $writeFrom) + 1] > self::READ_TURNS_KEPT) {
+                array_push($outdated, ...$readIds);
             }
         }
 
@@ -62,39 +75,15 @@ class ReplayHistory
      * where it ran. A write that came later finds the read already dropped, so it does not bring it
      * back: one write after fifteen questions would otherwise resend every lookup since the last one.
      *
-     * @param list<array<string, mixed>> $messages
+     * @param array<int, int> $usersFrom
+     * @param array<int, int|null> $writeFrom
      */
-    private function ageFrom(array $messages, int $readIndex): int
+    private function ageFrom(int $readIndex, array $usersFrom, array $writeFrom): int
     {
-        foreach (array_slice($messages, $readIndex + 1, null, true) as $index => $message) {
-            if ($this->userMessagesBetween($messages, $readIndex, $index) > self::READ_TURNS_KEPT) {
-                break;
-            }
-            if ($this->hasWrite($message)) {
-                return $index;
-            }
-        }
+        $write = $writeFrom[$readIndex + 1];
+        $usersBetween = $write === null ? 0 : $usersFrom[$readIndex + 1] - $usersFrom[$write];
 
-        return $readIndex;
-    }
-
-    /**
-     * @param list<array<string, mixed>> $messages
-     */
-    private function userMessagesBetween(array $messages, int $from, int $to): int
-    {
-        return $this->userMessagesAfter(array_slice($messages, 0, $to), $from);
-    }
-
-    /**
-     * @param list<array<string, mixed>> $messages
-     */
-    private function userMessagesAfter(array $messages, int $index): int
-    {
-        return count(array_filter(
-            array_slice($messages, $index + 1),
-            static fn (array $message): bool => ($message['role'] ?? '') === 'user'
-        ));
+        return $write !== null && $usersBetween <= self::READ_TURNS_KEPT ? $write : $readIndex;
     }
 
     /**
