@@ -55,6 +55,9 @@ interface ChatManagementInterface
      * proposal stays pending. Calls left out of a valid selection are answered with a skipped
      * result and never run.
      *
+     * The AI's answer can propose a next change. The response then has pending_confirmation set to
+     * true and the new proposal's tool_calls and message_id, like the response of sendMessage.
+     *
      * @param int $messageId
      * @param bool $acknowledged The caller read the impacts and cautions and accepts them
      * @param string[]|null $toolCallIds The tool calls to run; required for more than one confirmable action

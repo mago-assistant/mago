@@ -75,31 +75,9 @@ class ChatManagement implements ChatManagementInterface
 
             $response = $this->chatService->processMessage($formattedMessages, $conversationId, $adminUserId);
 
-            $pendingConfirmation = !empty($response['pending_confirmation']);
-            $messageId = $this->conversationRepository->addMessage(
-                $conversationId,
-                'assistant',
-                $response['content'] ?? '',
-                $response['tool_calls'] ?? null,
-                $pendingConfirmation
+            return $this->toJson(
+                ['conversation_id' => $conversationId] + $this->storedAnswer($conversationId, $response)
             );
-
-            // Display copies for the caller (#97 decision 5); stored copies stay tokenised, and the
-            // canonical tool_calls stay tokenised too so a confirm re-reads them from the store.
-            $toolCallsDisplay = [];
-            foreach (($response['tool_calls'] ?? []) as $tc) {
-                $tc['input'] = $this->privacyService->rehydrateArguments($tc['input'] ?? []);
-                $toolCallsDisplay[] = $this->withDisplayStatus($this->withDisplayImpacts($this->withDisplayCalls($tc)));
-            }
-
-            return $this->toJson([
-                'conversation_id' => $conversationId,
-                'message_id' => $messageId,
-                'content' => $this->privacyService->displayText((string)($response['content'] ?? '')),
-                'tool_calls' => $response['tool_calls'] ?? [],
-                'tool_calls_display' => $toolCallsDisplay,
-                'pending_confirmation' => $pendingConfirmation,
-            ]);
         } catch (\Throwable $e) {
             return $this->toJson(['error' => $this->errorReporter->report('ChatManagement::sendMessage', $e)]);
         }
@@ -297,21 +275,52 @@ class ChatManagement implements ChatManagementInterface
             $formattedMessages = $this->formatMessagesForAi($messages);
             $response = $this->chatService->processMessage($formattedMessages, $conversationId, $adminUserId);
 
-            $responseMessageId = $this->conversationRepository->addMessage(
-                $conversationId,
-                'assistant',
-                $response['content'] ?? ''
+            return $this->toJson(
+                ['success' => true]
+                + $this->storedAnswer($conversationId, $response)
+                + ['tool_results' => $results]
             );
-
-            return $this->toJson([
-                'success' => true,
-                'message_id' => $responseMessageId,
-                'content' => $this->privacyService->displayText((string)($response['content'] ?? '')),
-                'tool_results' => $results,
-            ]);
         } catch (\Throwable $e) {
             return $this->toJson(['error' => $this->errorReporter->report('ChatManagement::confirmAction', $e)]);
         }
+    }
+
+    /**
+     * Store the AI's answer and return it for the caller. The answer to a confirmed action can
+     * propose the next one, so both endpoints need its calls and its pending state (#502).
+     *
+     * @param array<string, mixed> $response
+     * @return array<string, mixed>
+     */
+    private function storedAnswer(int $conversationId, array $response): array
+    {
+        $toolCalls = $response['tool_calls'] ?? [];
+        $pendingConfirmation = !empty($response['pending_confirmation']);
+        $messageId = $this->conversationRepository->addMessage(
+            $conversationId,
+            'assistant',
+            $response['content'] ?? '',
+            $toolCalls,
+            $pendingConfirmation
+        );
+
+        // Display copies for the caller (#97 decision 5); stored copies stay tokenised, and the
+        // canonical tool_calls stay tokenised too so a confirm re-reads them from the store.
+        $toolCallsDisplay = [];
+        foreach ($toolCalls as $toolCall) {
+            $toolCall['input'] = $this->privacyService->rehydrateArguments($toolCall['input'] ?? []);
+            $toolCallsDisplay[] = $this->withDisplayStatus(
+                $this->withDisplayImpacts($this->withDisplayCalls($toolCall))
+            );
+        }
+
+        return [
+            'message_id' => $messageId,
+            'content' => $this->privacyService->displayText((string)($response['content'] ?? '')),
+            'tool_calls' => $toolCalls,
+            'tool_calls_display' => $toolCallsDisplay,
+            'pending_confirmation' => $pendingConfirmation,
+        ];
     }
 
     public function rejectAction(int $messageId): string
@@ -352,31 +361,90 @@ class ChatManagement implements ChatManagementInterface
         return $adminUserId;
     }
 
+    /**
+     * Replay only calls with a result in the same turn (#502). A provider can number calls from
+     * zero on every turn, so a later result must never revive an earlier rejected proposal.
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return list<array<string, mixed>>
+     */
     private function formatMessagesForAi(array $messages): array
     {
+        $messages = array_values($messages);
         $formatted = [];
-        foreach ($messages as $msg) {
+        $usedIds = [];
+        $nextId = 0;
+        foreach ($messages as $index => $message) {
+            if ($message['role'] === 'tool') {
+                // Results are emitted with their calls. A result on its own is invalid too.
+                continue;
+            }
             $entry = [
-                'role' => $msg['role'],
-                'content' => $msg['content'] ?? '',
+                'role' => $message['role'],
+                'content' => $message['content'] ?? '',
             ];
+            $calls = $this->decodedToolCalls($message['tool_calls'] ?? null);
+            if ($calls === [] || $message['role'] !== 'assistant') {
+                $formatted[] = $entry;
+                continue;
+            }
 
-            if (!empty($msg['tool_calls'])) {
-                $toolCalls = $msg['tool_calls'];
-                if (is_string($toolCalls)) {
-                    try {
-                        $toolCalls = json_decode($toolCalls, true, 512, JSON_THROW_ON_ERROR);
-                    } catch (\Throwable $e) {
-                        $toolCalls = [];
-                    }
+            $results = $this->followingResults($messages, $index);
+            $paired = [];
+            foreach ($calls as $call) {
+                $id = (string)($call['id'] ?? '');
+                if ($id === '' || !isset($results[$id])) {
+                    continue;
                 }
-                $entry['tool_calls'] = $toolCalls;
+                // RequestFactory looks up tool names by ID across the entire replay.
+                $replayId = $id;
+                while (isset($usedIds[$replayId])) {
+                    $replayId = 'replay_' . ++$nextId;
+                }
+                $usedIds[$replayId] = true;
+                $call['id'] = $replayId;
+                $entry['tool_calls'][] = $call;
+                $paired[] = ['role' => 'tool', 'content' => $results[$id], 'tool_call_id' => $replayId];
+                unset($results[$id]);
+            }
+            if ($paired === [] && trim((string)$entry['content']) === '') {
+                continue;
             }
 
             $formatted[] = $entry;
+            array_push($formatted, ...$paired);
         }
+
         return $formatted;
     }
+
+    /**
+     * @param list<array<string, mixed>> $messages
+     * @return array<int|string, string>
+     */
+    private function followingResults(array $messages, int $index): array
+    {
+        $results = [];
+        while (($messages[++$index]['role'] ?? null) === 'tool') {
+            $result = $messages[$index];
+            $results[(string)($result['tool_call_id'] ?? '')] = (string)($result['content'] ?? '');
+        }
+
+        return $results;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function decodedToolCalls(mixed $toolCalls): array
+    {
+        if (is_string($toolCalls) && $toolCalls !== '') {
+            $toolCalls = json_decode($toolCalls, true);
+        }
+
+        return is_array($toolCalls) ? array_filter($toolCalls, 'is_array') : [];
+    }
+
     /**
      * @param array<string, mixed> $payload
      */

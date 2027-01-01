@@ -268,6 +268,150 @@ final class ChatManagementTest extends TestCase
         self::assertStringContainsString('superseded', (string)$proposal['tool_calls']);
     }
 
+    /**
+     * Issue #502: the provider refused every answer after a confirmed write, as its result named no call
+     */
+    #[Test]
+    public function theResultOfAConfirmedWriteNamesTheCallItAnswers(): void
+    {
+        $this->chatManagement->confirmAction($this->messageId);
+
+        [$proposal, $result] = $this->chatService->messages;
+        self::assertSame(['call_1'], array_column($proposal['tool_calls'], 'id'));
+        self::assertSame(['tool', 'call_1'], [$result['role'], $result['tool_call_id'] ?? null]);
+    }
+
+    /**
+     * Issue #502: the same happened when a new message moved past an open proposal
+     */
+    #[Test]
+    public function theSkippedResultOfAnUnansweredProposalNamesItsCall(): void
+    {
+        $this->chatManagement->sendMessage('Something else instead.', $this->conversationId);
+
+        self::assertSame(['assistant', 'tool', 'user'], array_column($this->chatService->messages, 'role'));
+        self::assertSame('call_1', $this->chatService->messages[1]['tool_call_id'] ?? null);
+    }
+
+    /**
+     * Issue #502: OpenAI models refuse a call without a result, and a rejected proposal has none
+     */
+    #[Test]
+    public function aRejectedProposalKeepsItsTextButNotItsCalls(): void
+    {
+        $this->chatManagement->rejectAction($this->messageId);
+
+        $this->chatManagement->sendMessage('Something else instead.', $this->conversationId);
+
+        self::assertSame('Creating the coupon.', $this->chatService->messages[0]['content']);
+        self::assertSame([], array_column($this->chatService->messages, 'tool_calls'));
+    }
+
+    #[Test]
+    public function aRejectedProposalWithoutTextIsLeftOut(): void
+    {
+        $messageId = $this->repository->addMessage($this->conversationId, 'assistant', '', [
+            ['id' => 'call_2', 'name' => 'cache_manager', 'input' => ['action' => 'flush']],
+        ], true);
+        $this->chatManagement->rejectAction($messageId);
+
+        $this->chatManagement->sendMessage('Something else instead.', $this->conversationId);
+
+        self::assertNotContains('', array_column($this->chatService->messages, 'content'));
+    }
+
+    /**
+     * Issue #502: the AI proposed the next change after a confirmed one, and the caller got an
+     * empty answer with nothing to confirm
+     */
+    #[Test]
+    public function aChangeProposedAfterAConfirmedOneCanBeConfirmedToo(): void
+    {
+        $email = $this->vault->tokenise('jan@example.com', 'email');
+        $next = ['id' => 'call_2', 'name' => 'notes', 'input' => ['to' => $email], 'caution' => true];
+        $this->chatService->response = ['content' => '', 'tool_calls' => [$next], 'pending_confirmation' => true];
+
+        $first = $this->decode($this->chatManagement->confirmAction($this->messageId));
+
+        self::assertTrue($first['pending_confirmation'] ?? null);
+        self::assertSame([$next], $first['tool_calls']);
+        self::assertSame('jan@example.com', $first['tool_calls_display'][0]['input']['to']);
+
+        $this->chatService->response = ['content' => 'Both are done.', 'tool_calls' => []];
+        $refused = $this->decode($this->chatManagement->confirmAction($first['message_id']));
+        $second = $this->decode($this->chatManagement->confirmAction($first['message_id'], true));
+
+        self::assertStringContainsString('understand what it changes', (string)($refused['error'] ?? ''));
+        self::assertSame([['action' => 'create_rule'], ['to' => $email]], $this->chatService->inputs());
+        self::assertSame(['call_1', 'call_2'], array_column($this->chatService->messages, 'tool_call_id'));
+        self::assertSame('Both are done.', $second['content']);
+        self::assertFalse($second['pending_confirmation']);
+    }
+
+    #[Test]
+    public function aResultDoesNotAnswerAnotherTurnWithTheSameCallId(): void
+    {
+        $id = $this->repository->create(self::ADMIN_USER_ID);
+        $call = ['id' => '0', 'name' => 'cache_manager', 'input' => ['action' => 'flush']];
+        $this->repository->addMessage($id, 'assistant', 'Not this time.', [$call]);
+        $this->repository->addMessage($id, 'user', 'Now clear it.');
+        $this->repository->addMessage($id, 'assistant', '', [$call]);
+        $this->repository->addMessage($id, 'tool', 'Cleared.', null, false, '0');
+        $this->repository->addMessage($id, 'assistant', '', [$call]);
+
+        $this->chatManagement->sendMessage('What ran?', $id);
+
+        $messages = $this->chatService->messages;
+        self::assertSame(['assistant', 'user', 'assistant', 'tool', 'user'], array_column($messages, 'role'));
+        self::assertSame(['role' => 'assistant', 'content' => 'Not this time.'], $messages[0]);
+        self::assertSame([[$call]], array_column($messages, 'tool_calls'));
+        self::assertSame('0', $messages[3]['tool_call_id']);
+    }
+
+    #[Test]
+    public function repeatedCallIdsAreUniqueOnlyInTheReplayedConversation(): void
+    {
+        $id = $this->repository->create(self::ADMIN_USER_ID);
+        // A provider can also supply an ID in the range we use for replacements.
+        foreach (['cache_manager' => '0', 'config_reader' => 'replay_1', 'config_writer' => '0'] as $name => $callId) {
+            $this->repository->addMessage($id, 'user', 'Run ' . $name);
+            $this->repository->addMessage($id, 'assistant', '', [['id' => $callId, 'name' => $name]]);
+            $this->repository->addMessage($id, 'tool', $name . ' done.', null, false, $callId);
+        }
+        $stored = $this->repository->getMessages($id);
+
+        $this->chatManagement->sendMessage('What ran?', $id);
+
+        $messages = $this->chatService->messages;
+        $calls = array_merge(...array_column($messages, 'tool_calls'));
+        $ids = array_column($calls, 'id');
+        self::assertCount(3, array_unique($ids));
+        self::assertSame(['cache_manager', 'config_reader', 'config_writer'], array_column($calls, 'name'));
+        self::assertSame($ids, array_column($messages, 'tool_call_id'));
+        self::assertSame('config_writer done.', $messages[8]['content']);
+        self::assertSame($stored, array_slice($this->repository->getMessages($id), 0, count($stored)));
+    }
+
+    #[Test]
+    public function anIncompleteBatchKeepsOnlyMatchedPairs(): void
+    {
+        $id = $this->repository->create(self::ADMIN_USER_ID);
+        $this->repository->addMessage($id, 'assistant', '', [
+            ['id' => 'a', 'name' => 'cache_manager'],
+            ['id' => 'b', 'name' => 'config_writer'],
+        ]);
+        $this->repository->addMessage($id, 'tool', 'Saved.', null, false, 'b');
+        $this->repository->addMessage($id, 'tool', 'Unmatched.', null, false, 'c');
+
+        $this->chatManagement->sendMessage('What ran?', $id);
+
+        $messages = $this->chatService->messages;
+        self::assertSame(['assistant', 'tool', 'user'], array_column($messages, 'role'));
+        self::assertSame(['b'], array_column($messages[0]['tool_calls'], 'id'));
+        self::assertSame('b', $messages[1]['tool_call_id']);
+        self::assertSame('Saved.', $messages[1]['content']);
+    }
+
     private function twoCallProposal(): int
     {
         return $this->repository->addMessage(
