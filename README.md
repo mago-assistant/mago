@@ -208,6 +208,7 @@ only appears in browsers with built-in speech recognition, such as Chrome, Edge 
 | Catalog | `product_links` (related, up-sell and cross-sell products, also in bulk) | Read / Write |
 | Inventory | `dead_stock` (obsolete and slow-moving inventory) | Read |
 | Store Configuration | `config_reader`, `config_writer`, `cache_manager`, `indexer_manager` | Read / Write |
+| Store Configuration | `currency_rates` (compare the store's currency rates with the ECB reference rates) | Read |
 | Content Management | `cms_data`, `content_generator` | Read / Write |
 | Navigation | `admin_navigator` | Read |
 | Inventory | `stock_level` (without MSI), `stock_level_msi` (with MSI) | Read |

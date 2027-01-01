@@ -150,6 +150,7 @@
                 <item name="stock_level" xsi:type="object">MagoAssistant\Mago\Service\Skills\Inventory\StockLevel</item>
                 <item name="stock_level_msi" xsi:type="object">MagoAssistant\Mago\Service\Skills\Inventory\StockLevelMsi</item>
                 <item name="dead_stock" xsi:type="object">MagoAssistant\Mago\Service\Skills\Inventory\DeadStock</item>
+                <item name="currency_rates" xsi:type="object">MagoAssistant\Mago\Service\Skills\Store\CurrencyRates</item>
             </argument>
         </arguments>
     </type>
@@ -365,6 +366,36 @@
                 <item name="diagnose" xsi:type="object">MagoAssistant\Mago\Service\Skills\Debug\ProductDebug\DiagnoseAction</item>
                 <item name="media_gallery" xsi:type="object">MagoAssistant\Mago\Service\Skills\Debug\ProductDebug\MediaGalleryAction</item>
             </argument>
+        </arguments>
+    </type>
+
+    <!-- Skill Actions: CurrencyRates. The ECB feed is fetched with short timeouts and without redirects:
+         this client only ever asks the ECB, so an answer pointing elsewhere must not make the server call
+         that host. -->
+    <type name="MagoAssistant\Mago\Service\Skills\Store\CurrencyRates">
+        <arguments>
+            <argument name="actions" xsi:type="array">
+                <item name="compare_with_ecb" xsi:type="object">MagoAssistant\Mago\Service\Skills\Store\CurrencyRates\CompareWithEcbAction</item>
+            </argument>
+        </arguments>
+    </type>
+    <virtualType name="MagoAssistant\Mago\Service\Skills\Store\CurrencyRates\EcbGuzzleClient" type="GuzzleHttp\Client">
+        <arguments>
+            <argument name="config" xsi:type="array">
+                <item name="timeout" xsi:type="number">10</item>
+                <item name="connect_timeout" xsi:type="number">5</item>
+                <item name="allow_redirects" xsi:type="boolean">false</item>
+            </argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="MagoAssistant\Mago\Service\Skills\Store\CurrencyRates\EcbHttpClient" type="Magento\Framework\HTTP\AsyncClient\GuzzleAsyncClient">
+        <arguments>
+            <argument name="client" xsi:type="object">MagoAssistant\Mago\Service\Skills\Store\CurrencyRates\EcbGuzzleClient</argument>
+        </arguments>
+    </virtualType>
+    <type name="MagoAssistant\Mago\Service\Skills\Store\CurrencyRates\EcbRates">
+        <arguments>
+            <argument name="httpClient" xsi:type="object">MagoAssistant\Mago\Service\Skills\Store\CurrencyRates\EcbHttpClient</argument>
         </arguments>
     </type>
 

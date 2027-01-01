@@ -135,6 +135,14 @@ Show slow-moving inventory over the last 12 months with more than a year of stoc
 What is the stock value of our obsolete inventory?
 ```
 
+### currency_rates (read-only)
+The store's currency rates next to the European Central Bank reference rates, with the ones that deviate or are missing first.
+
+```
+Are our currency rates still up to date?
+Compare our exchange rates with the ECB and flag anything more than 2% off.
+```
+
 ### customer_data (read-only)
 Customer counts, recent signups, top spenders, and lookups.
 
