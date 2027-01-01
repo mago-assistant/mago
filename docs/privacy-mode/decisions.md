@@ -56,7 +56,7 @@ consolidated spec lives on issue #97.
   which blocked legitimate writes such as a contact person in a CMS block or a form value read by
   `read_fields` and written back. They now rehydrate into confirmed writes; the confirmation card
   shows the real value and a "masked for privacy" warning, which now covers every rehydrated
-  token except an admin URL. Customer-written text (`reviewtext`, `reviewtitle`, `nickname`) is
+  token except an admin URL. Customer-written text (`reviewtext`, `reviewtitle`, `nickname`, `customertext`) is
   refused like `url`: it is where a prompt injection arrives, and copying it into store data
   would publish it under the store's name. The rehydration-oracle chain
   (prompt injection steering vaulted PII into public content) is mitigated by that card: every

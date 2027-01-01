@@ -64,8 +64,8 @@ The assistant never reads or writes to a form that may carry personal data, no m
 it: **customer edit, customer address, order view/create, invoice, shipment and credit memo
 view/new, admin user edit, and newsletter subscriber forms are refused outright**, both in the
 browser (so the data is never even collected) and again on the server (so a tampered request can't
-bypass the browser's own refusal). Ask about customers through `customer_data` instead — it only
-ever returns aggregates and ids, never PII.
+bypass the browser's own refusal). Ask about customers through `customer_data` instead — it masks
+names and contact details, and reads the customer attributes your store added through `customer_attributes`.
 
 A few Magento admin screens (the customer edit page, in this install) don't register a UI
 component form the assistant's detection can see at all, so those are excluded architecturally
