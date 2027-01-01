@@ -189,8 +189,12 @@ class ChatService implements ChatServiceInterface
             }
             if ($writes !== []) {
                 // Described like the streaming path, so the stored row and the REST caller carry
-                // the irreversible and caution flags a confirm is checked against
-                [, $describedCalls] = $this->describedConfirmationCalls($response['tool_calls'], $adminUserId);
+                // the irreversible and caution flags a confirm is checked against. Stored under ids
+                // of their own, like the reads (withStoredCallIds()).
+                [, $describedCalls] = $this->describedConfirmationCalls(
+                    $this->withStoredCallIds($response['tool_calls']),
+                    $adminUserId
+                );
                 return [
                     'content' => $response['content'],
                     'tool_calls' => $describedCalls,
@@ -345,9 +349,11 @@ class ChatService implements ChatServiceInterface
                 // Send confirm event with tool details so frontend can show what will happen.
                 // The same details go back on the calls themselves: the stored row is what a
                 // reloaded conversation rebuilds its card from, and the raw call carries
-                // neither the description nor the impact list the card is made of.
+                // neither the description nor the impact list the card is made of. The calls get
+                // their stored ids here, so the card selects, and Confirm answers, under the same id
+                // the next requests replay (withStoredCallIds()).
                 [$confirmTools, $describedCalls] = $this->describedConfirmationCalls(
-                    $response['tool_calls'],
+                    $this->withStoredCallIds($response['tool_calls']),
                     $adminUserId
                 );
                 $onChunk('confirm', ['tools' => $confirmTools]);
@@ -456,11 +462,13 @@ class ChatService implements ChatServiceInterface
     }
 
     /**
-     * The read calls of a response, each under an id of its own. A provider's id is not unique
-     * beyond its response (Ollama numbers its calls "0", "1" in every response), so a second lookup
-     * in the turn overwrote the first one's stored result, and a later turn's "0" answered an
-     * earlier call. Given before the calls run, the id is the same in the provider request, the
-     * streamed status the export link is built from, and the stored row.
+     * The calls of a response, reads and proposed writes alike, each under an id of its own. A
+     * provider's id is not unique beyond its response (Ollama numbers its calls "0", "1" in every
+     * response) and can be empty (Gemini without an id), so a second lookup in the turn overwrote
+     * the first one's stored result, a later turn's "0" answered an earlier call, and Gemini refused
+     * a replayed chat in which two writes shared an id. Given before the calls run, the id is the
+     * same in the provider request, the streamed status the export link is built from, the card's
+     * selection, and the stored row.
      *
      * @param array<int, array<string, mixed>> $toolCalls
      * @return list<array<string, mixed>>
