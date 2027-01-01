@@ -1,0 +1,105 @@
+<?php
+/**
+ * Copyright © Mago Assistant
+ */
+
+/** @var \MagoAssistant\Mago\Block\Adminhtml\Memory $block */
+/** @var \Magento\Framework\Escaper $escaper */
+
+$isEnabled = $block->isEnabled();
+$saveUrl = $block->getSaveUrl();
+$formKey = $block->getFormKey();
+?>
+<section class="admin__fieldset-wrapper" aria-labelledby="mago-memory-title">
+    <h2 id="mago-memory-title" class="admin__fieldset-wrapper-title">
+        <?= $escaper->escapeHtml(__('What Mago remembers for you')) ?>
+    </h2>
+    <p>
+        <?= $escaper->escapeHtml(__(
+            'Mago only saves a value after you ask it to remember one and choose "Save for me". A saved value is '
+            . 'used when you leave it out of a request; a value you name in a question is used for that answer '
+            . 'only. These values are yours alone and stay when chats are deleted or cleaned up.'
+        )) ?>
+    </p>
+
+    <form method="post" action="<?= $escaper->escapeUrl($saveUrl) ?>">
+        <input type="hidden" name="form_key" value="<?= $escaper->escapeHtmlAttr($formKey) ?>">
+        <input type="hidden" name="do" value="<?= $isEnabled ? 'disable' : 'enable' ?>">
+        <p>
+            <strong>
+                <?= $escaper->escapeHtml($isEnabled ? __('Memory is on.') : __('Memory is off.')) ?>
+            </strong>
+            <?= $escaper->escapeHtml($isEnabled
+                ? __('Switching it off stops Mago from using and saving values; saved values are kept.')
+                : __('Switch it on to let Mago use and save values you approve.')) ?>
+        </p>
+        <button type="submit" class="action-secondary">
+            <span><?= $escaper->escapeHtml($isEnabled ? __('Switch memory off') : __('Switch memory on')) ?></span>
+        </button>
+    </form>
+
+    <h3 id="mago-memory-values"><?= $escaper->escapeHtml(__('Saved values')) ?></h3>
+    <table class="admin__table-secondary" aria-labelledby="mago-memory-values">
+        <thead>
+            <tr>
+                <th scope="col"><?= $escaper->escapeHtml(__('Preference')) ?></th>
+                <th scope="col"><?= $escaper->escapeHtml(__('Saved value')) ?></th>
+                <th scope="col"><?= $escaper->escapeHtml(__('Actions')) ?></th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php foreach ($block->getPreferences() as $preference): ?>
+                <?php $inputId = 'mago-memory-' . preg_replace('/[^a-z0-9]+/', '-', $preference['key']); ?>
+                <tr>
+                    <th scope="row">
+                        <label for="<?= $escaper->escapeHtmlAttr($inputId) ?>">
+                            <?= $escaper->escapeHtml(__($preference['label'])) ?>
+                        </label>
+                    </th>
+                    <td>
+                        <?= $escaper->escapeHtml($preference['value'] === null
+                            ? __('Not saved, reports use %1 %2', $preference['default'], __($preference['unit']))
+                            : __('%1 %2', $preference['value'], __($preference['unit']))) ?>
+                    </td>
+                    <td>
+                        <form method="post" action="<?= $escaper->escapeUrl($saveUrl) ?>">
+                            <input type="hidden" name="form_key" value="<?= $escaper->escapeHtmlAttr($formKey) ?>">
+                            <input
+                                type="hidden"
+                                name="preference"
+                                value="<?= $escaper->escapeHtmlAttr($preference['key']) ?>"
+                            >
+                            <input
+                                type="number"
+                                class="admin__control-text"
+                                id="<?= $escaper->escapeHtmlAttr($inputId) ?>"
+                                name="value"
+                                min="<?= (int)$preference['min'] ?>"
+                                max="<?= (int)$preference['max'] ?>"
+                                step="1"
+                                value="<?= $preference['value'] === null ? '' : (int)$preference['value'] ?>"
+                            >
+                            <button type="submit" name="do" value="update" class="action-secondary">
+                                <span><?= $escaper->escapeHtml(__('Save')) ?></span>
+                            </button>
+                            <?php if ($preference['value'] !== null): ?>
+                                <button type="submit" name="do" value="forget" class="action-tertiary">
+                                    <span><?= $escaper->escapeHtml(__('Forget')) ?></span>
+                                </button>
+                            <?php endif ?>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach ?>
+        </tbody>
+    </table>
+
+    <?php if ($block->hasSavedValues()): ?>
+        <form method="post" action="<?= $escaper->escapeUrl($saveUrl) ?>">
+            <input type="hidden" name="form_key" value="<?= $escaper->escapeHtmlAttr($formKey) ?>">
+            <button type="submit" name="do" value="clear" class="action-tertiary">
+                <span><?= $escaper->escapeHtml(__('Forget all saved values')) ?></span>
+            </button>
+        </form>
+    <?php endif ?>
+</section>

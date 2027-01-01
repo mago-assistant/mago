@@ -22,6 +22,8 @@ use MagoAssistant\Mago\Api\Tool\ActionScopedToolInterface;
 use MagoAssistant\Mago\Api\Tool\ExportableToolInterface;
 use MagoAssistant\Mago\Api\Tool\HighImpactToolInterface;
 use MagoAssistant\Mago\Api\Tool\IrreversibleToolInterface;
+use MagoAssistant\Mago\Api\Tool\ProposalToolInterface;
+use MagoAssistant\Mago\Api\Skill\ProposalActionInterface;
 use MagoAssistant\Mago\Service\Export\ExportRefusedException;
 
 abstract class AbstractSkill implements
@@ -31,7 +33,8 @@ abstract class AbstractSkill implements
     ValidatingToolInterface,
     AdminAwareValidatingToolInterface,
     ActionAclAwareToolInterface,
-    ExportableToolInterface
+    ExportableToolInterface,
+    ProposalToolInterface
 {
     /** @var ActionInterface[] */
     private readonly array $actions;
@@ -287,6 +290,13 @@ abstract class AbstractSkill implements
         return $action instanceof CautionedActionInterface
             ? array_values($action->getCautions($input, $adminUserId))
             : [];
+    }
+
+    public function getProposal(array $input, int $adminUserId): ?array
+    {
+        $action = $this->actions[$input['action'] ?? ''] ?? null;
+
+        return $action instanceof ProposalActionInterface ? $action->getProposal($input, $adminUserId) : null;
     }
 
     /**
